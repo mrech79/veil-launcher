@@ -576,6 +576,10 @@ fun SeasonalLiveCanvas(
                 stormIntensity = if (isStormEffect) 1f else 0f,
                 topLuminance = effectiveTopLuminance,
                 overallBrightness = effectiveOverallBrightness,
+                sunriseMinutes = sunriseMinutes,
+                sunsetMinutes = sunsetMinutes,
+                twilightOffsetMinutes = twilightOffsetMinutes,
+                isLockScreen = isLockScreen,
                 modifier = Modifier.fillMaxSize(),
             )
         }

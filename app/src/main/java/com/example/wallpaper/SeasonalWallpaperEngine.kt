@@ -143,6 +143,7 @@ class SeasonalWallpaperEngine {
     private var cachedTopLumaBitmapDims: Long = 0L
     private var cachedTopLumaBackdropPreset: String? = null
     private val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 9103, overcastSeed = 9507)
+    private val twilightAtmosphereRenderer = TwilightAtmosphereRenderer()
     private val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -201,26 +202,6 @@ class SeasonalWallpaperEngine {
         floatArrayOf(0f, SKY_HORIZON_FADE_START, 0.42f, 0.48f, SKY_HORIZON_FADE_END),
         Shader.TileMode.CLAMP,
     )
-    private val duskBlendMaskShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        intArrayOf(
-            0xFFFFFFFF.toInt(),
-            0xFFFFFFFF.toInt(),
-            0xCCFFFFFF.toInt(),
-            0x72FFFFFF,
-            0x26FFFFFF,
-            0x00FFFFFF,
-        ),
-        floatArrayOf(
-            0f,
-            0.24f,
-            0.42f,
-            0.58f,
-            0.70f,
-            TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END,
-        ),
-        Shader.TileMode.CLAMP,
-    )
     private val horizonMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         isDither = true
@@ -235,38 +216,6 @@ class SeasonalWallpaperEngine {
 
     private val duskCloudTopShader = TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF2B324A.toInt())
     private val duskCloudUndersideShader = TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFFC29572.toInt())
-
-    // Softened, wider directional warm sunrise & sunset shaders (blended smoothly across 0%..78% height).
-    private val sunriseLinearShader = LinearGradient(
-        0f, 0.72f, 1f, 0.06f,
-        intArrayOf(0x64E8A96A, 0x44DC985E, 0x1EC48658, 0x04B07A56),
-        floatArrayOf(0f, 0.36f, 0.70f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val sunriseRadialShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x7CF0BF7E, 0x46E09F60, 0x18C88454, 0x00B4764C),
-        floatArrayOf(0f, 0.40f, 0.74f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val sunsetLinearShader = LinearGradient(
-        1f, 0.72f, 0f, 0.06f,
-        intArrayOf(0x66DF9358, 0x46CC8452, 0x1EB47654, 0x049E6A56),
-        floatArrayOf(0f, 0.36f, 0.70f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val sunsetRadialShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x7CEBB070, 0x46D68B56, 0x18BC7650, 0x00A4664C),
-        floatArrayOf(0f, 0.40f, 0.74f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val duskHorizonGlowShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x76EAB87A, 0x44D6945E, 0x18BC7E54, 0x00A46E4E),
-        floatArrayOf(0f, 0.36f, 0.70f, 1f),
-        Shader.TileMode.CLAMP,
-    )
 
 
     private val sunRaySpecs: List<SunRaySpec> = listOf(
@@ -308,14 +257,12 @@ class SeasonalWallpaperEngine {
         internal const val SKY_CLOUD_MAX_Y_NORM = 0.48f
         internal const val SKY_HORIZON_FADE_START = 0.34f
         internal const val SKY_HORIZON_FADE_END = 0.54f
-        internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.48f
-        internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
+        internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = TwilightAtmosphereRules.MAX_DUSK_DAWN_PROGRESSION_ALPHA
+        internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = TwilightAtmosphereRules.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE
         internal const val DAWN_BEFORE_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_BEFORE_SUNRISE_MINS
         internal const val DAWN_AFTER_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_AFTER_SUNRISE_MINS
         internal const val DUSK_BEFORE_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_BEFORE_SUNSET_MINS
         internal const val DUSK_AFTER_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_AFTER_SUNSET_MINS
-        internal const val OVERCAST_TWILIGHT_AMBER_SCALE = 0.42f
-        internal const val PRE_STORM_TWILIGHT_AMBER_SCALE = 0.34f
 
         internal data class DawnDuskWeights(
             val dawn: Float,
@@ -342,31 +289,10 @@ class SeasonalWallpaperEngine {
         internal fun computeDuskDawnProgressionScale(
             rawProgression: Float,
             isLockScreen: Boolean,
-        ): Float {
-            val capped = rawProgression.coerceIn(0f, 1f).coerceAtMost(MAX_DUSK_DAWN_PROGRESSION_ALPHA)
-            return if (isLockScreen) capped * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE else capped
-        }
-
-        internal fun duskDawnOverlayStops(
-            hasCustomPhoto: Boolean,
-            duskDawnProgression: Float,
-            isLockScreen: Boolean,
-            topLuminanceScale: Float = 1f,
-        ): IntArray {
-            val duskScale = computeDuskDawnProgressionScale(
-                rawProgression = duskDawnProgression,
-                isLockScreen = isLockScreen,
-            ) * topLuminanceScale.coerceIn(0.35f, 1f)
-            fun scaledAlpha(baseAlpha: Int): Int =
-                (baseAlpha * duskScale).roundToInt().coerceIn(0, 255)
-            return intArrayOf(
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 54 else 46), 27, 36, 66),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 48 else 40), 62, 55, 84),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 56 else 48), 178, 124, 90),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 44 else 38), 196, 144, 102),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 22 else 18), 184, 136, 98),
-            )
-        }
+        ): Float = TwilightAtmosphereRules.computeEffectiveSkyAlpha(
+            rawAlpha = rawProgression.coerceIn(0f, 1f),
+            isLockScreen = isLockScreen,
+        )
 
         fun computeFogWrapMarginPx(
             radiusX: Float,
@@ -691,6 +617,7 @@ class SeasonalWallpaperEngine {
             adaptiveNightStrength = adaptiveNightStrength,
         )
         val weatherProfile = TopLuminanceWeatherRules.evaluate(effectiveTopLuminance)
+        val twilightState = resolveTwilightRenderState(weatherProfile)
 
         val lightningSample = if (isStormPreset && !externalRainShaderActive) {
             stormLightningEngine.step(
@@ -719,6 +646,7 @@ class SeasonalWallpaperEngine {
                 elapsedSec = elapsedSec,
                 hasFogSlot = hasFogSlot,
                 weatherProfile = weatherProfile,
+                twilightState = twilightState,
                 adaptiveNightManaged = adaptiveNightManaged,
                 adaptiveNightStrength = adaptiveNightStrength,
             )
@@ -740,6 +668,8 @@ class SeasonalWallpaperEngine {
                     lightningOriginY = lightningSample.originYNorm,
                     secondaryOriginX = lightningSample.secondaryOriginXNorm,
                     secondaryOriginY = lightningSample.secondaryOriginYNorm,
+                    twilightRimIntensity = twilightState.cloudRimAlpha,
+                    twilightDuskBias = twilightState.duskBias,
                 )
             }
             if (isGlassPaneRainActive && !externalRainShaderActive) {
@@ -785,6 +715,7 @@ class SeasonalWallpaperEngine {
                     elapsedSec = elapsedSec,
                     hasFogSlot = hasFogSlot,
                     weatherProfile = weatherProfile,
+                    twilightState = twilightState,
                     adaptiveNightManaged = adaptiveNightManaged,
                     adaptiveNightStrength = adaptiveNightStrength,
                 )
@@ -810,6 +741,8 @@ class SeasonalWallpaperEngine {
                         lightningOriginY = lightningSample.originYNorm,
                         secondaryOriginX = lightningSample.secondaryOriginXNorm,
                         secondaryOriginY = lightningSample.secondaryOriginYNorm,
+                        twilightRimIntensity = twilightState.cloudRimAlpha,
+                        twilightDuskBias = twilightState.duskBias,
                     )
                 }
                 fallingRainRenderer.draw(
@@ -1016,11 +949,28 @@ class SeasonalWallpaperEngine {
         elapsedSec: Float,
         hasFogSlot: Boolean,
         weatherProfile: TopLuminanceWeatherProfile,
+        twilightState: TwilightRenderState,
         adaptiveNightManaged: Boolean = false,
         adaptiveNightStrength: Float = 0f,
     ) {
         if (!dynamicWeatherEnabled || atmospherePreset == SeasonalAtmospherePreset.NONE) return
-        val liveTwilight = sampleLiveDawnDuskWeights()
+
+        // Base sky layer: render decoupled backlit dawn/dusk horizon gradient strictly BEHIND all
+        // clouds, fog, snow, and rain across every weather state (attenuated by weather state).
+        // Skip only when Compose's RainStormBehindGlassCanvas owns the Rain/Storm backdrop pass.
+        val externalOwnsRainBackdrop = externalRainShaderActive &&
+            (atmospherePreset == SeasonalAtmospherePreset.RAIN ||
+                atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM)
+        if (twilightState.isActive && !externalOwnsRainBackdrop) {
+            twilightAtmosphereRenderer.drawSkyHorizonBackdrop(
+                canvas = canvas,
+                width = w,
+                height = h,
+                elapsedSec = elapsedSec,
+                state = twilightState,
+                hasCustomPhoto = hasCustomPhoto,
+            )
+        }
 
         when (atmospherePreset) {
             SeasonalAtmospherePreset.NONE -> return
@@ -1079,25 +1029,6 @@ class SeasonalWallpaperEngine {
                     )
                 }
 
-                // Smooth golden-hour dawn/dusk amber glow constrained to upper sky during sunrise/sunset window edges.
-                if (liveTwilight.total > 0.001f) {
-                    val twilightScale = computeDuskDawnProgressionScale(
-                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                        isLockScreen = isLockScreenLayer,
-                    )
-                    drawDirectionalDawnDuskAmber(
-                        canvas = canvas,
-                        w = w,
-                        h = h,
-                        elapsedSec = elapsedSec,
-                        dawnWeight = liveTwilight.dawn,
-                        duskWeight = liveTwilight.dusk,
-                        duskScale = twilightScale * weatherProfile.duskOpacityScale,
-                        skyStrengthScale = 1f,
-                        hasCustomPhoto = hasCustomPhoto,
-                    )
-                }
-
                 // Subtle sunlit highlight band across lower water/reflection plane
                 fillPaint.shader = LinearGradient(
                     0f,
@@ -1117,30 +1048,9 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> {
-                // Soft warm dawn/dusk amber glow blended gently behind upper-sky clouds.
-                val overcastTwilightScale = if (liveTwilight.total > 0.001f) {
-                    computeDuskDawnProgressionScale(
-                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                        isLockScreen = isLockScreenLayer,
-                    ) * weatherProfile.duskOpacityScale
-                } else {
-                    0f
-                }
-                if (overcastTwilightScale > 0.001f) {
-                    drawDirectionalDawnDuskAmber(
-                        canvas = canvas,
-                        w = w,
-                        h = h,
-                        elapsedSec = elapsedSec,
-                        dawnWeight = liveTwilight.dawn,
-                        duskWeight = liveTwilight.dusk,
-                        duskScale = overcastTwilightScale,
-                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.60f,
-                        hasCustomPhoto = hasCustomPhoto,
-                    )
-                }
-
                 // Defined, organic upper-sky drifting cloud wisps & soft billows (top ~25–30%).
+                // Backlit twilight horizon sits strictly behind; only cloud edges & lower boundaries
+                // receive the weather-attenuated (0.65f) SoftLight/Screen rim tint.
                 volumetricCloudRenderer.drawCloudy(
                     canvas = canvas,
                     width = w,
@@ -1148,26 +1058,15 @@ class SeasonalWallpaperEngine {
                     elapsedSec = elapsedSec,
                     weatherProfile = weatherProfile,
                     masterAlpha = if (hasCustomPhoto) 1f else 0.94f,
+                    twilightRimIntensity = twilightState.cloudRimAlpha,
+                    twilightDuskBias = twilightState.duskBias,
                 )
-
-                if (overcastTwilightScale > 0.001f) {
-                    drawDirectionalDawnDuskAmber(
-                        canvas = canvas,
-                        w = w,
-                        h = h,
-                        elapsedSec = elapsedSec,
-                        dawnWeight = liveTwilight.dawn,
-                        duskWeight = liveTwilight.dusk,
-                        duskScale = overcastTwilightScale,
-                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.34f,
-                        hasCustomPhoto = hasCustomPhoto,
-                    )
-                }
             }
 
             SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> {
                 // Brooding dark slate-gray & charcoal canopy with silver-gray highlight edges
                 // covering top ~35–40% and feathering smoothly before mid-screen.
+                // Dense cores stay dark/brooding while cloud rims catch 0.35f-attenuated twilight.
                 volumetricCloudRenderer.drawOvercast(
                     canvas = canvas,
                     width = w,
@@ -1175,25 +1074,9 @@ class SeasonalWallpaperEngine {
                     elapsedSec = elapsedSec,
                     weatherProfile = weatherProfile,
                     masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
+                    twilightRimIntensity = twilightState.cloudRimAlpha,
+                    twilightDuskBias = twilightState.duskBias,
                 )
-
-                if (liveTwilight.total > 0.001f) {
-                    val preStormTwilightScale = computeDuskDawnProgressionScale(
-                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                        isLockScreen = isLockScreenLayer,
-                    ) * weatherProfile.duskOpacityScale
-                    drawDirectionalDawnDuskAmber(
-                        canvas = canvas,
-                        w = w,
-                        h = h,
-                        elapsedSec = elapsedSec,
-                        dawnWeight = liveTwilight.dawn,
-                        duskWeight = liveTwilight.dusk,
-                        duskScale = preStormTwilightScale,
-                        skyStrengthScale = PRE_STORM_TWILIGHT_AMBER_SCALE,
-                        hasCustomPhoto = hasCustomPhoto,
-                    )
-                }
             }
 
             SeasonalAtmospherePreset.FOG -> {
@@ -1256,71 +1139,11 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.DUSK_DAWN -> {
-                // Single clock-driven twilight authority: never snap to dusk outside the live window.
-                if (liveTwilight.total <= 0.001f) return
-                val effectiveProgress = (liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA) *
-                    duskDawnProgression.coerceIn(0f, 1f)
-                val duskScale = computeDuskDawnProgressionScale(
-                    rawProgression = effectiveProgress,
-                    isLockScreen = isLockScreenLayer,
-                ) * weatherProfile.duskOpacityScale
-                if (duskScale <= 0.001f) return
-
-                // Reduced peak amber intensity + wide vertical gradient blend (0%..78% height) with zero mid-screen band.
-                val fadeBottom = h * TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END
-                val baseStops = duskDawnOverlayStops(
-                    hasCustomPhoto = hasCustomPhoto,
-                    duskDawnProgression = effectiveProgress,
-                    isLockScreen = isLockScreenLayer,
-                    topLuminanceScale = weatherProfile.duskOpacityScale,
-                )
-                val fullStops = intArrayOf(
-                    baseStops[0],
-                    baseStops[1],
-                    baseStops[2],
-                    baseStops[3],
-                    baseStops[4],
-                    Color.argb(0, 170, 126, 92),
-                )
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    fadeBottom,
-                    fullStops,
-                    floatArrayOf(0f, 0.22f, 0.44f, 0.64f, 0.84f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
-                fillPaint.shader = null
-
-                // Widened directional warm sunrise/sunset gradient blended smoothly across the upper-to-mid sky.
-                drawDirectionalDawnDuskAmber(
-                    canvas = canvas,
-                    w = w,
-                    h = h,
-                    elapsedSec = elapsedSec,
-                    dawnWeight = liveTwilight.dawn,
-                    duskWeight = liveTwilight.dusk,
-                    duskScale = duskScale,
-                    skyStrengthScale = 0.86f,
-                    hasCustomPhoto = hasCustomPhoto,
-                )
-
-                // Soft, wide-feathered horizon warmth + delicate organic twilight wisps (no harsh mid-screen band).
-                val drift = sin(elapsedSec * 0.16f) * w * 0.04f
-                val glowBreath = 0.92f + 0.08f * sin(elapsedSec * 0.46f)
-                drawWithDuskBlendMask(canvas, w, h) {
-                    drawUnitShaderEllipse(
-                        canvas = canvas,
-                        cx = w * 0.50f + drift * 0.5f,
-                        cy = h * 0.34f,
-                        rx = w * 1.04f,
-                        ry = h * 0.28f,
-                        angleDeg = 0f,
-                        shader = duskHorizonGlowShader,
-                        alpha = 0.16f * glowBreath * duskScale,
-                    )
+                // Base-sky backlit twilight horizon is already rendered above when inside the live window.
+                // Layer only delicate rim-lit twilight cloud wisps over it (no flat screen-wide wash).
+                if (!twilightState.isActive) return
+                val duskScale = twilightState.skyGlowAlpha
+                drawWithHorizonFadeMask(canvas, w, h) {
                     val wispAlphaScale = (if (hasCustomPhoto) 0.32f else 0.28f) * duskScale * weatherProfile.cloudOpacityScale
                     for (i in duskWispFormations.indices) {
                         val wisp = duskWispFormations[i]
@@ -1498,25 +1321,6 @@ class SeasonalWallpaperEngine {
                     )
                     canvas.drawRect(0f, h * 0.55f, w, h * 0.85f, fillPaint)
                     fillPaint.shader = null
-                }
-
-                // Smooth early-dawn / late-dusk amber fade constrained to upper sky during twilight window edges.
-                if (liveTwilight.total > 0.001f) {
-                    val twilightScale = computeDuskDawnProgressionScale(
-                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                        isLockScreen = isLockScreenLayer,
-                    )
-                    drawDirectionalDawnDuskAmber(
-                        canvas = canvas,
-                        w = w,
-                        h = h,
-                        elapsedSec = elapsedSec,
-                        dawnWeight = liveTwilight.dawn,
-                        duskWeight = liveTwilight.dusk,
-                        duskScale = twilightScale * weatherProfile.duskOpacityScale,
-                        skyStrengthScale = 1f,
-                        hasCustomPhoto = hasCustomPhoto,
-                    )
                 }
             }
         }
@@ -1935,26 +1739,6 @@ class SeasonalWallpaperEngine {
         }
     }
 
-    private inline fun drawWithDuskBlendMask(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        drawContent: () -> Unit,
-    ) {
-        val maskBottom = (h * TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END).coerceAtLeast(1f)
-        val saveCount = canvas.saveLayer(0f, 0f, w, maskBottom, null)
-        try {
-            drawContent()
-            shaderMatrix.reset()
-            shaderMatrix.setScale(1f, h)
-            duskBlendMaskShader.setLocalMatrix(shaderMatrix)
-            horizonMaskPaint.shader = duskBlendMaskShader
-            canvas.drawRect(0f, 0f, w, maskBottom, horizonMaskPaint)
-        } finally {
-            canvas.restoreToCount(saveCount)
-        }
-    }
-
     private fun resolveEffectiveBackdropPreset(liveTwilight: DawnDuskWeights): String {
         if (atmospherePreset == SeasonalAtmospherePreset.DUSK_DAWN && liveTwilight.total <= 0.001f) {
             val currentMinutes = TwilightScheduleResolver.currentClockMinutes()
@@ -1965,6 +1749,22 @@ class SeasonalWallpaperEngine {
             }
         }
         return atmospherePreset
+    }
+
+    private fun resolveTwilightRenderState(weatherProfile: TopLuminanceWeatherProfile): TwilightRenderState {
+        if (!dynamicWeatherEnabled || atmospherePreset == SeasonalAtmospherePreset.NONE) {
+            return TwilightRenderState.INACTIVE
+        }
+        val liveTwilight = sampleLiveDawnDuskWeights()
+        return TwilightAtmosphereRules.resolveState(
+            dawnWeight = liveTwilight.dawn,
+            duskWeight = liveTwilight.dusk,
+            weatherAttenuation = TwilightAtmosphereRules.attenuationForPreset(atmospherePreset),
+            weatherProfile = weatherProfile,
+            masterAlpha = 1f,
+            isLockScreen = isLockScreenLayer,
+            progressionScale = duskDawnProgression,
+        )
     }
 
     private fun sampleLiveDawnDuskWeights(): DawnDuskWeights {
@@ -1980,91 +1780,6 @@ class SeasonalWallpaperEngine {
             )
         }
         return cachedLiveTwilight
-    }
-
-    private fun drawSkyConstrainedShader(
-        canvas: Canvas,
-        w: Float,
-        skyHeight: Float,
-        shader: Shader,
-        alpha: Float,
-    ) {
-        val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
-        if (alphaByte <= 0 || w <= 1f || skyHeight <= 1f) return
-        shaderPaint.shader = shader
-        shaderPaint.color = Color.WHITE
-        shaderPaint.alpha = alphaByte
-        shaderMatrix.reset()
-        shaderMatrix.setScale(w, skyHeight)
-        shader.setLocalMatrix(shaderMatrix)
-        canvas.drawRect(0f, 0f, w, skyHeight, shaderPaint)
-    }
-
-    private fun drawDirectionalDawnDuskAmber(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        elapsedSec: Float,
-        dawnWeight: Float,
-        duskWeight: Float,
-        duskScale: Float,
-        skyStrengthScale: Float,
-        hasCustomPhoto: Boolean,
-    ) {
-        val totalDir = dawnWeight + duskWeight
-        val photoFactor = if (hasCustomPhoto) 1f else 0.90f
-        val baseAlpha = (duskScale * skyStrengthScale * photoFactor).coerceIn(0f, 1f)
-        if (totalDir <= 0.001f || baseAlpha <= 0.001f) return
-
-        val dawnShare = (dawnWeight / totalDir).coerceIn(0f, 1f)
-        val duskShare = (duskWeight / totalDir).coerceIn(0f, 1f)
-        val skyHeight = (h * TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END).coerceAtLeast(1f)
-
-        drawWithDuskBlendMask(canvas, w, h) {
-            if (dawnShare > 0.001f) {
-                val dawnAlpha = baseAlpha * dawnShare
-                val breath = 0.93f + 0.07f * sin((2f * PI.toFloat() * elapsedSec / 13.5f))
-                drawSkyConstrainedShader(
-                    canvas = canvas,
-                    w = w,
-                    skyHeight = skyHeight,
-                    shader = sunriseLinearShader,
-                    alpha = dawnAlpha * breath,
-                )
-                drawUnitShaderEllipse(
-                    canvas = canvas,
-                    cx = w * 0.16f,
-                    cy = h * 0.34f,
-                    rx = w * 0.86f,
-                    ry = h * 0.30f,
-                    angleDeg = -6f,
-                    shader = sunriseRadialShader,
-                    alpha = (0.26f + 0.06f * breath) * dawnAlpha,
-                )
-            }
-
-            if (duskShare > 0.001f) {
-                val duskAlpha = baseAlpha * duskShare
-                val breath = 0.93f + 0.07f * sin((2f * PI.toFloat() * elapsedSec / 14.2f) + 1.1f)
-                drawSkyConstrainedShader(
-                    canvas = canvas,
-                    w = w,
-                    skyHeight = skyHeight,
-                    shader = sunsetLinearShader,
-                    alpha = duskAlpha * breath,
-                )
-                drawUnitShaderEllipse(
-                    canvas = canvas,
-                    cx = w * 0.84f,
-                    cy = h * 0.34f,
-                    rx = w * 0.86f,
-                    ry = h * 0.30f,
-                    angleDeg = 6f,
-                    shader = sunsetRadialShader,
-                    alpha = (0.26f + 0.06f * breath) * duskAlpha,
-                )
-            }
-        }
     }
 
     private fun drawUnitShaderEllipse(

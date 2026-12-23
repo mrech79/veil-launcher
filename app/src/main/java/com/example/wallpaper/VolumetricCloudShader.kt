@@ -48,6 +48,8 @@ object VolumetricCloudShader {
         uniform float lightningFlash;
         uniform float2 lightningOrigin;
         uniform float2 secondaryLightningOrigin;
+        uniform float twilightIntensity;
+        uniform float twilightDuskBias;
 
         // Trigonometric-free polynomial hash prevents half-precision banding on mobile GPUs.
         float hash12(float2 p) {
@@ -114,6 +116,18 @@ object VolumetricCloudShader {
                 amp *= 0.50;
             }
             return sum / 0.93;
+        }
+
+        // W3C SoftLight blend preserves dense cloud contrast while harmonizing warm twilight edge light.
+        float3 blendSoftLight(float3 base, float3 blend) {
+            float3 low = 2.0 * base * blend + base * base * (1.0 - 2.0 * blend);
+            float3 high = 2.0 * base * (1.0 - blend) + sqrt(max(base, float3(0.0001))) * (2.0 * blend - 1.0);
+            return mix(low, high, step(0.5, blend));
+        }
+
+        // Low-alpha Screen blend adds subtle backlit silver-lining warmth strictly on cloud rims.
+        float3 blendScreen(float3 base, float3 blend) {
+            return 1.0 - (1.0 - base) * (1.0 - blend);
         }
 
         half4 main(float2 fragCoord) {
@@ -215,6 +229,47 @@ object VolumetricCloudShader {
             overcastRgb = mix(overcastRgb, oSilver, clamp(rimGleam * 0.62 + riftEdge * 0.52, 0.0, 0.78));
 
             float3 rgb = mix(cloudyRgb, overcastRgb, ov);
+
+            // Backlit dawn/dusk twilight rim & underside tint: applied strictly to cloud edges,
+            // rifts, and lower cloud boundaries using SoftLight + low-alpha Screen blending so
+            // dense cloud cores retain their natural dark/brooding contrast.
+            float twi = clamp(twilightIntensity, 0.0, 1.0);
+            if (twi > 0.002 && density > 0.01) {
+                float duskBias = clamp(twilightDuskBias, 0.0, 1.0);
+                float sunX = mix(0.18, 0.82, duskBias);
+                float sunSide = 0.52 + 0.48 * exp(-pow((uv.x - sunX) * 1.15, 2.0));
+
+                // Strong core protection keeps dense cloud interiors dark & brooding.
+                float coreProtect = 1.0 - smoothstep(0.40, 0.80, density);
+                // Thin outer cloud fringes & rifts where backlit sky light wraps around.
+                float edgeBand = smoothstep(0.04, 0.28, density) * coreProtect;
+                // Undulating lower cloud boundary facing the low horizon glow.
+                float lowerBand = smoothstep(yCenter - yFeather * 0.92, yCenter + yFeather * 0.18, y)
+                    * smoothstep(0.05, 0.44, density)
+                    * (1.0 - smoothstep(0.56, 0.92, density) * 0.80);
+                // Downward-facing underside slope catches warm horizon bounce.
+                float cBelow = billowFbm3(driftingP + float2(0.0, 0.085));
+                float undersideSlope = clamp((cMain - cBelow) * 2.2, 0.0, 1.0)
+                    * smoothstep(0.06, 0.46, density)
+                    * coreProtect;
+
+                float rimMask = clamp(
+                    (lowerBand * 0.95 + edgeBand * 0.58 + riftEdge * 0.52 * coreProtect + undersideSlope * 0.42) * sunSide,
+                    0.0,
+                    1.0
+                );
+
+                float3 dawnRim = float3(0.99, 0.75, 0.56);
+                float3 duskRim = float3(0.97, 0.60, 0.36);
+                float3 twilightTint = mix(dawnRim, duskRim, duskBias);
+
+                float softWeight = clamp(rimMask * twi * mix(0.92, 0.82, ov), 0.0, 0.82);
+                rgb = mix(rgb, blendSoftLight(rgb, twilightTint), softWeight);
+
+                float screenMask = clamp((lowerBand * 0.72 + edgeBand * 0.40) * sunSide * coreProtect, 0.0, 1.0);
+                float screenAlpha = clamp(screenMask * twi * mix(0.34, 0.26, ov), 0.0, 0.30);
+                rgb = mix(rgb, blendScreen(rgb, twilightTint * 0.74), screenAlpha);
+            }
 
             // Opacity: bright skies show fuller volume; dark skies stay moody without washing out.
             // Overcast stays unmistakably beefier and heavier than Cloudy at every luminance level.
@@ -326,6 +381,32 @@ class VolumetricCloudRenderer(
         floatArrayOf(0f, 0.30f, 0.65f, 1f),
         Shader.TileMode.CLAMP,
     )
+    private val fallbackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isDither = true
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+    }
+    private val fallbackDawnRimShader = android.graphics.RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            0xEEFFD2A2.toInt(),
+            0x96F4AC76.toInt(),
+            0x2AD88A62,
+            0x00C27A5A,
+        ),
+        floatArrayOf(0f, 0.38f, 0.72f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackDuskRimShader = android.graphics.RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            0xEEFFAE6E.toInt(),
+            0x96EA864E.toInt(),
+            0x2AC86846,
+            0x00A65640,
+        ),
+        floatArrayOf(0f, 0.38f, 0.72f, 1f),
+        Shader.TileMode.CLAMP,
+    )
     private val fallbackCloudShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
     private val fallbackOvercastShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
     private val fallbackCloudFormations: List<OrganicCloudSpec> by lazy(LazyThreadSafetyMode.NONE) {
@@ -345,6 +426,8 @@ class VolumetricCloudRenderer(
         elapsedSec: Float,
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float = 1f,
+        twilightRimIntensity: Float = 0f,
+        twilightDuskBias: Float = 0.5f,
     ) {
         drawInternal(
             canvas = canvas,
@@ -354,6 +437,8 @@ class VolumetricCloudRenderer(
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
             isOvercast = false,
+            twilightRimIntensity = twilightRimIntensity,
+            twilightDuskBias = twilightDuskBias,
         )
     }
 
@@ -377,6 +462,8 @@ class VolumetricCloudRenderer(
         lightningOriginY: Float = 0.14f,
         secondaryOriginX: Float = 0.36f,
         secondaryOriginY: Float = 0.18f,
+        twilightRimIntensity: Float = 0f,
+        twilightDuskBias: Float = 0.5f,
     ) {
         drawInternal(
             canvas = canvas,
@@ -391,6 +478,8 @@ class VolumetricCloudRenderer(
             lightningOriginY = lightningOriginY,
             secondaryOriginX = secondaryOriginX,
             secondaryOriginY = secondaryOriginY,
+            twilightRimIntensity = twilightRimIntensity,
+            twilightDuskBias = twilightDuskBias,
         )
     }
 
@@ -407,11 +496,15 @@ class VolumetricCloudRenderer(
         lightningOriginY: Float = 0.14f,
         secondaryOriginX: Float = 0.36f,
         secondaryOriginY: Float = 0.18f,
+        twilightRimIntensity: Float = 0f,
+        twilightDuskBias: Float = 0.5f,
     ) {
         val alpha = masterAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.002f || width <= 1f || height <= 1f) return
         val safeTime = if (elapsedSec.isFinite()) (elapsedSec % 86_400f) else 0f
         val safeFlash = if (isOvercast) lightningFlash.coerceIn(0f, 1f) else 0f
+        val safeTwilightRim = twilightRimIntensity.coerceIn(0f, 1f)
+        val safeDuskBias = twilightDuskBias.coerceIn(0f, 1f)
 
         if (renderAgslIfSupported(
                 canvas = canvas,
@@ -426,6 +519,8 @@ class VolumetricCloudRenderer(
                 lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
                 secondaryOriginX = secondaryOriginX.coerceIn(0f, 1f),
                 secondaryOriginY = secondaryOriginY.coerceIn(0f, 1f),
+                twilightRimIntensity = safeTwilightRim,
+                twilightDuskBias = safeDuskBias,
             )
         ) {
             return
@@ -444,6 +539,8 @@ class VolumetricCloudRenderer(
             lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
             secondaryOriginX = secondaryOriginX.coerceIn(0f, 1f),
             secondaryOriginY = secondaryOriginY.coerceIn(0f, 1f),
+            twilightRimIntensity = safeTwilightRim,
+            twilightDuskBias = safeDuskBias,
         )
     }
 
@@ -460,6 +557,8 @@ class VolumetricCloudRenderer(
         lightningOriginY: Float,
         secondaryOriginX: Float,
         secondaryOriginY: Float,
+        twilightRimIntensity: Float,
+        twilightDuskBias: Float,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         if (!canvas.isHardwareAccelerated || shaderInitFailed) return false
@@ -491,6 +590,8 @@ class VolumetricCloudRenderer(
             shader.setFloatUniform("lightningFlash", lightningFlash)
             shader.setFloatUniform("lightningOrigin", lightningOriginX, lightningOriginY)
             shader.setFloatUniform("secondaryLightningOrigin", secondaryOriginX, secondaryOriginY)
+            shader.setFloatUniform("twilightIntensity", twilightRimIntensity)
+            shader.setFloatUniform("twilightDuskBias", twilightDuskBias)
             agslPaint.shader = shader
             canvas.drawRect(0f, 0f, width, bandHeight, agslPaint)
             agslPaint.shader = null
@@ -515,6 +616,8 @@ class VolumetricCloudRenderer(
         lightningOriginY: Float,
         secondaryOriginX: Float,
         secondaryOriginY: Float,
+        twilightRimIntensity: Float,
+        twilightDuskBias: Float,
     ) {
         val formations = if (isOvercast) fallbackOvercastFormations else fallbackCloudFormations
         val shaders = if (isOvercast) {
@@ -592,6 +695,37 @@ class VolumetricCloudRenderer(
                         alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.92f),
                     )
                 }
+
+                // Subtle twilight rim/underside tint masked strictly to lower cloud boundary &
+                // thin wisps via SRC_ATOP so dense cloud cores stay brooding and sky gaps stay clear.
+                if (twilightRimIntensity > 0.002f) {
+                    val rimShader = if (twilightDuskBias >= 0.5f) fallbackDuskRimShader else fallbackDawnRimShader
+                    val rimAlphaScale = if (isOvercast) 0.30f else 0.42f
+                    drawFallbackEllipse(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy + baseRy * (if (isOvercast) 0.36f else 0.32f),
+                        rx = baseRx * 0.90f,
+                        ry = baseRy * (if (isOvercast) 0.34f else 0.38f),
+                        angleDeg = cloud.angleDeg,
+                        shader = rimShader,
+                        alpha = (cloudAlpha * twilightRimIntensity * rimAlphaScale).coerceAtMost(0.36f),
+                        paint = fallbackRimPaint,
+                    )
+                    if (cloud.isWisp) {
+                        drawFallbackEllipse(
+                            canvas = canvas,
+                            cx = cx,
+                            cy = cy + baseRy * 0.14f,
+                            rx = baseRx * 0.78f,
+                            ry = baseRy * 0.42f,
+                            angleDeg = cloud.angleDeg,
+                            shader = rimShader,
+                            alpha = (cloudAlpha * twilightRimIntensity * 0.26f).coerceAtMost(0.28f),
+                            paint = fallbackRimPaint,
+                        )
+                    }
+                }
             }
 
             // Internal in-cloud sheet glow blooming within the overcast canopy during Storm flashes.
@@ -638,20 +772,21 @@ class VolumetricCloudRenderer(
         angleDeg: Float,
         shader: Shader,
         alpha: Float,
+        paint: Paint = fallbackPaint,
     ) {
         val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
         if (alphaByte <= 0 || rx <= 0.5f || ry <= 0.5f) return
 
-        fallbackPaint.shader = shader
-        fallbackPaint.color = Color.WHITE
-        fallbackPaint.alpha = alphaByte
+        paint.shader = shader
+        paint.color = Color.WHITE
+        paint.alpha = alphaByte
 
         if (angleDeg == 0f) {
             fallbackMatrix.reset()
             fallbackMatrix.setScale(rx, ry)
             fallbackMatrix.postTranslate(cx, cy)
             shader.setLocalMatrix(fallbackMatrix)
-            canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, fallbackPaint)
+            canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, paint)
         } else {
             canvas.save()
             canvas.translate(cx, cy)
@@ -659,10 +794,10 @@ class VolumetricCloudRenderer(
             fallbackMatrix.reset()
             fallbackMatrix.setScale(rx, ry)
             shader.setLocalMatrix(fallbackMatrix)
-            canvas.drawOval(-rx, -ry, rx, ry, fallbackPaint)
+            canvas.drawOval(-rx, -ry, rx, ry, paint)
             canvas.restore()
         }
-        fallbackPaint.shader = null
+        paint.shader = null
     }
 
     private fun getFallbackCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {

@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.TwilightScheduleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.wallpaper.FallingRainLayerRenderer
 import com.example.wallpaper.GlassPaneRainFallback
@@ -53,6 +55,9 @@ import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.StormNightAttenuation
 import com.example.wallpaper.TopLuminanceWeatherProfile
 import com.example.wallpaper.TopLuminanceWeatherRules
+import com.example.wallpaper.TwilightAtmosphereRenderer
+import com.example.wallpaper.TwilightAtmosphereRules
+import com.example.wallpaper.TwilightRenderState
 import com.example.wallpaper.VolumetricCloudRenderer
 import java.util.Calendar
 import kotlin.math.PI
@@ -83,14 +88,12 @@ enum class WeatherVisualProfile {
 internal const val SKY_CLOUD_MAX_Y_NORM = 0.48f
 internal const val SKY_HORIZON_FADE_START = 0.34f
 internal const val SKY_HORIZON_FADE_END = 0.54f
-internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.48f
-internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
-internal const val DAWN_BEFORE_SUNRISE_MINS = 30f
-internal const val DAWN_AFTER_SUNRISE_MINS = 45f
-internal const val DUSK_BEFORE_SUNSET_MINS = 45f
-internal const val DUSK_AFTER_SUNSET_MINS = 30f
-internal const val OVERCAST_TWILIGHT_AMBER_SCALE = 0.42f
-internal const val PRE_STORM_TWILIGHT_AMBER_SCALE = 0.34f
+internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = TwilightAtmosphereRules.MAX_DUSK_DAWN_PROGRESSION_ALPHA
+internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = TwilightAtmosphereRules.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE
+internal const val DAWN_BEFORE_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_BEFORE_SUNRISE_MINS
+internal const val DAWN_AFTER_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_AFTER_SUNRISE_MINS
+internal const val DUSK_BEFORE_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_BEFORE_SUNSET_MINS
+internal const val DUSK_AFTER_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_AFTER_SUNSET_MINS
 
 internal fun clampDuskDawnProgression(rawIntensity: Float): Float =
     rawIntensity.coerceIn(0f, 1f).coerceAtMost(MAX_DUSK_DAWN_PROGRESSION_ALPHA)
@@ -98,23 +101,39 @@ internal fun clampDuskDawnProgression(rawIntensity: Float): Float =
 internal fun computeEffectiveDuskDawnAlpha(
     rawAlpha: Float,
     isLockScreen: Boolean = false,
-): Float {
-    val capped = rawAlpha.coerceIn(0f, MAX_DUSK_DAWN_PROGRESSION_ALPHA)
-    return if (isLockScreen) capped * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE else capped
-}
-
-internal val DUSK_DAWN_SKY_GRADIENT_COLORS = intArrayOf(
-    0x361B2442,
-    0x303D3754,
-    0x34A8795B,
-    0x2EC49168,
-    0x16B88964,
-    0x00AA7E5C,
+): Float = TwilightAtmosphereRules.computeEffectiveSkyAlpha(
+    rawAlpha = rawAlpha,
+    isLockScreen = isLockScreen,
 )
 
 /**
+ * Weather-based twilight attenuation scaling both the base sky-layer horizon glow and
+ * cloud rim/underside tint alpha:
+ * - Clear / Partly Cloudy: 1.0f
+ * - Cloudy: 0.65f
+ * - Overcast / Fog: 0.35f
+ * - Rain / Storm: 0.25f
+ */
+fun twilightAttenuationForProfile(profile: WeatherVisualProfile): Float = when (profile) {
+    WeatherVisualProfile.OVERCAST -> TwilightAtmosphereRules.ATTENUATION_CLOUDY
+    WeatherVisualProfile.PRE_STORM_OVERCAST,
+    WeatherVisualProfile.FOG,
+    -> TwilightAtmosphereRules.ATTENUATION_OVERCAST_FOG
+    WeatherVisualProfile.LIGHT_RAIN,
+    WeatherVisualProfile.HEAVY_STORM,
+    -> TwilightAtmosphereRules.ATTENUATION_RAIN_STORM
+    WeatherVisualProfile.CLEAR_SUN,
+    WeatherVisualProfile.CLEAR_NIGHT,
+    WeatherVisualProfile.DUSK_DAWN,
+    -> TwilightAtmosphereRules.ATTENUATION_CLEAR
+}
+
+/**
  * Maps a WMO weather interpretation code, optional precipitation probability (%),
- * and time-of-day parameters to the corresponding [WeatherVisualProfile].
+ * and day/night parameters to the corresponding [WeatherVisualProfile].
+ *
+ * Dawn and dusk twilight are decoupled from weather selection and always evaluated independently
+ * on the base sky layer & cloud rims during their clock-driven windows.
  */
 fun mapWeatherToProfile(
     wmoCode: Int?,
@@ -130,28 +149,21 @@ fun mapWeatherToProfile(
         sunriseTimeIso = sunriseTimeIso,
         sunsetTimeIso = sunsetTimeIso,
     )
-    val isTwilight = (weights.sunrise + weights.sunset) >= 0.35f
     val isNight = weights.night >= 0.55f
 
     return when (wmoCode) {
         63, 65, 81, 82, in 95..99 -> WeatherVisualProfile.HEAVY_STORM
         in 51..57, 61, 66, 67, 71, 73, 75, 77, 80, 85, 86 -> WeatherVisualProfile.LIGHT_RAIN
         45, 48 -> WeatherVisualProfile.FOG
-        2, 3 -> when {
-            precipitationProbability != null && precipitationProbability >= 60 ->
-                WeatherVisualProfile.PRE_STORM_OVERCAST
-            isTwilight && wmoCode == 2 -> WeatherVisualProfile.DUSK_DAWN
-            else -> WeatherVisualProfile.OVERCAST
+        2, 3 -> if (precipitationProbability != null && precipitationProbability >= 60) {
+            WeatherVisualProfile.PRE_STORM_OVERCAST
+        } else {
+            WeatherVisualProfile.OVERCAST
         }
-        0, 1, null -> when {
-            isTwilight -> WeatherVisualProfile.DUSK_DAWN
-            isNight -> WeatherVisualProfile.CLEAR_NIGHT
-            else -> WeatherVisualProfile.CLEAR_SUN
-        }
-        else -> when {
-            isTwilight -> WeatherVisualProfile.DUSK_DAWN
-            isNight -> WeatherVisualProfile.CLEAR_NIGHT
-            else -> WeatherVisualProfile.CLEAR_SUN
+        else -> if (isNight) {
+            WeatherVisualProfile.CLEAR_NIGHT
+        } else {
+            WeatherVisualProfile.CLEAR_SUN
         }
     }
 }
@@ -204,6 +216,9 @@ fun DynamicWeatherOverlay(
     isDay: Boolean? = null,
     sunriseTimeIso: String? = null,
     sunsetTimeIso: String? = null,
+    cachedSunriseMinutes: Int? = null,
+    cachedSunsetMinutes: Int? = null,
+    twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     isPreviewOverride: Boolean = false,
     isLockScreen: Boolean = false,
     topLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
@@ -293,16 +308,27 @@ fun DynamicWeatherOverlay(
 
         val t = elapsedSecState.doubleValue
         val weatherProfile = TopLuminanceWeatherRules.evaluate(topLuminance)
+        val liveWeights = timeOfDayController.update(
+            tSec = t,
+            nowMs = System.currentTimeMillis(),
+            isDay = isDay,
+            sunriseTimeIso = sunriseTimeIso,
+            sunsetTimeIso = sunsetTimeIso,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+            twilightOffsetMinutes = twilightOffsetMinutes,
+        )
+        // Always keep clock-driven dawn/dusk weights active regardless of weather preview mode;
+        // preview overrides only pin day/night sun/star phase (or full dusk for Dusk/Dawn preview).
         val timeWeights = if (isPreviewOverride) {
-            TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
-        } else {
-            timeOfDayController.update(
-                tSec = t,
-                nowMs = System.currentTimeMillis(),
-                isDay = isDay,
-                sunriseTimeIso = sunriseTimeIso,
-                sunsetTimeIso = sunsetTimeIso,
+            TimeOfDayWeights(
+                day = 1f,
+                night = 0f,
+                sunrise = liveWeights.sunrise,
+                sunset = liveWeights.sunset,
             )
+        } else {
+            liveWeights
         }
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
@@ -361,41 +387,58 @@ private fun DrawScope.drawProfile(
     resources: WeatherOverlayResources,
 ) {
     if (masterAlpha <= 0.001f) return
+    val backdropOwnsRainOrStorm = rainShaderAppliedOnBackdrop &&
+        (profile == WeatherVisualProfile.LIGHT_RAIN || profile == WeatherVisualProfile.HEAVY_STORM)
+    if (backdropOwnsRainOrStorm) return
+
+    val dawnWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 0f else timeWeights.sunrise
+    val duskWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 1f else timeWeights.sunset
+    val twilightState = TwilightAtmosphereRules.resolveState(
+        dawnWeight = dawnWeight,
+        duskWeight = duskWeight,
+        weatherAttenuation = twilightAttenuationForProfile(profile),
+        weatherProfile = weatherProfile,
+        masterAlpha = masterAlpha,
+        isLockScreen = isLockScreen,
+    )
+
+    // Layer 1 (Base Sky): Always render the decoupled backlit dawn/dusk horizon gradient
+    // strictly BEHIND clouds, fog, rain, storm, and celestial elements.
+    if (twilightState.isActive) {
+        drawIntoCanvas { canvas ->
+            resources.twilightRenderer.drawSkyHorizonBackdrop(
+                canvas = canvas.nativeCanvas,
+                width = size.width,
+                height = size.height,
+                elapsedSec = t.toFloat(),
+                state = twilightState,
+            )
+        }
+    }
+
+    // Layer 2+ (Weather): Clouds (with SoftLight/Screen rim tint), Fog, Rain, Storm, Sun, Stars.
     when (profile) {
         WeatherVisualProfile.CLEAR_SUN -> {
             if (isPreviewOverride) {
-                drawClearSun(t, masterAlpha, TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f), isLockScreen, weatherProfile, resources)
+                drawClearSun(t, masterAlpha, timeWeights, resources)
             } else {
-                val rawTwilight = (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
-                val smoothTwilight = rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA
-                if (timeWeights.day > 0.001f) {
-                    drawClearSun(t, masterAlpha * timeWeights.day, TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f), isLockScreen, weatherProfile, resources)
-                }
-                if (smoothTwilight > 0.001f) {
-                    drawDuskDawn(
-                        t = t,
-                        masterAlpha = masterAlpha * smoothTwilight,
-                        sunriseWeight = timeWeights.sunrise,
-                        sunsetWeight = timeWeights.sunset,
-                        isLockScreen = isLockScreen,
-                        weatherProfile = weatherProfile,
-                        res = resources,
-                    )
+                val sunAlpha = (timeWeights.day + (timeWeights.sunrise + timeWeights.sunset) * 0.85f).coerceIn(0f, 1f)
+                if (sunAlpha > 0.001f) {
+                    drawClearSun(t, masterAlpha, timeWeights, resources)
                 }
                 if (timeWeights.night > 0.001f) {
                     drawClearNight(t, masterAlpha * timeWeights.night, resources)
                 }
             }
         }
-        WeatherVisualProfile.OVERCAST -> drawOvercast(t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
-        WeatherVisualProfile.PRE_STORM_OVERCAST -> drawPreStormOvercast(t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
+        WeatherVisualProfile.OVERCAST -> drawOvercast(t, masterAlpha, weatherProfile, twilightState, resources)
+        WeatherVisualProfile.PRE_STORM_OVERCAST -> drawPreStormOvercast(t, masterAlpha, weatherProfile, twilightState, resources)
         WeatherVisualProfile.FOG -> drawFog(t, masterAlpha, weatherProfile, resources)
         WeatherVisualProfile.LIGHT_RAIN -> drawLightRain(
             t = t,
             masterAlpha = masterAlpha,
             topLuminance = weatherProfile.topLuminance,
             overallWallpaperBrightness = overallWallpaperBrightness,
-            rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
             res = resources,
         )
         WeatherVisualProfile.HEAVY_STORM -> drawHeavyStorm(
@@ -403,24 +446,13 @@ private fun DrawScope.drawProfile(
             masterAlpha = masterAlpha,
             weatherProfile = weatherProfile,
             overallWallpaperBrightness = overallWallpaperBrightness,
-            rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+            twilightState = twilightState,
             res = resources,
         )
         WeatherVisualProfile.DUSK_DAWN -> {
-            val rawTwilight = if (isPreviewOverride) {
-                1f
-            } else {
-                (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f).coerceAtLeast(0.35f)
-            }
-            val smoothTwilight = rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA
-            val sunriseWeight = if (isPreviewOverride) 0f else timeWeights.sunrise
-            val sunsetWeight = if (isPreviewOverride) 1f else timeWeights.sunset
-            drawDuskDawn(
+            drawDuskDawnWispsAndStars(
                 t = t,
-                masterAlpha = masterAlpha * smoothTwilight,
-                sunriseWeight = sunriseWeight,
-                sunsetWeight = sunsetWeight,
-                isLockScreen = isLockScreen,
+                twilightState = twilightState,
                 weatherProfile = weatherProfile,
                 res = resources,
             )
@@ -430,28 +462,6 @@ private fun DrawScope.drawProfile(
         }
         WeatherVisualProfile.CLEAR_NIGHT -> {
             drawClearNight(t, masterAlpha, resources)
-            if (!isPreviewOverride) {
-                val rawTwilight = (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
-                if (rawTwilight > 0.001f) {
-                    val effectiveTwilight = computeEffectiveDuskDawnAlpha(
-                        rawAlpha = masterAlpha * rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                        isLockScreen = isLockScreen,
-                    ) * weatherProfile.duskOpacityScale
-                    drawIntoCanvas { canvas ->
-                        drawDirectionalDawnDuskAmber(
-                            nativeCanvas = canvas.nativeCanvas,
-                            width = size.width,
-                            height = size.height,
-                            t = t,
-                            sunriseWeight = timeWeights.sunrise,
-                            sunsetWeight = timeWeights.sunset,
-                            effectiveAlpha = effectiveTwilight,
-                            skyStrengthScale = 1f,
-                            res = resources,
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -460,8 +470,6 @@ private fun DrawScope.drawClearSun(
     t: Double,
     masterAlpha: Float,
     timeWeights: TimeOfDayWeights,
-    isLockScreen: Boolean = false,
-    weatherProfile: TopLuminanceWeatherProfile,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
@@ -477,27 +485,7 @@ private fun DrawScope.drawClearSun(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 1 & 2. Soft directional Sunrise / Sunset Amber Gradient with wide vertical feather.
-        val rawTwilight = (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
-        if (rawTwilight > 0.001f) {
-            val effectiveTwilight = computeEffectiveDuskDawnAlpha(
-                rawAlpha = masterAlpha * rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-                isLockScreen = isLockScreen,
-            ) * weatherProfile.duskOpacityScale
-            drawDirectionalDawnDuskAmber(
-                nativeCanvas = native,
-                width = w,
-                height = h,
-                t = t,
-                sunriseWeight = timeWeights.sunrise,
-                sunsetWeight = timeWeights.sunset,
-                effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = 1f,
-                res = res,
-            )
-        }
-
-        // 3. Daytime & Golden-Hour Sun Bloom + Volumetric Light Shafts (fades out cleanly at night).
+        // Daytime & Golden-Hour Sun Bloom + Volumetric Light Shafts (fades out cleanly at night).
         if (warmSunFactor > 0.001f) {
             val bloomDriftX = sin((2.0 * PI * t / 9.5)).toFloat() * w * 0.036f
             val bloomDriftY = cos((2.0 * PI * t / 11.2)).toFloat() * h * 0.012f
@@ -714,43 +702,19 @@ private fun DrawScope.drawClearSun(
 private fun DrawScope.drawOvercast(
     t: Double,
     masterAlpha: Float,
-    timeWeights: TimeOfDayWeights,
-    isPreviewOverride: Boolean = false,
-    isLockScreen: Boolean = false,
     weatherProfile: TopLuminanceWeatherProfile,
+    twilightState: TwilightRenderState,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
     val h = size.height
-    val rawTwilight = if (isPreviewOverride) 0f else (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
-    val effectiveTwilight = if (rawTwilight > 0.001f) {
-        computeEffectiveDuskDawnAlpha(
-            rawAlpha = masterAlpha * rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-            isLockScreen = isLockScreen,
-        ) * weatherProfile.duskOpacityScale
-    } else {
-        0f
-    }
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Soft warm dawn/dusk amber sky glow behind the organic cloud wisps.
-        if (effectiveTwilight > 0.001f) {
-            drawDirectionalDawnDuskAmber(
-                nativeCanvas = native,
-                width = w,
-                height = h,
-                t = t,
-                sunriseWeight = timeWeights.sunrise,
-                sunsetWeight = timeWeights.sunset,
-                effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.60f,
-                res = res,
-            )
-        }
-
         // Defined, organic upper-sky drifting cloud wisps & soft billows (top ~25–30%).
+        // Backlit twilight horizon sits strictly behind; only cloud edges & lower boundaries
+        // receive the weather-attenuated (0.65f) SoftLight/Screen rim tint.
         res.volumetricCloudRenderer.drawCloudy(
             canvas = native,
             width = w,
@@ -758,22 +722,9 @@ private fun DrawScope.drawOvercast(
             elapsedSec = t.toFloat(),
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
+            twilightRimIntensity = twilightState.cloudRimAlpha,
+            twilightDuskBias = twilightState.duskBias,
         )
-
-        // Soft warm dawn/dusk amber glaze across upper wisps during twilight.
-        if (effectiveTwilight > 0.001f) {
-            drawDirectionalDawnDuskAmber(
-                nativeCanvas = native,
-                width = w,
-                height = h,
-                t = t,
-                sunriseWeight = timeWeights.sunrise,
-                sunsetWeight = timeWeights.sunset,
-                effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.36f,
-                res = res,
-            )
-        }
     }
 }
 
@@ -870,13 +821,8 @@ private fun DrawScope.drawLightRain(
     masterAlpha: Float,
     topLuminance: Float,
     overallWallpaperBrightness: Float,
-    rainShaderAppliedOnBackdrop: Boolean,
     res: WeatherOverlayResources,
 ) {
-    // When the Android 13+ AGSL RuntimeShader RenderEffect + behind-glass rain layer are active
-    // on the wallpaper background layer, never stack duplicate rain or droplets on top.
-    if (rainShaderAppliedOnBackdrop) return
-
     // Fallback for API < 33 or pure system wallpaper: shared background falling rain streaks +
     // glass-pane droplets with realistic bottom meniscus & top inner shadow.
     drawIntoCanvas { canvas ->
@@ -907,29 +853,19 @@ private fun DrawScope.drawLightRain(
 private fun DrawScope.drawPreStormOvercast(
     t: Double,
     masterAlpha: Float,
-    timeWeights: TimeOfDayWeights = TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f),
-    isPreviewOverride: Boolean = false,
-    isLockScreen: Boolean = false,
     weatherProfile: TopLuminanceWeatherProfile,
+    twilightState: TwilightRenderState,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
     val h = size.height
-    val rawTwilight = if (isPreviewOverride) 0f else (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
-    val effectiveTwilight = if (rawTwilight > 0.001f) {
-        computeEffectiveDuskDawnAlpha(
-            rawAlpha = masterAlpha * rawTwilight * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-            isLockScreen = isLockScreen,
-        ) * weatherProfile.duskOpacityScale
-    } else {
-        0f
-    }
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
         // Brooding dark slate-gray & charcoal canopy with silver-gray highlight edges
         // covering top ~35–40% and feathering smoothly before mid-screen.
+        // Dense cores retain brooding contrast while rims catch 0.35f-attenuated twilight.
         res.volumetricCloudRenderer.drawOvercast(
             canvas = native,
             width = w,
@@ -937,103 +873,27 @@ private fun DrawScope.drawPreStormOvercast(
             elapsedSec = t.toFloat(),
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
+            twilightRimIntensity = twilightState.cloudRimAlpha,
+            twilightDuskBias = twilightState.duskBias,
         )
-
-        // Soft warm dawn/dusk amber glow blending into upper sky clouds during twilight.
-        if (effectiveTwilight > 0.001f) {
-            drawDirectionalDawnDuskAmber(
-                nativeCanvas = native,
-                width = w,
-                height = h,
-                t = t,
-                sunriseWeight = timeWeights.sunrise,
-                sunsetWeight = timeWeights.sunset,
-                effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = PRE_STORM_TWILIGHT_AMBER_SCALE,
-                res = res,
-            )
-        }
     }
 }
 
-private fun DrawScope.drawDuskDawn(
+private fun DrawScope.drawDuskDawnWispsAndStars(
     t: Double,
-    masterAlpha: Float,
-    sunriseWeight: Float = 0f,
-    sunsetWeight: Float = 1f,
-    isLockScreen: Boolean = false,
+    twilightState: TwilightRenderState,
     weatherProfile: TopLuminanceWeatherProfile,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
     val h = size.height
-    val effectiveAlpha = computeEffectiveDuskDawnAlpha(
-        rawAlpha = masterAlpha,
-        isLockScreen = isLockScreen,
-    ) * weatherProfile.duskOpacityScale
+    val effectiveAlpha = twilightState.skyGlowAlpha
     if (effectiveAlpha <= 0.001f) return
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 1. Wide, low-peak indigo-to-amber vertical blend transitioning smoothly across 0..78% height.
-        drawFullVerticalGradient(
-            nativeCanvas = native,
-            width = w,
-            height = h,
-            shader = res.duskDawnSkyShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = effectiveAlpha,
-        )
-
-        // 2. Soft directional warm amber/gold sunrise & sunset wash with extended vertical feather.
-        val resolvedSunrise = if (sunriseWeight + sunsetWeight > 0.001f) sunriseWeight else 0f
-        val resolvedSunset = if (sunriseWeight + sunsetWeight > 0.001f) sunsetWeight else 1f
-        drawDirectionalDawnDuskAmber(
-            nativeCanvas = native,
-            width = w,
-            height = h,
-            t = t,
-            sunriseWeight = resolvedSunrise,
-            sunsetWeight = resolvedSunset,
-            effectiveAlpha = effectiveAlpha,
-            skyStrengthScale = 1f,
-            res = res,
-        )
-
-        // 3. Broad, restrained golden horizon glow with wide vertical spread (no harsh mid-screen band).
-        val glowDriftX = sin((2.0 * PI * t / 18.0)).toFloat() * w * 0.04f
-        val glowBreath = 0.90f + 0.10f * sin((2.0 * PI * t / 12.5)).toFloat()
-        val sunSideX = if (resolvedSunrise >= resolvedSunset) 0.24f else 0.76f
-        drawWithDuskBlendMask(native, w, h, res) {
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = w * 0.50f + glowDriftX,
-                cy = h * 0.34f,
-                rx = w * 1.10f,
-                ry = h * 0.28f,
-                angleDeg = 0f,
-                shader = res.duskDawnHorizonGlowShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = 0.18f * glowBreath * effectiveAlpha,
-            )
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = w * sunSideX - glowDriftX * 0.5f,
-                cy = h * 0.32f,
-                rx = w * 0.76f,
-                ry = h * 0.22f,
-                angleDeg = if (resolvedSunrise >= resolvedSunset) -5f else 5f,
-                shader = res.duskDawnSunCoreShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = 0.15f * glowBreath * effectiveAlpha,
-            )
-        }
-
-        // 4. Subtle early twilight stars high in the deep indigo zenith.
+        // Subtle early twilight stars high in the deep indigo zenith.
         val starIntensity = (effectiveAlpha / MAX_DUSK_DAWN_PROGRESSION_ALPHA).coerceIn(0f, 1f)
         for (i in res.nightStars.indices) {
             val star = res.nightStars[i]
@@ -1216,13 +1076,9 @@ private fun DrawScope.drawHeavyStorm(
     masterAlpha: Float,
     weatherProfile: TopLuminanceWeatherProfile,
     overallWallpaperBrightness: Float,
-    rainShaderAppliedOnBackdrop: Boolean,
+    twilightState: TwilightRenderState,
     res: WeatherOverlayResources,
 ) {
-    // When the Android 13+ AGSL RuntimeShader RenderEffect + behind-glass Storm clouds, sheet
-    // lightning, and falling rain are active on the wallpaper layer, never stack duplicate passes.
-    if (rainShaderAppliedOnBackdrop) return
-
     // Fallback for API < 33 or pure system wallpaper: brooding Overcast upper cloud canopy with
     // internal in-cloud sheet flashes (NO jagged bolts), heavier angled falling rain, and
     // glass-pane storm droplets with synchronized rim highlights.
@@ -1256,6 +1112,8 @@ private fun DrawScope.drawHeavyStorm(
             lightningOriginY = lightning.originYNorm,
             secondaryOriginX = lightning.secondaryOriginXNorm,
             secondaryOriginY = lightning.secondaryOriginYNorm,
+            twilightRimIntensity = twilightState.cloudRimAlpha,
+            twilightDuskBias = twilightState.duskBias,
         )
         res.fallingRainRenderer.draw(
             canvas = native,
@@ -1320,27 +1178,6 @@ private inline fun drawWithCloudFeatherMask(
         res.matrix.setScale(1f, height)
         res.cloudFeatherMaskShader.setLocalMatrix(res.matrix)
         res.horizonMaskPaint.shader = res.cloudFeatherMaskShader
-        nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
-    } finally {
-        nativeCanvas.restoreToCount(saveCount)
-    }
-}
-
-private inline fun drawWithDuskBlendMask(
-    nativeCanvas: android.graphics.Canvas,
-    width: Float,
-    height: Float,
-    res: WeatherOverlayResources,
-    drawContent: () -> Unit,
-) {
-    val maskBottom = (height * TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END).coerceAtLeast(1f)
-    val saveCount = nativeCanvas.saveLayer(0f, 0f, width, maskBottom, null)
-    try {
-        drawContent()
-        res.matrix.reset()
-        res.matrix.setScale(1f, height)
-        res.duskBlendMaskShader.setLocalMatrix(res.matrix)
-        res.horizonMaskPaint.shader = res.duskBlendMaskShader
         nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
     } finally {
         nativeCanvas.restoreToCount(saveCount)
@@ -1424,113 +1261,9 @@ private fun drawFullVerticalGradient(
     nativeCanvas.drawRect(0f, 0f, width, height, paint)
 }
 
-private fun drawSkyConstrainedShader(
-    nativeCanvas: android.graphics.Canvas,
-    width: Float,
-    skyHeight: Float,
-    shader: Shader,
-    paint: Paint,
-    matrix: Matrix,
-    alpha: Float,
-) {
-    val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
-    if (alphaByte <= 0 || width <= 1f || skyHeight <= 1f) return
-    paint.shader = shader
-    paint.color = AndroidColor.WHITE
-    paint.alpha = alphaByte
-    matrix.reset()
-    matrix.setScale(width, skyHeight)
-    shader.setLocalMatrix(matrix)
-    nativeCanvas.drawRect(0f, 0f, width, skyHeight, paint)
-}
-
-/**
- * Draws the directional warm amber/gold sunrise and sunset sky gradient across a widened vertical
- * feather (`0..78%` height) with restrained peak amber so it blends smoothly without a harsh
- * mid-screen band.
- */
-private fun drawDirectionalDawnDuskAmber(
-    nativeCanvas: android.graphics.Canvas,
-    width: Float,
-    height: Float,
-    t: Double,
-    sunriseWeight: Float,
-    sunsetWeight: Float,
-    effectiveAlpha: Float,
-    skyStrengthScale: Float,
-    res: WeatherOverlayResources,
-) {
-    val totalDir = sunriseWeight + sunsetWeight
-    val baseAlpha = (effectiveAlpha * skyStrengthScale).coerceIn(0f, 1f)
-    if (totalDir <= 0.001f || baseAlpha <= 0.001f) return
-
-    val dawnShare = (sunriseWeight / totalDir).coerceIn(0f, 1f)
-    val duskShare = (sunsetWeight / totalDir).coerceIn(0f, 1f)
-    val skyHeight = (height * TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END).coerceAtLeast(1f)
-
-    drawWithDuskBlendMask(nativeCanvas, width, height, res) {
-        if (dawnShare > 0.001f) {
-            val dawnAlpha = baseAlpha * dawnShare
-            val sunriseBreath = 0.92f + 0.08f * sin((2.0 * PI * t / 13.5)).toFloat()
-            drawSkyConstrainedShader(
-                nativeCanvas = nativeCanvas,
-                width = width,
-                skyHeight = skyHeight,
-                shader = res.sunriseLinearShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = dawnAlpha * sunriseBreath,
-            )
-            drawRadialEllipse(
-                nativeCanvas = nativeCanvas,
-                cx = width * 0.14f,
-                cy = height * 0.34f,
-                rx = width * 0.86f,
-                ry = height * 0.34f,
-                angleDeg = -8f,
-                shader = res.sunriseRadialShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = (0.26f + 0.06f * sunriseBreath) * dawnAlpha,
-            )
-        }
-
-        if (duskShare > 0.001f) {
-            val duskAlpha = baseAlpha * duskShare
-            val sunsetBreath = 0.92f + 0.08f * sin((2.0 * PI * t / 14.2) + 1.1).toFloat()
-            drawSkyConstrainedShader(
-                nativeCanvas = nativeCanvas,
-                width = width,
-                skyHeight = skyHeight,
-                shader = res.sunsetLinearShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = duskAlpha * sunsetBreath,
-            )
-            drawRadialEllipse(
-                nativeCanvas = nativeCanvas,
-                cx = width * 0.86f,
-                cy = height * 0.34f,
-                rx = width * 0.86f,
-                ry = height * 0.34f,
-                angleDeg = 8f,
-                shader = res.sunsetEastRadialShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = (0.26f + 0.06f * sunsetBreath) * duskAlpha,
-            )
-        }
-    }
-}
-
 private fun wrap01(value: Double): Float {
     val mod = value % 1.0
     return (if (mod < 0.0) mod + 1.0 else mod).toFloat()
-}
-
-private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
 }
 
 private fun hash01(seed: Int): Float {
@@ -1558,12 +1291,18 @@ private class TimeOfDayController {
         isDay: Boolean?,
         sunriseTimeIso: String?,
         sunsetTimeIso: String?,
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+        twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     ): TimeOfDayWeights {
         val target = computeTimeOfDayWeights(
             nowMs = nowMs,
             isDay = isDay,
             sunriseTimeIso = sunriseTimeIso,
             sunsetTimeIso = sunsetTimeIso,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+            twilightOffsetMinutes = twilightOffsetMinutes,
         )
         if (!initialized) {
             initialized = true
@@ -1597,64 +1336,58 @@ private fun computeTimeOfDayWeights(
     isDay: Boolean?,
     sunriseTimeIso: String?,
     sunsetTimeIso: String?,
+    cachedSunriseMinutes: Int? = null,
+    cachedSunsetMinutes: Int? = null,
+    twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
 ): TimeOfDayWeights {
-    val parsedSunrise = parseClockMinutesFromIso(sunriseTimeIso)
-    val parsedSunset = parseClockMinutesFromIso(sunsetTimeIso)
+    val parsedSunrise = parseClockMinutesFromIso(sunriseTimeIso)?.roundToInt()
+    val parsedSunset = parseClockMinutesFromIso(sunsetTimeIso)?.roundToInt()
+    val hasExplicitSunTimes = parsedSunrise != null && parsedSunset != null && parsedSunset > parsedSunrise
 
-    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-    val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60f +
-        cal.get(Calendar.MINUTE) +
-        cal.get(Calendar.SECOND) / 60f
+    val (sunriseMins, sunsetMins) = when {
+        hasExplicitSunTimes -> parsedSunrise!! to parsedSunset!!
+        cachedSunriseMinutes != null && cachedSunsetMinutes != null && cachedSunsetMinutes > cachedSunriseMinutes ->
+            cachedSunriseMinutes to cachedSunsetMinutes
+        else -> SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES to SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES
+    }
 
-    val sunriseMins = parsedSunrise ?: (6f * 60f)
-    val sunsetMins = parsedSunset ?: (18f * 60f)
+    val currentMins = TwilightScheduleResolver.currentClockMinutes(nowMs)
+    val twilight = TwilightScheduleResolver.computeWeights(
+        currentMinutes = currentMins,
+        sunriseMinutes = sunriseMins,
+        sunsetMinutes = sunsetMins,
+        offsetMinutes = twilightOffsetMinutes,
+    )
 
-    if (parsedSunrise == null || parsedSunset == null || parsedSunset <= parsedSunrise) {
-        val nearFallbackTwilight =
-            (currentMins in (sunriseMins - DAWN_BEFORE_SUNRISE_MINS)..(sunriseMins + DAWN_AFTER_SUNRISE_MINS)) ||
-                (currentMins in (sunsetMins - DUSK_BEFORE_SUNSET_MINS)..(sunsetMins + DUSK_AFTER_SUNSET_MINS))
-        if (!nearFallbackTwilight) {
-            if (isDay == false) {
-                return TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
-            }
-            if (isDay == true) {
-                return TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
-            }
+    if (twilight.total <= 0.001f && !hasExplicitSunTimes && isDay != null) {
+        return if (isDay) {
+            TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
+        } else {
+            TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
         }
     }
 
-    val dayLength = (sunsetMins - sunriseMins).coerceAtLeast(120f)
-    val dawnBefore = DAWN_BEFORE_SUNRISE_MINS
-    val dawnAfter = min(DAWN_AFTER_SUNRISE_MINS, dayLength * 0.40f)
-    val duskBefore = min(DUSK_BEFORE_SUNSET_MINS, dayLength * 0.40f)
-    val duskAfter = DUSK_AFTER_SUNSET_MINS
-
+    val sunriseF = sunriseMins.toFloat()
+    val sunsetF = sunsetMins.toFloat()
     return when {
-        currentMins < sunriseMins - dawnBefore -> {
-            TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
-        }
-        currentMins < sunriseMins -> {
-            val p = smoothstep(sunriseMins - dawnBefore, sunriseMins, currentMins)
-            TimeOfDayWeights(day = 0f, night = 1f - p, sunrise = p, sunset = 0f)
-        }
-        currentMins < sunriseMins + dawnAfter -> {
-            val p = smoothstep(sunriseMins, sunriseMins + dawnAfter, currentMins)
-            TimeOfDayWeights(day = p, night = 0f, sunrise = 1f - p, sunset = 0f)
-        }
-        currentMins < sunsetMins - duskBefore -> {
-            TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
-        }
-        currentMins < sunsetMins -> {
-            val p = smoothstep(sunsetMins - duskBefore, sunsetMins, currentMins)
-            TimeOfDayWeights(day = 1f - p, night = 0f, sunrise = 0f, sunset = p)
-        }
-        currentMins < sunsetMins + duskAfter -> {
-            val p = smoothstep(sunsetMins, sunsetMins + duskAfter, currentMins)
-            TimeOfDayWeights(day = 0f, night = p, sunrise = 0f, sunset = 1f - p)
-        }
-        else -> {
-            TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
-        }
+        currentMins < sunriseF -> TimeOfDayWeights(
+            day = 0f,
+            night = (1f - twilight.dawn).coerceIn(0f, 1f),
+            sunrise = twilight.dawn,
+            sunset = 0f,
+        )
+        currentMins < sunsetF -> TimeOfDayWeights(
+            day = (1f - twilight.total).coerceIn(0f, 1f),
+            night = 0f,
+            sunrise = twilight.dawn,
+            sunset = twilight.dusk,
+        )
+        else -> TimeOfDayWeights(
+            day = 0f,
+            night = (1f - twilight.dusk).coerceIn(0f, 1f),
+            sunrise = 0f,
+            sunset = twilight.dusk,
+        )
     }
 }
 
@@ -1778,27 +1511,6 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    val duskBlendMaskShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        intArrayOf(
-            0xFFFFFFFF.toInt(),
-            0xF0FFFFFF.toInt(),
-            0xB8FFFFFF.toInt(),
-            0x68FFFFFF,
-            0x22FFFFFF,
-            0x00FFFFFF,
-        ),
-        floatArrayOf(
-            0f,
-            0.22f,
-            0.42f,
-            0.58f,
-            0.70f,
-            TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END,
-        ),
-        Shader.TileMode.CLAMP,
-    )
-
     val horizonMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         isDither = true
@@ -1854,35 +1566,8 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // Sunrise: restrained warm amber sweep blended smoothly across the widened vertical region.
-    val sunriseLinearShader = LinearGradient(
-        0f, 0.78f, 1f, 0.08f,
-        intArrayOf(0x66EEA85C, 0x4CE29852, 0x26CC8854, 0x06B47E56),
-        floatArrayOf(0f, 0.34f, 0.68f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    val sunriseRadialShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x8AF4C47C.toInt(), 0x58E8A258, 0x20D08850, 0x00B87A4C),
-        floatArrayOf(0f, 0.38f, 0.74f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    // Sunset: restrained warm amber sweep from east/right blended smoothly across the widened vertical region.
-    val sunsetLinearShader = LinearGradient(
-        1f, 0.78f, 0f, 0.08f,
-        intArrayOf(0x66E4924E, 0x4CD8844A, 0x26BE7652, 0x06A46A56),
-        floatArrayOf(0f, 0.34f, 0.68f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    val sunsetEastRadialShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x8AEFB46C.toInt(), 0x58DF8D50, 0x20C2744E, 0x00A6644A),
-        floatArrayOf(0f, 0.38f, 0.74f, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    // Shared backlit dawn/dusk base-sky horizon renderer.
+    val twilightRenderer = TwilightAtmosphereRenderer()
 
     // Shared volumetric AGSL + fallback renderer for Cloudy and Overcast upper-sky overlays.
     val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 1109, overcastSeed = 4407)
@@ -1905,28 +1590,6 @@ private class WeatherOverlayResources {
     val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
     val glassPaneRainFallback = GlassPaneRainFallback()
     val stormLightningEngine = StormLightningEngine()
-
-    // DUSK_DAWN shaders — widened vertical indigo-to-amber blend across 0..78% height without harsh mid-screen banding
-    val duskDawnSkyShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        DUSK_DAWN_SKY_GRADIENT_COLORS,
-        floatArrayOf(0f, 0.16f, 0.34f, 0.50f, 0.65f, TopLuminanceWeatherRules.DUSK_VERTICAL_BLEND_END),
-        Shader.TileMode.CLAMP,
-    )
-
-    val duskDawnHorizonGlowShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x8CEBC080.toInt(), 0x58DC9E64, 0x24C08256, 0x00A8724C),
-        floatArrayOf(0f, 0.34f, 0.70f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    val duskDawnSunCoreShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x80F2CC8E.toInt(), 0x4CE2A464, 0x1CC68454, 0x00AA724A),
-        floatArrayOf(0f, 0.38f, 0.72f, 1f),
-        Shader.TileMode.CLAMP,
-    )
 
     val duskCloudTopShaders = arrayOf(
         TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF333852.toInt()),

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.DynamicPreviewWeatherMode
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
@@ -1057,6 +1058,12 @@ private fun DynamicWeatherEffectsCard(
                                 topLuminance = previewTopLuminance,
                                 nightAttenuation = previewNightAttenuation,
                             )
+                            val (previewSunriseMinutes, previewSunsetMinutes) =
+                                SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                                    weatherState = weatherState,
+                                    cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+                                    cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+                                )
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1084,6 +1091,9 @@ private fun DynamicWeatherEffectsCard(
                                         stormIntensity = if (isPreviewStorm) 1f else 0f,
                                         topLuminance = previewTopLuminance,
                                         overallBrightness = previewOverallBrightness,
+                                        sunriseMinutes = previewSunriseMinutes,
+                                        sunsetMinutes = previewSunsetMinutes,
+                                        twilightOffsetMinutes = hubState.twilightOffsetMinutes,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -1095,6 +1105,9 @@ private fun DynamicWeatherEffectsCard(
                                 isDay = weatherTimeMeta.isDay,
                                 sunriseTimeIso = weatherTimeMeta.sunriseTimeIso,
                                 sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
+                                cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+                                cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+                                twilightOffsetMinutes = hubState.twilightOffsetMinutes,
                                 isPreviewOverride = isPreviewOverride,
                                 topLuminance = previewTopLuminance,
                                 overallWallpaperBrightness = previewOverallBrightness,
@@ -1695,6 +1708,12 @@ private fun WallpaperSlotPreviewCard(
                             suppressInternalRainEffect = cardUsesAgslRain,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        val (cardSunriseMinutes, cardSunsetMinutes) =
+                            SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                                weatherState = weatherState,
+                                cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+                                cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+                            )
                         if (cardUsesAgslRain) {
                             RainStormBehindGlassCanvas(
                                 clockState = cardClock,
@@ -1702,6 +1721,10 @@ private fun WallpaperSlotPreviewCard(
                                 stormIntensity = if (cardIsStorm) 1f else 0f,
                                 topLuminance = cardTopLuminance,
                                 overallBrightness = cardOverallBrightness,
+                                sunriseMinutes = cardSunriseMinutes,
+                                sunsetMinutes = cardSunsetMinutes,
+                                twilightOffsetMinutes = hubState.twilightOffsetMinutes,
+                                isLockScreen = isLockScreen,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1716,6 +1739,9 @@ private fun WallpaperSlotPreviewCard(
                         isDay = weatherTimeMeta.isDay,
                         sunriseTimeIso = weatherTimeMeta.sunriseTimeIso,
                         sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
+                        cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+                        cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+                        twilightOffsetMinutes = hubState.twilightOffsetMinutes,
                         isPreviewOverride = weatherOverlayIsPreviewOverride,
                         isLockScreen = isLockScreen,
                         topLuminance = cardTopLuminance,

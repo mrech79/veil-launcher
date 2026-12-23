@@ -39,6 +39,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.TwilightScheduleResolver
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.floor
@@ -505,6 +507,7 @@ class GlassPaneWeatherClockState internal constructor() {
     val lightningEngine = StormLightningEngine()
     val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
     val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 9103, overcastSeed = 9507)
+    val twilightRenderer = TwilightAtmosphereRenderer()
 }
 
 /**
@@ -619,6 +622,10 @@ fun RainStormBehindGlassCanvas(
     topLuminance: Float,
     overallBrightness: Float,
     modifier: Modifier = Modifier,
+    sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
+    sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
+    twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
+    isLockScreen: Boolean = false,
 ) {
     val clampedRain = rainIntensity.coerceIn(0f, 1f)
     val clampedStorm = stormIntensity.coerceIn(0f, 1f)
@@ -650,9 +657,33 @@ fun RainStormBehindGlassCanvas(
         }
         val cloudFlash = clockState.cloudFlashState.floatValue
         val dropletFlash = clockState.dropletFlashState.floatValue
+        val (dawnWeight, duskWeight) = clockState.twilightRenderer.sampleLiveWeights(
+            sunriseMinutes = sunriseMinutes,
+            sunsetMinutes = sunsetMinutes,
+            offsetMinutes = twilightOffsetMinutes,
+        )
+        val twilightState = TwilightAtmosphereRules.resolveState(
+            dawnWeight = dawnWeight,
+            duskWeight = duskWeight,
+            weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_RAIN_STORM,
+            weatherProfile = weatherProfile,
+            masterAlpha = max(clampedRain, clampedStorm),
+            isLockScreen = isLockScreen,
+        )
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
+
+            // 0. Base-sky backlit dawn/dusk horizon gradient strictly behind storm clouds & rain.
+            if (twilightState.isActive) {
+                clockState.twilightRenderer.drawSkyHorizonBackdrop(
+                    canvas = native,
+                    width = size.width,
+                    height = size.height,
+                    elapsedSec = elapsedSec,
+                    state = twilightState,
+                )
+            }
 
             // 1. Storm clouds (reusing Overcast dark slate/charcoal upper canopy) + in-cloud sheet flash.
             if (clampedStorm > 0.001f) {
@@ -673,6 +704,8 @@ fun RainStormBehindGlassCanvas(
                     lightningOriginY = clockState.lightningOriginYState.floatValue,
                     secondaryOriginX = clockState.secondaryOriginXState.floatValue,
                     secondaryOriginY = clockState.secondaryOriginYState.floatValue,
+                    twilightRimIntensity = twilightState.cloudRimAlpha,
+                    twilightDuskBias = twilightState.duskBias,
                 )
             }
 

@@ -1061,6 +1061,13 @@ fun HomeScreen(
             nightAttenuation = stormNightAttenuation,
         )
 
+        val (homeSunriseMinutes, homeSunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+            weatherState = state.weatherState,
+            cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
+            cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
+        )
+        val homeTwilightOffsetMinutes = state.preferences.wallpaperHubState.twilightOffsetMinutes
+
         if (renderComposeWallpaperBackdrop) {
             Box(
                 modifier = Modifier
@@ -1089,6 +1096,9 @@ fun HomeScreen(
                         stormIntensity = stormShaderIntensity,
                         topLuminance = activeTopLuminance,
                         overallBrightness = effectiveOverallBrightness,
+                        sunriseMinutes = homeSunriseMinutes,
+                        sunsetMinutes = homeSunsetMinutes,
+                        twilightOffsetMinutes = homeTwilightOffsetMinutes,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1102,15 +1112,10 @@ fun HomeScreen(
                 spec = state.preferences.homeWallpaperSpec,
                 hubState = state.preferences.wallpaperHubState,
             )
-            val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
-                weatherState = state.weatherState,
-                cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
-                cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
-            )
             AdaptiveNightDimmingOverlay(
                 brightnessScore = videoBrightness,
-                sunriseMinutes = sunriseMinutes,
-                sunsetMinutes = sunsetMinutes,
+                sunriseMinutes = homeSunriseMinutes,
+                sunsetMinutes = homeSunsetMinutes,
                 isPlaying = homeWallpaperIsPlaying,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1126,6 +1131,9 @@ fun HomeScreen(
                 isDay = loadedWeather?.isDay,
                 sunriseTimeIso = loadedWeather?.sunriseTimeIso,
                 sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+                cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
+                cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
+                twilightOffsetMinutes = homeTwilightOffsetMinutes,
                 isPreviewOverride = previewMode != DynamicPreviewWeatherMode.AUTO,
                 topLuminance = activeTopLuminance,
                 overallWallpaperBrightness = effectiveOverallBrightness,

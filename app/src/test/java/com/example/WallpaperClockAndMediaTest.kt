@@ -43,7 +43,6 @@ import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilWallpaperService
 import com.example.ui.LauncherViewModel
-import com.example.ui.components.DUSK_DAWN_SKY_GRADIENT_COLORS
 import com.example.ui.components.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE
 import com.example.ui.components.MAX_DUSK_DAWN_PROGRESSION_ALPHA
 import com.example.ui.components.WeatherVisualProfile
@@ -59,6 +58,9 @@ import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveNextFourForecastDays
 import com.example.ui.components.resolveWeatherVisualProfile
 import com.example.ui.components.shortWeatherConditionLabel
+import com.example.ui.components.twilightAttenuationForProfile
+import com.example.wallpaper.TopLuminanceWeatherRules
+import com.example.wallpaper.TwilightAtmosphereRules
 import com.example.ui.resolveBedtimeSpotifyDismissedFlag
 import com.example.ui.screens.HOME_ALIGNED_SCALE
 import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
@@ -938,9 +940,11 @@ class WallpaperClockAndMediaTest {
       previewOverrideMode = DynamicPreviewWeatherMode.AUTO,
       nowMs = duskCal.timeInMillis,
     )
-    assertEquals(SeasonalAtmospherePreset.DUSK_DAWN, duskLive.atmospherePreset)
+    // Twilight is decoupled from weather conditions: live clear weather at dusk keeps its
+    // underlying clear weather preset/profile while backlit twilight layers independently.
+    assertEquals(SeasonalAtmospherePreset.CLEAR_DAY, duskLive.atmospherePreset)
     assertEquals(
-      WeatherVisualProfile.DUSK_DAWN,
+      WeatherVisualProfile.CLEAR_SUN,
       mapWeatherToProfile(
         wmoCode = 0,
         isDay = true,
@@ -1500,16 +1504,72 @@ class WallpaperClockAndMediaTest {
       1e-4f,
     )
 
-    val hsv = FloatArray(3)
-    DUSK_DAWN_SKY_GRADIENT_COLORS.forEachIndexed { index, argb ->
-      val alpha = android.graphics.Color.alpha(argb)
-      assertTrue("Expected translucent base alpha <= 0x50, got $alpha", alpha <= 0x50)
-      android.graphics.Color.colorToHSV(argb, hsv)
-      assertTrue("Expected softened saturation <= 0.60f at stop $index, got ${hsv[1]}", hsv[1] <= 0.60f)
-      if (index >= 3) {
-        assertTrue("Expected warm horizon stop $index saturation <= 0.48f, got ${hsv[1]}", hsv[1] <= 0.48f)
-      }
-    }
+    // Verify weather-based twilight attenuation scales both sky-layer glow and cloud rim tint:
+    // Clear/Partly Cloudy = 1.0f, Cloudy = 0.65f, Overcast/Fog = 0.35f, Rain/Storm = 0.25f.
+    assertEquals(1.0f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLEAR_DAY), 1e-4f)
+    assertEquals(1.0f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLEAR_NIGHT), 1e-4f)
+    assertEquals(0.65f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLOUDY_OVERCAST), 1e-4f)
+    assertEquals(0.35f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.OVERCAST_PRE_STORM), 1e-4f)
+    assertEquals(0.35f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.FOG), 1e-4f)
+    assertEquals(0.25f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.RAIN), 1e-4f)
+    assertEquals(0.25f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.THUNDERSTORM), 1e-4f)
+
+    assertEquals(1.0f, twilightAttenuationForProfile(WeatherVisualProfile.CLEAR_SUN), 1e-4f)
+    assertEquals(1.0f, twilightAttenuationForProfile(WeatherVisualProfile.CLEAR_NIGHT), 1e-4f)
+    assertEquals(0.65f, twilightAttenuationForProfile(WeatherVisualProfile.OVERCAST), 1e-4f)
+    assertEquals(0.35f, twilightAttenuationForProfile(WeatherVisualProfile.PRE_STORM_OVERCAST), 1e-4f)
+    assertEquals(0.35f, twilightAttenuationForProfile(WeatherVisualProfile.FOG), 1e-4f)
+    assertEquals(0.25f, twilightAttenuationForProfile(WeatherVisualProfile.LIGHT_RAIN), 1e-4f)
+    assertEquals(0.25f, twilightAttenuationForProfile(WeatherVisualProfile.HEAVY_STORM), 1e-4f)
+
+    val neutralLumaProfile = TopLuminanceWeatherRules.evaluate(0.20f)
+    val clearTwilight = TwilightAtmosphereRules.resolveState(
+      dawnWeight = 0f,
+      duskWeight = 1f,
+      weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_CLEAR,
+      weatherProfile = neutralLumaProfile,
+      isLockScreen = false,
+    )
+    val clearLockTwilight = TwilightAtmosphereRules.resolveState(
+      dawnWeight = 0f,
+      duskWeight = 1f,
+      weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_CLEAR,
+      weatherProfile = neutralLumaProfile,
+      isLockScreen = true,
+    )
+    val cloudyTwilight = TwilightAtmosphereRules.resolveState(
+      dawnWeight = 0f,
+      duskWeight = 1f,
+      weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_CLOUDY,
+      weatherProfile = neutralLumaProfile,
+      isLockScreen = false,
+    )
+    val overcastTwilight = TwilightAtmosphereRules.resolveState(
+      dawnWeight = 0f,
+      duskWeight = 1f,
+      weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_OVERCAST_FOG,
+      weatherProfile = neutralLumaProfile,
+      isLockScreen = false,
+    )
+    val stormTwilight = TwilightAtmosphereRules.resolveState(
+      dawnWeight = 0f,
+      duskWeight = 1f,
+      weatherAttenuation = TwilightAtmosphereRules.ATTENUATION_RAIN_STORM,
+      weatherProfile = neutralLumaProfile,
+      isLockScreen = false,
+    )
+
+    assertEquals(clearTwilight.skyGlowAlpha * 0.65f, cloudyTwilight.skyGlowAlpha, 1e-4f)
+    assertEquals(clearTwilight.cloudRimAlpha * 0.65f, cloudyTwilight.cloudRimAlpha, 1e-4f)
+    assertEquals(clearTwilight.skyGlowAlpha * 0.35f, overcastTwilight.skyGlowAlpha, 1e-4f)
+    assertEquals(clearTwilight.cloudRimAlpha * 0.35f, overcastTwilight.cloudRimAlpha, 1e-4f)
+    assertEquals(clearTwilight.skyGlowAlpha * 0.25f, stormTwilight.skyGlowAlpha, 1e-4f)
+    assertEquals(clearTwilight.cloudRimAlpha * 0.25f, stormTwilight.cloudRimAlpha, 1e-4f)
+    assertTrue(
+      "Expected lock-screen twilight (${clearLockTwilight.skyGlowAlpha}) to be subtler than home (${clearTwilight.skyGlowAlpha})",
+      clearLockTwilight.skyGlowAlpha < clearTwilight.skyGlowAlpha &&
+        clearLockTwilight.cloudRimAlpha < clearTwilight.cloudRimAlpha,
+    )
 
     val engine = SeasonalWallpaperEngine()
     val origR = 30
@@ -1520,11 +1580,9 @@ class WallpaperClockAndMediaTest {
     }
     val homeOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
     val lockOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
-    val duskConfig = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+    val duskConfig = SeasonalDynamicWeatherMapper.applyAtmospherePreset(
       config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
-      weatherCode = 0,
-      isDay = true,
-      isTwilight = true,
+      preset = SeasonalAtmospherePreset.DUSK_DAWN,
     )
 
     engine.configure(duskConfig, 120, 240, isLockScreen = false, duskDawnProgress = 1.0f)
@@ -1533,48 +1591,11 @@ class WallpaperClockAndMediaTest {
     engine.configure(duskConfig, 120, 240, isLockScreen = true, duskDawnProgress = 1.0f)
     engine.renderFrame(android.graphics.Canvas(lockOut), backgroundBitmap = customPhoto, dtSec = 0.016f, elapsedSec = 0.5f)
 
-    val homeStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
-      hasCustomPhoto = true,
-      duskDawnProgression = 1.0f,
-      isLockScreen = false,
-    )
-    val lockStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
-      hasCustomPhoto = true,
-      duskDawnProgression = 1.0f,
-      isLockScreen = true,
-    )
-    val uncappedStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
-      hasCustomPhoto = true,
-      duskDawnProgression = 0.58f,
-      isLockScreen = false,
-    )
-    assertEquals(uncappedStops.toList(), homeStops.toList())
-    homeStops.forEachIndexed { idx, homeArgb ->
-      val homeAlpha = android.graphics.Color.alpha(homeArgb)
-      val lockAlpha = android.graphics.Color.alpha(lockStops[idx])
-      assertTrue("Expected translucent home stop $idx alpha <= 48, got $homeAlpha", homeAlpha <= 48)
-      assertTrue("Expected lock stop $idx alpha ($lockAlpha) < home ($homeAlpha)", lockAlpha < homeAlpha)
-    }
-
-    // Composite the strongest lower-horizon stop over a cool blue photo and verify
-    // the background photo's blue dominance remains clearly visible on both screens.
-    val bgColor = android.graphics.Color.rgb(origR, origG, origB)
-    val homeComposited = ColorUtils.compositeColors(homeStops.last(), bgColor)
-    val lockComposited = ColorUtils.compositeColors(lockStops.last(), bgColor)
-    assertTrue(
-      "Expected blue channel to remain above red in lower home horizon (${android.graphics.Color.red(homeComposited)} vs ${android.graphics.Color.blue(homeComposited)})",
-      android.graphics.Color.blue(homeComposited) > android.graphics.Color.red(homeComposited),
-    )
-    assertTrue(
-      "Expected blue channel to remain above red in lower lock horizon",
-      android.graphics.Color.blue(lockComposited) > android.graphics.Color.red(lockComposited),
-    )
-
-    val homeDelta = kotlin.math.abs(android.graphics.Color.red(homeComposited) - origR) +
-      kotlin.math.abs(android.graphics.Color.blue(homeComposited) - origB)
-    val lockDelta = kotlin.math.abs(android.graphics.Color.red(lockComposited) - origR) +
-      kotlin.math.abs(android.graphics.Color.blue(lockComposited) - origB)
-    assertTrue("Expected lock screen tint ($lockDelta) to be subtler than home screen ($homeDelta)", lockDelta < homeDelta)
+    // Lower foreground (below horizon fade-out) must remain untouched by any flat full-screen amber wash.
+    val lowerHomePixel = homeOut.getPixel(60, 210)
+    assertEquals(origR, android.graphics.Color.red(lowerHomePixel))
+    assertEquals(origG, android.graphics.Color.green(lowerHomePixel))
+    assertEquals(origB, android.graphics.Color.blue(lowerHomePixel))
 
     engine.release()
     customPhoto.recycle()
