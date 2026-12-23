@@ -152,8 +152,8 @@ sealed class CalibrationWindowEvaluation {
  *    them chronologically.
  */
 object BackTapCalibrationPeakFinder {
-    const val DEBOUNCE_WINDOW_NS = 110_000_000L
-    const val LOW_NOISE_FLOOR_MIN_MPS2 = 0.55f
+    const val DEBOUNCE_WINDOW_NS = 150_000_000L
+    const val LOW_NOISE_FLOOR_MIN_MPS2 = 2.50f
 
     fun evaluate(
         samples: List<CalibrationCapturePoint>,
@@ -206,7 +206,7 @@ object BackTapCalibrationPeakFinder {
 
         // 2) Low adaptive noise floor + local maxima extraction
         val noiseFloor = p25Mag.coerceIn(0.05f, 0.55f)
-        val peakThreshold = max(LOW_NOISE_FLOOR_MIN_MPS2, noiseFloor * 2.2f).coerceAtMost(1.05f)
+        val peakThreshold = max(LOW_NOISE_FLOOR_MIN_MPS2, noiseFloor * 2.2f).coerceAtMost(3.50f)
 
         val localMaxIndices = mutableListOf<Int>()
         for (i in samples.indices) {
@@ -475,9 +475,9 @@ class BackTapCalibrationRecorder(
         private const val TRIPLE_TAP_WINDOW_MS = 1_500L
         private const val WINDOW_TIMER_MARGIN_MS = 60L
 
-        private const val TRIGGER_MIN_MAG_MPS2 = 0.65f
-        private const val TRIGGER_MAX_MAG_MPS2 = 1.25f
-        private const val LIVE_FEEDBACK_DEBOUNCE_NS = 110_000_000L
+        private const val TRIGGER_MIN_MAG_MPS2 = 2.50f
+        private const val TRIGGER_MAX_MAG_MPS2 = 3.00f
+        private const val LIVE_FEEDBACK_DEBOUNCE_NS = 150_000_000L
         private const val PRE_TRIGGER_KEEP_NS = 75_000_000L
         private const val REJECT_COOLDOWN_NS = 250_000_000L
         private const val GRAVITY_LPF_TAU_SEC = 0.18f
