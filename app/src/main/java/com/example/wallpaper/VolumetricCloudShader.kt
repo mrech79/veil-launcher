@@ -154,9 +154,9 @@ object VolumetricCloudShader {
             // Gentle, continuous parallax drift + subtle internal billowing evolution.
             // Storm clouds drift +50% faster than standard Overcast without altering Cloudy/Overcast.
             float storm = clamp(stormMix, 0.0, 1.0) * ov;
-            float driftFar = time * mix(mix(0.014, 0.020, ov), 0.030, storm);
-            float driftMain = time * mix(mix(0.024, 0.034, ov), 0.051, storm);
-            float morph = time * mix(0.0065, 0.00975, storm);
+            float driftFar = time * mix(mix(0.021, 0.030, ov), 0.045, storm);
+            float driftMain = time * mix(mix(0.036, 0.051, ov), 0.0765, storm);
+            float morph = time * mix(0.00975, 0.014625, storm);
 
             // Organic domain warp curls straight noise into windswept wisps and rolling storm folds.
             float2 warp = float2(
