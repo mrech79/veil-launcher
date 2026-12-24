@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -107,7 +108,7 @@ fun ActionButtonSettingsContent(
     actionButtonHorizontalBias: Float,
     actionButtonVerticalBias: Float,
     actionButtonHapticEnabled: Boolean = true,
-    radialLevel2ScrollSoundEnabled: Boolean = true,
+    orbSoundsEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
@@ -124,7 +125,7 @@ fun ActionButtonSettingsContent(
     onResetActionButtonPosition: () -> Unit,
     onMoveActionButtonOnHome: () -> Unit,
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
-    onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
+    onSetOrbSoundsEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
@@ -252,6 +253,42 @@ fun ActionButtonSettingsContent(
         }
     }
 
+    val isOrbNotificationShortcutAssigned = listOf(
+        primaryButtonApp,
+        doubleTapButtonApp,
+        secondaryButtonApp,
+        swipeLeftButtonApp,
+        swipeDownButtonApp,
+        swipeRightButtonApp,
+    ).any { it != null && VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(it.componentKey) }
+
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_orb_notifications_shortcut_status"),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Notifications,
+            contentDescription = null,
+            tint = if (isOrbNotificationShortcutAssigned) accentColor else mutedColor,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = stringResource(
+                if (isOrbNotificationShortcutAssigned) {
+                    R.string.settings_orb_notifications_status_on
+                } else {
+                    R.string.settings_orb_notifications_status_off
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isOrbNotificationShortcutAssigned) contentColor else mutedColor,
+        )
+    }
+
     HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
     val isButtonAtDefaultCorner =
@@ -359,29 +396,29 @@ fun ActionButtonSettingsContent(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onSetRadialLevel2ScrollSoundEnabled(!radialLevel2ScrollSoundEnabled) }
+            .clickable { onSetOrbSoundsEnabled(!orbSoundsEnabled) }
             .padding(vertical = 4.dp)
-            .testTag("setting_radial_level2_scroll_sound"),
+            .testTag("setting_orb_sounds"),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.settings_radial_level2_scroll_sound_title),
+                text = stringResource(R.string.settings_orb_sounds_title),
                 style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Text(
-                text = stringResource(R.string.settings_radial_level2_scroll_sound_desc),
+                text = stringResource(R.string.settings_orb_sounds_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         VeilSwitch(
-            checked = radialLevel2ScrollSoundEnabled,
-            onCheckedChange = onSetRadialLevel2ScrollSoundEnabled,
+            checked = orbSoundsEnabled,
+            onCheckedChange = onSetOrbSoundsEnabled,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
-            modifier = Modifier.testTag("setting_radial_level2_scroll_sound_switch"),
+            modifier = Modifier.testTag("setting_orb_sounds_switch"),
         )
     }
 
@@ -1099,6 +1136,13 @@ private fun CrossPadActionNode(
             if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(if (minHeight < 70.dp) 20.dp else 24.dp),
+                )
+            } else if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(app.componentKey)) {
+                Icon(
+                    imageVector = Icons.Outlined.Notifications,
                     contentDescription = null,
                     tint = accentColor,
                     modifier = Modifier.size(if (minHeight < 70.dp) 20.dp else 24.dp),

@@ -749,18 +749,18 @@ class LauncherViewModel(
         }
 
         val appByKey = labeledApps.associateBy { it.componentKey }
-        val activeUnread = if (prefs.showNotificationDots) {
+        val activeUnread = if (prefs.notificationsEnabled) {
             notificationSnapshot.unreadBadgeKeys
         } else {
             emptySet()
         }
-        val unreadCountsByBadgeKey = if (prefs.showNotificationDots) {
+        val unreadCountsByBadgeKey = if (prefs.notificationsEnabled) {
             notificationSnapshot.unreadCountsByBadgeKey
         } else {
             emptyMap()
         }
 
-        val unreadMessages = if (prefs.showNotificationDots) {
+        val unreadMessages = if (prefs.notificationsEnabled) {
             buildMap {
                 activeUnread.forEach { badgeKey ->
                     val previewMsg = notificationSnapshot.latestPreviewByBadgeKey[badgeKey]
@@ -804,7 +804,7 @@ class LauncherViewModel(
                 unreadNotifications = notifications,
             )
         }
-        val activeAlerts = if (prefs.showNotificationDots) {
+        val activeAlerts = if (prefs.notificationsEnabled) {
             val seen = mutableSetOf<String>()
             buildList {
                 homeFolders.forEach { folderUi ->
@@ -873,7 +873,7 @@ class LauncherViewModel(
             effectiveContactBubbles.any { it.threadId == expandedId }
         }
 
-        val filteredRadialEntries = if (prefs.showNotificationDots) {
+        val filteredRadialEntries = if (prefs.notificationsEnabled) {
             filterRadialFanNotifications(
                 entries = notificationSnapshot.notifications,
                 activeContactBubbles = contactBubbles,
@@ -1642,6 +1642,11 @@ class LauncherViewModel(
                 label = appContext.getString(R.string.orb_action_quick_search),
             )
         }
+        if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(key)) {
+            return VeilOrbSpecialActions.openOrbNotificationBoxAppItem(
+                label = appContext.getString(R.string.orb_action_open_notification_box),
+            )
+        }
         return appByKey[key]
     }
 
@@ -1657,6 +1662,8 @@ class LauncherViewModel(
             }
         } else if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
             openQuickSearchOverlay()
+        } else if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(app.componentKey)) {
+            // Part 1 of 3: box opening behavior is wired in a subsequent step.
         } else {
             launchApp(app)
         }
@@ -4293,9 +4300,21 @@ class LauncherViewModel(
         }
     }
 
-    fun setShowNotificationDots(show: Boolean) {
+    fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            prefsRepository.setShowNotificationDots(show)
+            prefsRepository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setAppBubbleNotificationBoxEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setAppBubbleNotificationBoxEnabled(enabled)
+        }
+    }
+
+    fun setGlassBoxEffectEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setGlassBoxEffectEnabled(enabled)
         }
     }
 
@@ -4558,9 +4577,9 @@ class LauncherViewModel(
         }
     }
 
-    fun setRadialLevel2ScrollSoundEnabled(enabled: Boolean) {
+    fun setOrbSoundsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            prefsRepository.setRadialLevel2ScrollSoundEnabled(enabled)
+            prefsRepository.setOrbSoundsEnabled(enabled)
         }
     }
 

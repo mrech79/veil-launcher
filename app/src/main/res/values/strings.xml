@@ -60,6 +60,8 @@
     <string name="picker_swipe_right_app_title">Assign Swipe Right Action</string>
     <string name="orb_action_quick_search">Quick Search</string>
     <string name="orb_action_quick_search_subtitle">All Apps Search</string>
+    <string name="orb_action_open_notification_box">Open Orb Notification Box</string>
+    <string name="orb_action_open_notification_box_subtitle">Enables Orb notifications while assigned</string>
     <string name="cd_close_quick_search">Dismiss Quick Search</string>
     <string name="picker_folder_title_create">New Folder</string>
     <string name="picker_folder_title_edit">Edit Folder</string>
@@ -146,8 +148,13 @@
     <string name="settings_folder_widget_stack_count">Top stack: %1$d/3 widgets</string>
     <string name="settings_folder_add_stack_widget">Add widget to stack (%1$d/3)</string>
     <string name="widget_stack_full">Stack is full (%1$d/%1$d)</string>
-    <string name="settings_show_notification_dots">Show notification dots</string>
-    <string name="settings_show_notification_dots_desc">Automatically show indicator dots, bold labels, and folder alerts from default-home LauncherApps updates</string>
+    <string name="settings_notifications_master_title">All Notifications</string>
+    <string name="settings_notifications_master_desc">Turn all orb, bubble, and notification boxes on or off</string>
+    <string name="settings_notifications_summary_off">Off</string>
+    <string name="settings_app_bubble_box_title">App Bubble Notification Box</string>
+    <string name="settings_app_bubble_box_desc">Show the notification box for app bubbles</string>
+    <string name="settings_glass_box_effect_title">Glass Box Effect</string>
+    <string name="settings_glass_box_effect_desc">Shared frosted glass look for Orb Notification, Contact Message, and Music App boxes</string>
     <string name="action_dismiss_notification">Dismiss notification</string>
     <string name="cd_unread_indicator">Unread notification</string>
 
@@ -665,8 +672,10 @@
     <string name="settings_action_button_reset_pos_btn">Reset</string>
     <string name="settings_action_button_haptic_title">Haptic Feedback</string>
     <string name="settings_action_button_haptic_desc">Crisp tactile feedback for Veil Orb Activation, vertical scrolling, and Level 2+ ticks</string>
-    <string name="settings_radial_level2_scroll_sound_title">Level 2+ Scroll Sounds</string>
-    <string name="settings_radial_level2_scroll_sound_desc">Play a subtle click when scrolling left or right across Level 2+ icons</string>
+    <string name="settings_orb_notifications_status_on">Orb notifications: On (shortcut assigned)</string>
+    <string name="settings_orb_notifications_status_off">Orb notifications: Off (assign Open Orb Notification Box to enable)</string>
+    <string name="settings_orb_sounds_title">Orb Sounds</string>
+    <string name="settings_orb_sounds_desc">Play subtle sound feedback for Veil Orb interactions</string>
     <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
     <string name="settings_radial_tier_slide_distance_desc">Vertical slide distance to step between radial fan tiers or cancel</string>
     <string name="settings_radial_tier_slide_distance_value">%1$d dp</string>

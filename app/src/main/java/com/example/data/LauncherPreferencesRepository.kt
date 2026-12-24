@@ -179,7 +179,7 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
         val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
         val ACTION_BUTTON_HAPTIC_ENABLED = booleanPreferencesKey("action_button_haptic_enabled")
-        val RADIAL_LEVEL2_SCROLL_SOUND_ENABLED = booleanPreferencesKey("radial_level2_scroll_sound_enabled")
+        val ORB_SOUNDS_ENABLED = booleanPreferencesKey("orb_sounds_enabled")
         val RADIAL_TIER_SLIDE_DISTANCE_DP = floatPreferencesKey("radial_tier_slide_distance_dp")
         val RADIAL_FAN_CLEAR_SYSTEM_SHADE = booleanPreferencesKey("radial_fan_clear_system_shade")
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
@@ -200,7 +200,9 @@ class LauncherPreferencesRepository(
         val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
         val SHOW_WEATHER_CITY_NAME = booleanPreferencesKey("show_weather_city_name")
         val SHOW_WEATHER_TOP_SCRIM = booleanPreferencesKey("show_weather_top_scrim")
-        val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val APP_BUBBLE_NOTIFICATION_BOX_ENABLED = booleanPreferencesKey("app_bubble_notification_box_enabled")
+        val GLASS_BOX_EFFECT_ENABLED = booleanPreferencesKey("glass_box_effect_enabled")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WEATHER_WALLPAPER_ENABLED = booleanPreferencesKey("dynamic_weather_wallpaper_enabled")
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
@@ -445,7 +447,7 @@ class LauncherPreferencesRepository(
             actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonVerticalBias = (prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonHapticEnabled = prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] ?: true,
-            radialLevel2ScrollSoundEnabled = prefs[Keys.RADIAL_LEVEL2_SCROLL_SOUND_ENABLED] ?: true,
+            orbSoundsEnabled = prefs[Keys.ORB_SOUNDS_ENABLED] ?: true,
             radialTierSlideDistanceDp = (
                 prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] ?: RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP
                 ).coerceIn(
@@ -476,7 +478,9 @@ class LauncherPreferencesRepository(
             showWeatherCityName = prefs[Keys.SHOW_WEATHER_CITY_NAME] ?: false,
             showWeatherTopScrim = prefs[Keys.SHOW_WEATHER_TOP_SCRIM] ?: true,
             useFahrenheit = true,
-            showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            appBubbleNotificationBoxEnabled = prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] ?: true,
+            glassBoxEffectEnabled = prefs[Keys.GLASS_BOX_EFFECT_ENABLED] ?: true,
             notificationPreviewPrivacy = privacyMode,
             dynamicWeatherWallpaperEnabled = dynamicWeatherWallpaperEnabled,
             surfaceStyle = surfaceStyle,
@@ -785,7 +789,7 @@ class LauncherPreferencesRepository(
             actionButtonHorizontalBias = current.actionButtonHorizontalBias,
             actionButtonVerticalBias = current.actionButtonVerticalBias,
             actionButtonHapticEnabled = current.actionButtonHapticEnabled,
-            radialLevel2ScrollSoundEnabled = current.radialLevel2ScrollSoundEnabled,
+            orbSoundsEnabled = current.orbSoundsEnabled,
             radialTierSlideDistanceDp = current.radialTierSlideDistanceDp,
             radialFanClearSystemShade = true,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
@@ -807,7 +811,9 @@ class LauncherPreferencesRepository(
             showWeatherCityName = current.showWeatherCityName,
             showWeatherTopScrim = current.showWeatherTopScrim,
             useFahrenheit = current.useFahrenheit,
-            showNotificationDots = current.showNotificationDots,
+            notificationsEnabled = current.notificationsEnabled,
+            appBubbleNotificationBoxEnabled = current.appBubbleNotificationBoxEnabled,
+            glassBoxEffectEnabled = current.glassBoxEffectEnabled,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
             dynamicWeatherWallpaperEnabled = current.dynamicWeatherWallpaperEnabled,
             surfaceStyle = current.surfaceStyle,
@@ -969,7 +975,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] = parsed.actionButtonVerticalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = parsed.actionButtonHapticEnabled
-            prefs[Keys.RADIAL_LEVEL2_SCROLL_SOUND_ENABLED] = parsed.radialLevel2ScrollSoundEnabled
+            prefs[Keys.ORB_SOUNDS_ENABLED] = parsed.orbSoundsEnabled
             prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] = parsed.radialTierSlideDistanceDp.coerceIn(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
@@ -1013,7 +1019,9 @@ class LauncherPreferencesRepository(
                 ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.SHOW_WEATHER_CITY_NAME] = parsed.showWeatherCityName
             prefs[Keys.SHOW_WEATHER_TOP_SCRIM] = parsed.showWeatherTopScrim
-            prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
+            prefs[Keys.NOTIFICATIONS_ENABLED] = parsed.notificationsEnabled
+            prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] = parsed.appBubbleNotificationBoxEnabled
+            prefs[Keys.GLASS_BOX_EFFECT_ENABLED] = parsed.glassBoxEffectEnabled
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
                 ?: NotificationPreviewPrivacy.FULL
@@ -1920,8 +1928,16 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { it[Keys.SHOW_SYSTEM_BARS] = show }
     }
 
-    suspend fun setShowNotificationDots(show: Boolean) {
-        context.launcherDataStore.edit { it[Keys.SHOW_NOTIFICATION_DOTS] = show }
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setAppBubbleNotificationBoxEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] = enabled }
+    }
+
+    suspend fun setGlassBoxEffectEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.GLASS_BOX_EFFECT_ENABLED] = enabled }
     }
 
     suspend fun setNotificationPreviewPrivacy(mode: String) {
@@ -2284,9 +2300,9 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setRadialLevel2ScrollSoundEnabled(enabled: Boolean) {
+    suspend fun setOrbSoundsEnabled(enabled: Boolean) {
         context.launcherDataStore.edit {
-            it[Keys.RADIAL_LEVEL2_SCROLL_SOUND_ENABLED] = enabled
+            it[Keys.ORB_SOUNDS_ENABLED] = enabled
         }
     }
 

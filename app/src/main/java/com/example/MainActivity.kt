@@ -1215,7 +1215,7 @@ class MainActivity : ComponentActivity() {
                             profileFilter = state.drawerProfileFilter,
                             hasWorkProfile = state.hasWorkProfile,
                             favoriteKeys = state.preferences.favoriteAppKeys.toSet(),
-                            showNotificationDots = state.preferences.showNotificationDots,
+                            showNotificationDots = state.preferences.notificationsEnabled,
                             unreadAppKeys = state.unreadBadgeKeys,
                             menuIconScale = state.preferences.menuIconScale,
                             useMonochromeIcons = state.preferences.useMonochromeIcons,
@@ -1276,7 +1276,7 @@ class MainActivity : ComponentActivity() {
                             isOpen = state.isQuickSearchOpen,
                             appsLoadState = state.appsLoadState,
                             searchQuery = state.drawerSearchQuery,
-                            showNotificationDots = state.preferences.showNotificationDots,
+                            showNotificationDots = state.preferences.notificationsEnabled,
                             unreadAppKeys = state.unreadBadgeKeys,
                             useMonochromeIcons = state.preferences.useMonochromeIcons,
                             appPackIcons = state.appPackIcons,
@@ -1336,7 +1336,9 @@ class MainActivity : ComponentActivity() {
                                     showWakeUpAlarmPermissionDialog = true
                                 }
                             },
-                            onSetShowNotificationDots = viewModel::setShowNotificationDots,
+                            onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
+                            onSetAppBubbleNotificationBoxEnabled = viewModel::setAppBubbleNotificationBoxEnabled,
+                            onSetGlassBoxEffectEnabled = viewModel::setGlassBoxEffectEnabled,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onToggleQuickReplyBubbles = { enabled ->
                                 if (enabled && !state.hasContactsPermission) {
@@ -1380,7 +1382,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.setActionButtonPosition(1.0f, 1.0f)
                             },
                             onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
-                            onSetRadialLevel2ScrollSoundEnabled = viewModel::setRadialLevel2ScrollSoundEnabled,
+                            onSetOrbSoundsEnabled = viewModel::setOrbSoundsEnabled,
                             onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)

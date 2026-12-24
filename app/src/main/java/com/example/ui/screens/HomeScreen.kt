@@ -1545,7 +1545,7 @@ fun HomeScreen(
                     }
                 }
                 val folderNotificationExtraDp = if (
-                    state.preferences.showNotificationDots &&
+                    state.preferences.notificationsEnabled &&
                     state.preferences.notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
                 ) {
                     if (state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) 34f else 22f
@@ -1781,7 +1781,7 @@ fun HomeScreen(
                 state.favoriteApps.forEach { app ->
                     val savedPos = favPositions[app.componentKey]
                     val resolvedY = savedPos?.yDp ?: (defaultFavYMap[app.componentKey] ?: 190f)
-                    val hasUnread = state.preferences.showNotificationDots &&
+                    val hasUnread = state.preferences.notificationsEnabled &&
                         app.badgeKey() in state.unreadBadgeKeys
                     val unreadCount = state.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
                     val previewText = unreadMessages[app.badgeKey()]?.takeIf {
@@ -1836,7 +1836,7 @@ fun HomeScreen(
                             explicitLabelColor = rawLabelFontColor,
                             secondaryLabelColor = mutedLabelColor,
                             showFolderLabels = state.preferences.showFolderLabels,
-                            showNotificationDots = state.preferences.showNotificationDots,
+                            showNotificationDots = state.preferences.notificationsEnabled,
                             notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
                             iconScale = preferredScale,
                             useFilledColorIcons = state.preferences.useFilledColorIcons,
@@ -2061,7 +2061,7 @@ fun HomeScreen(
                 deviceContactsByKey,
                 state.pinnedContactThreadsByKey,
                 allRadialNotifications,
-                state.preferences.showNotificationDots,
+                state.preferences.notificationsEnabled,
             ) {
                 radialFanFolders.associate { folderUi ->
                     folderUi.folder.id to resolveFolderSubArcModel(
@@ -2072,16 +2072,16 @@ fun HomeScreen(
                         deviceContactsByKey = deviceContactsByKey,
                         pinnedContactThreadsByKey = state.pinnedContactThreadsByKey,
                         allRadialNotifications = allRadialNotifications,
-                        showNotificationDots = state.preferences.showNotificationDots,
+                        showNotificationDots = state.preferences.notificationsEnabled,
                     )
                 }
             }
             val radialFolderNotificationCounts = remember(
                 state.radialFanNotificationsByFolderId,
                 subArcModelsByFolderId,
-                state.preferences.showNotificationDots,
+                state.preferences.notificationsEnabled,
             ) {
-                if (state.preferences.showNotificationDots) {
+                if (state.preferences.notificationsEnabled) {
                     radialFanFolders.associate { folderUi ->
                         val folderId = folderUi.folder.id
                         val baseCount = state.radialFanNotificationsByFolderId[folderId]?.size ?: 0
@@ -2129,7 +2129,7 @@ fun HomeScreen(
                 folders = radialFanFolders,
                 folderPackIcons = state.folderPackIcons,
                 activeSlotId = radialGestureState.activeSlotId,
-                showNotificationDots = state.preferences.showNotificationDots,
+                showNotificationDots = state.preferences.notificationsEnabled,
                 globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                 menuIconScale = state.preferences.menuIconScale,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
@@ -2556,7 +2556,7 @@ fun HomeScreen(
                             level2HorizontalIconChanged -> {
                                 radialHapticController.triggerLevel2ScrollTick(
                                     hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                                    soundEnabled = state.preferences.radialLevel2ScrollSoundEnabled,
+                                    soundEnabled = state.preferences.orbSoundsEnabled,
                                 )
                             }
                             level3SelectionChanged -> {
@@ -2863,7 +2863,7 @@ fun HomeScreen(
 
             val showNotificationPrompt = !state.hasNotificationListenerAccess &&
                 !state.isNotificationAccessPromptDismissed &&
-                (state.preferences.showNotificationDots || state.preferences.showMusicPlayerOnHome) &&
+                (state.preferences.notificationsEnabled || state.preferences.showMusicPlayerOnHome) &&
                 !state.isDrawerOpen &&
                 !state.isSettingsOpen &&
                 !state.isClockSettingsOpen &&
@@ -3181,7 +3181,7 @@ fun HomeScreen(
             useMonochromeIcons = state.preferences.useMonochromeIcons,
             appIconColorArgb = state.preferences.appIconColorArgb,
             appPackIcons = state.appPackIcons,
-            showNotificationDots = state.preferences.showNotificationDots,
+            showNotificationDots = state.preferences.notificationsEnabled,
             unreadBadgeKeys = state.unreadBadgeKeys,
             onDismiss = onCloseEdgePanel,
             onLaunchApp = onLaunchApp,

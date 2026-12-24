@@ -427,7 +427,7 @@ internal fun PinnedOpenFolderOverlay(
         )
     }
     val folderWidgetKey = "folder_${folderUi.folder.id}"
-    val showFolderUnread = state.preferences.showNotificationDots && folderUi.hasUnread
+    val showFolderUnread = state.preferences.notificationsEnabled && folderUi.hasUnread
     val tileIconSize = if (tileColumns == 4) 45.dp else 50.dp
 
     var allowItemEntranceStagger by remember(folderUi.folder.id) { mutableStateOf(true) }
@@ -885,7 +885,7 @@ internal fun PinnedOpenFolderOverlay(
 
                         val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
                         val hasUnreadAppInFolder = !isReordering &&
-                            state.preferences.showNotificationDots &&
+                            state.preferences.notificationsEnabled &&
                             draggableApps.any { it.badgeKey() in folderUi.unreadBadgeKeys }
                         val notifPhaseState: State<Float> = if (hasUnreadAppInFolder && isForegroundInteractive) {
                             rememberInfiniteTransition(label = "folder_unread_sync").animateFloat(
@@ -987,7 +987,7 @@ internal fun PinnedOpenFolderOverlay(
                                         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                         label = "tile_drag_scale",
                                     )
-                                    val appHasUnread = state.preferences.showNotificationDots &&
+                                    val appHasUnread = state.preferences.notificationsEnabled &&
                                         app.badgeKey() in folderUi.unreadBadgeKeys
                                     var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
                                     val tileInteractionSource = remember { MutableInteractionSource() }

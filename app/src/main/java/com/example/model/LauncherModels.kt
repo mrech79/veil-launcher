@@ -38,12 +38,40 @@ object VeilOrbSpecialActions {
     const val QUICK_SEARCH_PACKAGE = "com.example.veil.action.quick_search"
     const val QUICK_SEARCH_CLASS = "QuickSearchAction"
 
+    const val OPEN_ORB_NOTIFICATION_BOX_KEY = "veil_action://open_orb_notification_box"
+    const val OPEN_ORB_NOTIFICATION_BOX_PACKAGE = "com.example.veil.action.open_orb_notification_box"
+    const val OPEN_ORB_NOTIFICATION_BOX_CLASS = "OpenOrbNotificationBoxAction"
+
     fun isQuickSearchKey(key: String?): Boolean = key == QUICK_SEARCH_KEY
+
+    fun isOpenOrbNotificationBoxKey(key: String?): Boolean = key == OPEN_ORB_NOTIFICATION_BOX_KEY
+
+    fun isOrbNotificationShortcutAssigned(preferences: LauncherPreferences): Boolean =
+        listOf(
+            preferences.primaryButtonAppKey,
+            preferences.doubleTapButtonAppKey,
+            preferences.secondaryButtonAppKey,
+            preferences.buttonSwipeLeftAppKey,
+            preferences.buttonSwipeDownAppKey,
+            preferences.buttonSwipeRightAppKey,
+        ).any { isOpenOrbNotificationBoxKey(it) }
 
     fun quickSearchAppItem(label: String): AppItem = AppItem(
         componentKey = QUICK_SEARCH_KEY,
         packageName = QUICK_SEARCH_PACKAGE,
         className = QUICK_SEARCH_CLASS,
+        label = label,
+        originalLabel = label,
+        userHandle = android.os.Process.myUserHandle(),
+        userSerialNumber = 0L,
+        isWorkProfile = false,
+        iconBitmap = null,
+    )
+
+    fun openOrbNotificationBoxAppItem(label: String): AppItem = AppItem(
+        componentKey = OPEN_ORB_NOTIFICATION_BOX_KEY,
+        packageName = OPEN_ORB_NOTIFICATION_BOX_PACKAGE,
+        className = OPEN_ORB_NOTIFICATION_BOX_CLASS,
         label = label,
         originalLabel = label,
         userHandle = android.os.Process.myUserHandle(),
@@ -1412,7 +1440,7 @@ data class LauncherPreferences(
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
     val actionButtonHapticEnabled: Boolean = true,
-    val radialLevel2ScrollSoundEnabled: Boolean = true,
+    val orbSoundsEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val radialFanClearSystemShade: Boolean = true,
     val actionButtonDynamicColor: Boolean = false,
@@ -1434,7 +1462,9 @@ data class LauncherPreferences(
     val showWeatherCityName: Boolean = false,
     val showWeatherTopScrim: Boolean = true,
     val useFahrenheit: Boolean = true,
-    val showNotificationDots: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val appBubbleNotificationBoxEnabled: Boolean = true,
+    val glassBoxEffectEnabled: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     val dynamicWeatherWallpaperEnabled: Boolean = true,
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
@@ -1550,7 +1580,7 @@ data class LauncherBackupSnapshot(
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
     val actionButtonHapticEnabled: Boolean = true,
-    val radialLevel2ScrollSoundEnabled: Boolean = true,
+    val orbSoundsEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val radialFanClearSystemShade: Boolean = true,
     val actionButtonDynamicColor: Boolean = false,
@@ -1572,7 +1602,9 @@ data class LauncherBackupSnapshot(
     val showWeatherCityName: Boolean = false,
     val showWeatherTopScrim: Boolean = true,
     val useFahrenheit: Boolean = true,
-    val showNotificationDots: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val appBubbleNotificationBoxEnabled: Boolean = true,
+    val glassBoxEffectEnabled: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     val dynamicWeatherWallpaperEnabled: Boolean = true,
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,

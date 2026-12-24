@@ -397,7 +397,7 @@ class EdgePanelOverlayService :
                     val edgeApps = prefs.edgePanelAppKeys
                         .take(EdgePanelDefaults.MAX_APPS)
                         .mapNotNull { key -> appByKey[key] }
-                    val unreadKeys = if (prefs.showNotificationDots) {
+                    val unreadKeys = if (prefs.notificationsEnabled) {
                         notifSnapshot.unreadBadgeKeys
                     } else {
                         emptySet()
@@ -664,7 +664,7 @@ class EdgePanelOverlayService :
                                         useMonochromeIcons = prefs.useMonochromeIcons,
                                         appIconColorArgb = prefs.appIconColorArgb,
                                         appPackIcons = renderState.appPackIcons,
-                                        showNotificationDots = prefs.showNotificationDots,
+                                        showNotificationDots = prefs.notificationsEnabled,
                                         unreadBadgeKeys = renderState.unreadBadgeKeys,
                                         useInlineClearConfirm = true,
                                         onDismiss = { collapseToHandle() },

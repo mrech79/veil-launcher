@@ -281,7 +281,9 @@ fun SettingsBottomSheet(
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
-    onSetShowNotificationDots: (Boolean) -> Unit,
+    onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetAppBubbleNotificationBoxEnabled: (Boolean) -> Unit = {},
+    onSetGlassBoxEffectEnabled: (Boolean) -> Unit = {},
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
     onRequestContactsPermission: () -> Unit = {},
@@ -306,7 +308,7 @@ fun SettingsBottomSheet(
     onMoveActionButtonOnHome: () -> Unit = {},
     onResetActionButtonPosition: () -> Unit = {},
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
-    onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
+    onSetOrbSoundsEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
@@ -747,14 +749,14 @@ fun SettingsBottomSheet(
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
-    val radialLevel2ScrollSoundTitle = stringResource(R.string.settings_radial_level2_scroll_sound_title)
+    val orbSoundsTitle = stringResource(R.string.settings_orb_sounds_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
         actionGroupTitle,
         fanFoldersTitle,
         actionButtonHapticTitle,
-        radialLevel2ScrollSoundTitle,
+        orbSoundsTitle,
         radialTierSlideDistanceTitle,
         "veil orb",
         "orb",
@@ -802,7 +804,9 @@ fun SettingsBottomSheet(
 
     // Group 4 labels: Notifications, System & Backup
     val systemGroupTitle = stringResource(R.string.settings_group_notifications_system)
-    val dotsTitle = stringResource(R.string.settings_show_notification_dots)
+    val notificationsMasterTitle = stringResource(R.string.settings_notifications_master_title)
+    val appBubbleBoxTitle = stringResource(R.string.settings_app_bubble_box_title)
+    val glassBoxEffectTitle = stringResource(R.string.settings_glass_box_effect_title)
     val privacyTitle = stringResource(R.string.settings_notification_privacy_title)
     val quickReplyBubblesTitle = stringResource(R.string.settings_quick_reply_bubbles_title)
     val allowedContactsTitle = stringResource(R.string.settings_allowed_contacts_title)
@@ -812,15 +816,17 @@ fun SettingsBottomSheet(
     val exportBackupTitle = stringResource(R.string.settings_backup_export)
     val importBackupTitle = stringResource(R.string.settings_backup_import)
 
-    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "contacts", "reply", "sms", "messages")
-    val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "access", "listener", "dot", "badge", "alert", "clear")
+    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "notifications", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "box", "glass", "contacts", "reply", "sms", "messages")
+    val notificationsMasterMatch = systemHeaderMatch || matchesFilter(trimmedQuery, notificationsMasterTitle, "notification", "notifications", "all", "master", "orb", "bubble", "box", "badge", "alert", "clear")
+    val appBubbleBoxMatch = systemHeaderMatch || matchesFilter(trimmedQuery, appBubbleBoxTitle, "app", "bubble", "notification", "box")
+    val glassBoxEffectMatch = systemHeaderMatch || matchesFilter(trimmedQuery, glassBoxEffectTitle, "glass", "box", "effect", "frost", "frosted", "orb", "contact", "music")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
     val quickReplyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, quickReplyBubblesTitle, allowedContactsTitle, "quick reply", "quick-reply", "bubble", "bubbles", "contact", "contacts", "favorite", "selected", "reply", "sms", "messages")
     val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
     val defaultHomeMatch = systemHeaderMatch || matchesFilter(trimmedQuery, defaultHomeTitle, "default", "home", "launcher")
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
-    val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
+    val showGroupNotificationsSystem = !isSearching || notificationsMasterMatch || appBubbleBoxMatch || glassBoxEffectMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
 
     // Group 4.6 labels: Maps & Places Search
     val mapsPlacesGroupTitle = stringResource(R.string.settings_group_maps_places)
@@ -1657,7 +1663,7 @@ fun SettingsBottomSheet(
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
-                                radialLevel2ScrollSoundEnabled = state.preferences.radialLevel2ScrollSoundEnabled,
+                                orbSoundsEnabled = state.preferences.orbSoundsEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
@@ -1674,7 +1680,7 @@ fun SettingsBottomSheet(
                                 onResetActionButtonPosition = onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
                                 onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
-                                onSetRadialLevel2ScrollSoundEnabled = onSetRadialLevel2ScrollSoundEnabled,
+                                onSetOrbSoundsEnabled = onSetOrbSoundsEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,
@@ -2211,27 +2217,51 @@ fun SettingsBottomSheet(
                 // 5) Notifications, System & Backup
                 if (showGroupNotificationsSystem) {
                     val isExpanded = isSearching || SettingsGroupId.NOTIFICATIONS_SYSTEM in expandedGroups
-                    val dotsStatus = if (state.preferences.showNotificationDots) privacySummary else "Dots off"
+                    val notificationsStatus = if (state.preferences.notificationsEnabled) {
+                        privacySummary
+                    } else {
+                        stringResource(R.string.settings_notifications_summary_off)
+                    }
                     SettingsAccordionCard(
                         icon = Icons.Outlined.Notifications,
                         title = systemGroupTitle,
-                        summary = "$dotsStatus · ${if (state.isDefaultHomeApp) "Default Home" else "Backup"}",
+                        summary = "$notificationsStatus · ${if (state.isDefaultHomeApp) "Default Home" else "Backup"}",
                         expanded = isExpanded,
                         accentColor = accentColor,
                         onToggle = { toggleGroup(SettingsGroupId.NOTIFICATIONS_SYSTEM) },
                         testTag = "settings_card_notifications_system",
                     ) {
-                        if (!isSearching || dotsMatch) {
+                        if (!isSearching || notificationsMasterMatch) {
                             SettingsSwitchRow(
-                                title = dotsTitle,
-                                subtitle = stringResource(R.string.settings_show_notification_dots_desc),
-                                checked = state.preferences.showNotificationDots,
-                                onCheckedChange = onSetShowNotificationDots,
-                                testTag = "setting_show_notification_dots",
+                                title = notificationsMasterTitle,
+                                subtitle = stringResource(R.string.settings_notifications_master_desc),
+                                checked = state.preferences.notificationsEnabled,
+                                onCheckedChange = onSetNotificationsEnabled,
+                                testTag = "setting_notifications_enabled",
                             )
                         }
 
-                        if ((!isSearching || privacyMatch) && state.preferences.showNotificationDots) {
+                        if (!isSearching || glassBoxEffectMatch) {
+                            SettingsSwitchRow(
+                                title = glassBoxEffectTitle,
+                                subtitle = stringResource(R.string.settings_glass_box_effect_desc),
+                                checked = state.preferences.glassBoxEffectEnabled,
+                                onCheckedChange = onSetGlassBoxEffectEnabled,
+                                testTag = "setting_glass_box_effect_enabled",
+                            )
+                        }
+
+                        if ((!isSearching || appBubbleBoxMatch) && state.preferences.notificationsEnabled) {
+                            SettingsSwitchRow(
+                                title = appBubbleBoxTitle,
+                                subtitle = stringResource(R.string.settings_app_bubble_box_desc),
+                                checked = state.preferences.appBubbleNotificationBoxEnabled,
+                                onCheckedChange = onSetAppBubbleNotificationBoxEnabled,
+                                testTag = "setting_app_bubble_box_enabled",
+                            )
+                        }
+
+                        if ((!isSearching || privacyMatch) && state.preferences.notificationsEnabled) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2319,7 +2349,7 @@ fun SettingsBottomSheet(
                             }
                         }
 
-                        if (!isSearching || quickReplyMatch) {
+                        if ((!isSearching || quickReplyMatch) && state.preferences.notificationsEnabled) {
                             SettingsSwitchRow(
                                 title = quickReplyBubblesTitle,
                                 subtitle = stringResource(R.string.settings_quick_reply_bubbles_desc),
@@ -2449,7 +2479,7 @@ fun SettingsBottomSheet(
                             }
                         }
 
-                        if (!isSearching || dotsMatch || quickReplyMatch) {
+                        if (!isSearching || notificationsMasterMatch || quickReplyMatch) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = containerTintColor,
@@ -4306,6 +4336,8 @@ fun SingleAppPickerDialog(
     var search by remember { mutableStateOf("") }
     val quickSearchTitle = stringResource(R.string.orb_action_quick_search)
     val quickSearchSubtitle = stringResource(R.string.orb_action_quick_search_subtitle)
+    val openNotificationBoxTitle = stringResource(R.string.orb_action_open_notification_box)
+    val openNotificationBoxSubtitle = stringResource(R.string.orb_action_open_notification_box_subtitle)
     val showQuickSearchOption = remember(includeQuickSearchAction, search, quickSearchTitle, quickSearchSubtitle) {
         if (!includeQuickSearchAction) {
             false
@@ -4316,6 +4348,24 @@ fun SingleAppPickerDialog(
                 quickSearchSubtitle.lowercase().contains(q) ||
                 "all apps".contains(q) ||
                 "search".contains(q)
+        }
+    }
+    val showOpenNotificationBoxOption = remember(
+        includeQuickSearchAction,
+        search,
+        openNotificationBoxTitle,
+        openNotificationBoxSubtitle,
+    ) {
+        if (!includeQuickSearchAction) {
+            false
+        } else {
+            val q = search.trim().lowercase()
+            q.isEmpty() ||
+                openNotificationBoxTitle.lowercase().contains(q) ||
+                openNotificationBoxSubtitle.lowercase().contains(q) ||
+                "notification".contains(q) ||
+                "orb".contains(q) ||
+                "box".contains(q)
         }
     }
     val filtered = remember(allApps, search) {
@@ -4407,6 +4457,80 @@ fun SingleAppPickerDialog(
                                         )
                                     }
                                     if (isQuickSearchSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                if (!showOpenNotificationBoxOption && filtered.isNotEmpty()) {
+                                    HorizontalDivider(
+                                        color = contentColor.copy(alpha = 0.12f),
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showOpenNotificationBoxOption) {
+                        item(key = VeilOrbSpecialActions.OPEN_ORB_NOTIFICATION_BOX_KEY) {
+                            val isSelected =
+                                VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(selectedKey)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isSelected) {
+                                                accentColor.copy(alpha = 0.16f)
+                                            } else {
+                                                accentColor.copy(alpha = 0.07f)
+                                            },
+                                        )
+                                        .clickable {
+                                            onSelect(VeilOrbSpecialActions.OPEN_ORB_NOTIFICATION_BOX_KEY)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("picker_action_open_orb_notification_box"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(accentColor.copy(alpha = 0.16f)),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Notifications,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = openNotificationBoxTitle,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = if (isSelected) accentColor else contentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = openNotificationBoxSubtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = mutedColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
