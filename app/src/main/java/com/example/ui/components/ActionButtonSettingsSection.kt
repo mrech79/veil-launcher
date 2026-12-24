@@ -108,7 +108,6 @@ fun ActionButtonSettingsContent(
     actionButtonHorizontalBias: Float,
     actionButtonVerticalBias: Float,
     actionButtonHapticEnabled: Boolean = true,
-    orbSoundsEnabled: Boolean = true,
     miniSearchOrbEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
@@ -126,7 +125,6 @@ fun ActionButtonSettingsContent(
     onResetActionButtonPosition: () -> Unit,
     onMoveActionButtonOnHome: () -> Unit,
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
-    onSetOrbSoundsEnabled: (Boolean) -> Unit = {},
     onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
@@ -386,41 +384,6 @@ fun ActionButtonSettingsContent(
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
             modifier = Modifier.testTag("setting_action_button_haptic_switch"),
-        )
-    }
-
-    HorizontalDivider(color = hairlineColor.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onSetOrbSoundsEnabled(!orbSoundsEnabled) }
-            .padding(vertical = 4.dp)
-            .testTag("setting_orb_sounds"),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.settings_orb_sounds_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = contentColor,
-            )
-            Text(
-                text = stringResource(R.string.settings_orb_sounds_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        VeilSwitch(
-            checked = orbSoundsEnabled,
-            onCheckedChange = onSetOrbSoundsEnabled,
-            wallpaperLuminance = wallpaperLuminance,
-            isAdaptiveNightActive = isAdaptiveNightActive,
-            modifier = Modifier.testTag("setting_orb_sounds_switch"),
         )
     }
 

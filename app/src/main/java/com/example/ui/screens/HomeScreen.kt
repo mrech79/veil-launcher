@@ -2226,7 +2226,6 @@ fun HomeScreen(
                 onClearLockInReadyHaptic = {
                     radialHapticController.triggerLevel2ScrollTick(
                         hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                        soundEnabled = false,
                     )
                 },
                 onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
@@ -2283,7 +2282,6 @@ fun HomeScreen(
                 onDismissNotificationItems = { items ->
                     radialHapticController.triggerLevel2ScrollTick(
                         hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                        soundEnabled = false,
                     )
                     onClearRadialFanAlertItems(items)
                 },
@@ -2312,16 +2310,6 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                },
-                onGenieOpenSound = {
-                    radialHapticController.triggerGenieOpenWhoosh(
-                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                    )
-                },
-                onGenieCloseSound = {
-                    radialHapticController.triggerGenieCloseWhoosh(
-                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                    )
                 },
                 safeInsets = radialSafeInsets,
             )
@@ -2526,9 +2514,6 @@ fun HomeScreen(
                     isMoveMode = isButtonMoveMode,
                     isDropTargetHovering = isFolderDropHoveringButton,
                     hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
-                    orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                    notificationsEnabled = state.preferences.notificationsEnabled,
-                    isOrbNotificationBoxOpen = state.isOrbNotificationBoxOpen,
                     sharedHapticController = radialHapticController,
                     hasActiveNotifications = state.hasAnyActiveNotification,
                     onTapLaunch = onTapDualButton,
@@ -2620,13 +2605,11 @@ fun HomeScreen(
                             level2HorizontalIconChanged -> {
                                 radialHapticController.triggerLevel2ScrollTick(
                                     hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                                    soundEnabled = state.preferences.orbSoundsEnabled,
                                 )
                             }
                             level3SelectionChanged -> {
                                 radialHapticController.triggerLevel2ScrollTick(
                                     hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                                    soundEnabled = false,
                                 )
                             }
                             level1OrTierChanged -> {
@@ -3232,12 +3215,15 @@ fun HomeScreen(
         } else {
             heldQuickReplyBubblesForExit
         }
+        val isAnyNotificationBoxOpen = isOrbNotificationBoxVisible ||
+            (isRadialMenuOpen && radialGestureState.isNotificationBoxOpen)
         val showQuickReplyBubbles = (
             state.preferences.quickReplyBubblesEnabled ||
                 state.expandedContactBubbleId != null ||
                 isQuickReplyCardExiting
             ) &&
             activeQuickReplyBubbles.isNotEmpty() &&
+            !isAnyNotificationBoxOpen &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
@@ -3267,16 +3253,6 @@ fun HomeScreen(
                 onOpenConversation = onOpenContactBubbleConversation,
                 onOverlayBoundsChanged = { bounds -> quickReplyBoundsInRoot = bounds },
                 orbOriginInRootPx = dualButtonBoundsInRoot.center,
-                onGenieOpenSound = {
-                    radialHapticController.triggerGenieOpenWhoosh(
-                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                    )
-                },
-                onGenieCloseSound = {
-                    radialHapticController.triggerGenieCloseWhoosh(
-                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                    )
-                },
                 onCardExited = {
                     if (state.expandedContactBubbleId == null) {
                         isQuickReplyCardExiting = false
@@ -3307,7 +3283,6 @@ fun HomeScreen(
             onDismissNotificationItems = { items ->
                 radialHapticController.triggerLevel2ScrollTick(
                     hapticEnabled = state.preferences.actionButtonHapticEnabled,
-                    soundEnabled = false,
                 )
                 onDismissOrbNotificationItems(items)
             },
@@ -3318,16 +3293,6 @@ fun HomeScreen(
                 onDismissAllOrbNotifications()
             },
             onDismissBox = onCloseOrbNotificationBox,
-            onGenieOpenSound = {
-                radialHapticController.triggerGenieOpenWhoosh(
-                    orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                )
-            },
-            onGenieCloseSound = {
-                radialHapticController.triggerGenieCloseWhoosh(
-                    orbSoundsEnabled = state.preferences.orbSoundsEnabled,
-                )
-            },
         )
 
         val showHealthEdgePill = state.preferences.healthEdgePillEnabled &&

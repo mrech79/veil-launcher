@@ -1413,7 +1413,6 @@ class MainActivity : ComponentActivity() {
                                 viewModel.setActionButtonPosition(1.0f, 1.0f)
                             },
                             onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
-                            onSetOrbSoundsEnabled = viewModel::setOrbSoundsEnabled,
                             onSetMiniSearchOrbEnabled = { enabled ->
                                 viewModel.setMiniSearchOrbEnabled(enabled)
                                 if (enabled) {

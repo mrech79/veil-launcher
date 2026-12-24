@@ -308,7 +308,6 @@ fun SettingsBottomSheet(
     onMoveActionButtonOnHome: () -> Unit = {},
     onResetActionButtonPosition: () -> Unit = {},
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
-    onSetOrbSoundsEnabled: (Boolean) -> Unit = {},
     onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
@@ -751,7 +750,6 @@ fun SettingsBottomSheet(
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
-    val orbSoundsTitle = stringResource(R.string.settings_orb_sounds_title)
     val miniSearchOrbTitle = stringResource(R.string.settings_mini_search_orb_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
@@ -759,7 +757,6 @@ fun SettingsBottomSheet(
         actionGroupTitle,
         fanFoldersTitle,
         actionButtonHapticTitle,
-        orbSoundsTitle,
         miniSearchOrbTitle,
         radialTierSlideDistanceTitle,
         "veil orb",
@@ -1672,7 +1669,6 @@ fun SettingsBottomSheet(
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
-                                orbSoundsEnabled = state.preferences.orbSoundsEnabled,
                                 miniSearchOrbEnabled = state.preferences.miniSearchOrbEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
@@ -1690,7 +1686,6 @@ fun SettingsBottomSheet(
                                 onResetActionButtonPosition = onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
                                 onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
-                                onSetOrbSoundsEnabled = onSetOrbSoundsEnabled,
                                 onSetMiniSearchOrbEnabled = onSetMiniSearchOrbEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,

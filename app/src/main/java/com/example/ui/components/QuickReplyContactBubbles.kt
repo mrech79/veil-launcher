@@ -155,8 +155,6 @@ fun QuickReplyContactBubblesOverlay(
     onOpenConversation: (ContactBubbleThread) -> Unit = {},
     onOverlayBoundsChanged: (List<Rect>) -> Unit,
     orbOriginInRootPx: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Zero,
-    onGenieOpenSound: () -> Unit = {},
-    onGenieCloseSound: () -> Unit = {},
     onCardExited: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -192,38 +190,29 @@ fun QuickReplyContactBubblesOverlay(
     var liveAnchorXFraction by remember(savedXFraction) { mutableFloatStateOf(savedXFraction) }
     var liveAnchorYFraction by remember(savedYFraction) { mutableFloatStateOf(savedYFraction) }
 
-    val interactiveBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    LaunchedEffect(bubbles, expandedBubbleId, isRepositioning, interactiveBoundsMap.toMap()) {
-        val activeIds = bubbles.mapTo(mutableSetOf()) { it.threadId }
-        interactiveBoundsMap.keys.toList().forEach { key ->
-            val isCardKey = key.startsWith("card_")
-            val cleanId = if (isCardKey) key.removePrefix("card_") else key
-            val isHiddenBubble = !isCardKey && !isRepositioning && expandedBubbleId != null
-            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId) || isHiddenBubble) {
-                interactiveBoundsMap.remove(key)
-            }
-        }
-        onOverlayBoundsChanged(interactiveBoundsMap.values.filter { it != Rect.Zero })
-    }
-
     val expandedBubble = remember(bubbles, expandedBubbleId) {
         expandedBubbleId?.let { id -> bubbles.firstOrNull { it.threadId == id } }
     }
     val visibleExpandedBubble = if (!isRepositioning) expandedBubble else null
     val showExpandedCard = visibleExpandedBubble != null
     var heldExpandedBubble by remember { mutableStateOf<ContactBubbleThread?>(null) }
-    var wasCardShown by remember { mutableStateOf(false) }
     if (visibleExpandedBubble != null) {
         heldExpandedBubble = visibleExpandedBubble
     }
-    LaunchedEffect(showExpandedCard) {
-        if (showExpandedCard && !wasCardShown) {
-            wasCardShown = true
-            onGenieOpenSound()
-        } else if (!showExpandedCard && wasCardShown) {
-            wasCardShown = false
-            onGenieCloseSound()
+
+    val interactiveBoundsMap = remember { mutableStateMapOf<String, Rect>() }
+    LaunchedEffect(bubbles, expandedBubbleId, heldExpandedBubble, isRepositioning, interactiveBoundsMap.toMap()) {
+        val activeIds = bubbles.mapTo(mutableSetOf()) { it.threadId }
+        val isAnyCardActive = expandedBubbleId != null || heldExpandedBubble != null
+        interactiveBoundsMap.keys.toList().forEach { key ->
+            val isCardKey = key.startsWith("card_")
+            val cleanId = if (isCardKey) key.removePrefix("card_") else key
+            val isHiddenBubble = !isCardKey && !isRepositioning && isAnyCardActive
+            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId) || isHiddenBubble) {
+                interactiveBoundsMap.remove(key)
+            }
         }
+        onOverlayBoundsChanged(interactiveBoundsMap.values.filter { it != Rect.Zero })
     }
 
     val blockVerticalLauncherSwipeConnection = remember {
@@ -278,10 +267,7 @@ fun QuickReplyContactBubblesOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {
-                            onGenieCloseSound()
-                            onCollapseBubble()
-                        },
+                        onClick = onCollapseBubble,
                     )
                     .testTag("quick_reply_outside_scrim"),
             )
@@ -319,8 +305,8 @@ fun QuickReplyContactBubblesOverlay(
             0f
         }
 
-        // Stacked Contact Bubbles (hidden whenever the Message box is open so the widened box owns the viewport)
-        if (!showExpandedCard) {
+        // Stacked Contact Bubbles (hidden whenever the Message box is open or animating closed)
+        if (!showExpandedCard && heldExpandedBubble == null) {
             bubbles.forEachIndexed { index, bubble ->
                 val bubbleYPx = (if (stackDownward) {
                     anchorYPx + index * stepPx
@@ -335,10 +321,7 @@ fun QuickReplyContactBubblesOverlay(
                     bubbleSizeDp = bubbleSizeDp,
                     isRepositioning = isRepositioning,
                     accentColor = accentColor,
-                    onTap = {
-                        onGenieOpenSound()
-                        onTapBubble(bubble)
-                    },
+                    onTap = { onTapBubble(bubble) },
                     onSwipeLeft = { onSwipeLeftBubble(bubble) },
                     onSwipeRight = { onSwipeRightBubble(bubble) },
                     onRepositionStart = {
@@ -544,7 +527,6 @@ fun QuickReplyContactBubblesOverlay(
                                 when {
                                     currentOffset > threshold -> {
                                         isCardDismissing = true
-                                        onGenieCloseSound()
                                         cardScope.launch {
                                             val offscreenRight = maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -557,7 +539,6 @@ fun QuickReplyContactBubblesOverlay(
                                     }
                                     currentOffset < -threshold -> {
                                         isCardDismissing = true
-                                        onGenieCloseSound()
                                         cardScope.launch {
                                             val offscreenLeft = -maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -637,7 +618,6 @@ fun QuickReplyContactBubblesOverlay(
                                     onClickLabel = collapseBubbleLabel,
                                     onClick = {
                                         if (!isCardDismissing) {
-                                            onGenieCloseSound()
                                             latestOnCollapseBubble()
                                         }
                                     },
@@ -734,7 +714,6 @@ fun QuickReplyContactBubblesOverlay(
                         IconButton(
                             onClick = {
                                 if (!isCardDismissing) {
-                                    onGenieCloseSound()
                                     latestOnCollapseBubble()
                                 }
                             },

@@ -2049,8 +2049,6 @@ fun RadialFolderMenuOverlay(
     onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit = onClearRadialAlertItems,
     onOpenAdaptiveNotificationBubble: (SubArcSlot.AdaptiveNotificationBubble) -> Unit = {},
     onDismissInteractiveNotificationBox: () -> Unit = {},
-    onGenieOpenSound: () -> Unit = {},
-    onGenieCloseSound: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -2755,17 +2753,6 @@ fun RadialFolderMenuOverlay(
                     var lastShownBoxModel by remember { mutableStateOf<ExpandedNotificationBoxModel?>(null) }
                     var lastShownBoxBounds by remember { mutableStateOf<Rect?>(null) }
                     var lastShownSelection by remember { mutableStateOf<NotificationBoxSelection?>(null) }
-                    var wasNotificationBoxShown by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(showNotificationBoxNow) {
-                        if (showNotificationBoxNow && !wasNotificationBoxShown) {
-                            wasNotificationBoxShown = true
-                            onGenieOpenSound()
-                        } else if (!showNotificationBoxNow && wasNotificationBoxShown) {
-                            wasNotificationBoxShown = false
-                            onGenieCloseSound()
-                        }
-                    }
 
                     if (showNotificationBoxNow && activeBoxModel != null && activeBubbleLayout != null) {
                         val computedBoxBounds = remember(

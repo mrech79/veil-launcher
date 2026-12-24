@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,13 +87,13 @@ import kotlin.math.roundToInt
 
 /**
  * Standalone Veil Orb Notification Box overlay using Part 2's orange glassy mystic-smoke
- * surface and genie open/close animations + whoosh SFX.
+ * surface and genie open/close animations.
  *
  * Mirrors the App Bubble Notification Box behavior:
  * - Groups notifications by app (or by conversation when a single app has alerts).
  * - Swiping an individual row clears only that notification/group.
  * - Includes a Dismiss All button at the bottom.
- * - Closes with the genie-back-in-the-bottle animation and whoosh SFX on:
+ * - Closes with the genie-back-in-the-bottle animation on:
  *   (1) opening a notification, (2) tapping Dismiss All, (3) swiping up from the bottom
  *   of the box, or (4) tapping outside the box (plus system back / clearing the last alert).
  */
@@ -110,8 +111,6 @@ fun OrbNotificationBoxOverlay(
     onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit,
     onDismissAll: () -> Unit,
     onDismissBox: () -> Unit,
-    onGenieOpenSound: () -> Unit,
-    onGenieCloseSound: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -176,11 +175,9 @@ fun OrbNotificationBoxOverlay(
         if (visible && !wasBoxShown) {
             wasBoxShown = true
             hadNotificationsOnOpen = notifications.isNotEmpty()
-            onGenieOpenSound()
         } else if (!visible && wasBoxShown) {
             wasBoxShown = false
             hadNotificationsOnOpen = false
-            onGenieCloseSound()
         }
     }
 
@@ -192,7 +189,6 @@ fun OrbNotificationBoxOverlay(
     }
 
     BackHandler(enabled = visible) {
-        onGenieCloseSound()
         onDismissBox()
     }
 
@@ -252,7 +248,7 @@ fun OrbNotificationBoxOverlay(
             }
             .testTag("orb_notification_box_overlay"),
     ) {
-        // Close trigger (4): tapping outside the box closes it with genie exit animation + SFX
+        // Close trigger (4): tapping outside the box closes it with genie exit animation
         if (visible) {
             Box(
                 modifier = Modifier
@@ -260,10 +256,7 @@ fun OrbNotificationBoxOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {
-                            onGenieCloseSound()
-                            onDismissBox()
-                        },
+                        onClick = onDismissBox,
                     )
                     .testTag("orb_notification_box_outside_scrim"),
             )
@@ -289,8 +282,14 @@ fun OrbNotificationBoxOverlay(
             val swipeUpCloseThresholdPx = with(density) { 54.dp.toPx() }
             var dragUpOffsetPx by remember(visible) { mutableFloatStateOf(0f) }
 
-            val dismissAllBg = UnreadFolderOrange.copy(alpha = 0.88f)
-            val dismissAllBorder = Color(0xFFFFC56B).copy(alpha = 0.65f)
+            val dismissAllBg = UnreadFolderOrange.copy(alpha = 0.34f)
+            val dismissAllBorder = Color(0xFFFFC86E).copy(alpha = 0.58f)
+            val dismissAllSheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFFFDFA0).copy(alpha = 0.14f),
+                    Color.Transparent,
+                ),
+            )
             val totalCount = activeModel.allAlertsToClear.size
             val dismissAllLabel = if (totalCount > 1) {
                 stringResource(R.string.orb_notif_dismiss_all_count, totalCount)
@@ -315,7 +314,6 @@ fun OrbNotificationBoxOverlay(
                         val shouldClose = dragUpOffsetPx <= -swipeUpCloseThresholdPx
                         dragUpOffsetPx = 0f
                         if (shouldClose) {
-                            onGenieCloseSound()
                             onDismissBox()
                         }
                     },
@@ -404,12 +402,6 @@ fun OrbNotificationBoxOverlay(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = stringResource(R.string.orb_notif_swipe_up_close_hint),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = mutedInk,
-                            maxLines = 1,
-                        )
                     }
 
                     if (activeModel.displayedNotifications.isEmpty()) {
@@ -481,7 +473,6 @@ fun OrbNotificationBoxOverlay(
                                                 )
                                                 tapBurstCenterLocalPx = null
                                             }
-                                            onGenieCloseSound()
                                             onOpenNotification(item, groupedForRow)
                                         },
                                         onDismiss = { onDismissNotificationItems(groupedForRow) },
@@ -505,14 +496,11 @@ fun OrbNotificationBoxOverlay(
                                 shape = RoundedCornerShape(14.dp),
                                 color = dismissAllBg,
                                 border = BorderStroke(1.dp, dismissAllBorder),
-                                shadowElevation = 2.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
-                                    .clickable {
-                                        onGenieCloseSound()
-                                        onDismissAll()
-                                    }
+                                    .clickable { onDismissAll() }
                                     .testTag("orb_notification_box_dismiss_all_button"),
                             ) {
                                 Row(
@@ -520,6 +508,7 @@ fun OrbNotificationBoxOverlay(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .background(dismissAllSheen)
                                         .padding(horizontal = 12.dp, vertical = 11.dp),
                                 ) {
                                     Icon(

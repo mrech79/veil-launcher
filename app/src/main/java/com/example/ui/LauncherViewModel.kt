@@ -4703,12 +4703,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setOrbSoundsEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setOrbSoundsEnabled(enabled)
-        }
-    }
-
     fun setMiniSearchOrbEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepository.setMiniSearchOrbEnabled(enabled)
