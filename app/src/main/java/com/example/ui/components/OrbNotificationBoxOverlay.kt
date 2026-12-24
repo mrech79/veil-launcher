@@ -145,6 +145,7 @@ fun OrbNotificationBoxOverlay(
     }
 
     BackHandler(enabled = visible) {
+        onGenieCloseSound()
         onDismissBox()
     }
 
@@ -207,7 +208,10 @@ fun OrbNotificationBoxOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismissBox,
+                        onClick = {
+                            onGenieCloseSound()
+                            onDismissBox()
+                        },
                     )
                     .testTag("orb_notification_box_outside_scrim"),
             )
@@ -259,6 +263,7 @@ fun OrbNotificationBoxOverlay(
                         val shouldClose = dragUpOffsetPx <= -swipeUpCloseThresholdPx
                         dragUpOffsetPx = 0f
                         if (shouldClose) {
+                            onGenieCloseSound()
                             onDismissBox()
                         }
                     },
@@ -397,7 +402,10 @@ fun OrbNotificationBoxOverlay(
                                     notificationPreviewPrivacy = notificationPreviewPrivacy,
                                     appPackIcon = appPackIcons[item.app.componentKey],
                                     useMonochromeIcons = useMonochromeIcons,
-                                    onOpen = { onOpenNotification(item, groupedForRow) },
+                                    onOpen = {
+                                        onGenieCloseSound()
+                                        onOpenNotification(item, groupedForRow)
+                                    },
                                     onDismiss = { onDismissNotificationItems(groupedForRow) },
                                 )
                             }
@@ -422,7 +430,10 @@ fun OrbNotificationBoxOverlay(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
-                                    .clickable(onClick = onDismissAll)
+                                    .clickable {
+                                        onGenieCloseSound()
+                                        onDismissAll()
+                                    }
                                     .testTag("orb_notification_box_dismiss_all_button"),
                             ) {
                                 Row(

@@ -187,6 +187,9 @@ fun DualActionButton(
     isMoveMode: Boolean = false,
     isDropTargetHovering: Boolean = false,
     hapticFeedbackEnabled: Boolean = true,
+    orbSoundsEnabled: Boolean = true,
+    notificationsEnabled: Boolean = true,
+    isOrbNotificationBoxOpen: Boolean = false,
     sharedHapticController: ActionButtonHapticController? = null,
     hasActiveNotifications: Boolean = false,
     onTapLaunch: () -> Unit,
@@ -322,6 +325,25 @@ fun DualActionButton(
     val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
     val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
     val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
+    val latestOrbSoundsEnabled by rememberUpdatedState(orbSoundsEnabled)
+    val latestNotificationsEnabled by rememberUpdatedState(notificationsEnabled)
+    val latestIsOrbNotificationBoxOpen by rememberUpdatedState(isOrbNotificationBoxOpen)
+    val latestPrimaryApp by rememberUpdatedState(primaryApp)
+    val latestDoubleTapApp by rememberUpdatedState(doubleTapApp)
+    val latestSwipeUpApp by rememberUpdatedState(swipeUpApp)
+    val latestSwipeLeftApp by rememberUpdatedState(swipeLeftApp)
+    val latestSwipeDownApp by rememberUpdatedState(swipeDownApp)
+    val latestSwipeRightApp by rememberUpdatedState(swipeRightApp)
+
+    fun triggerNotificationBoxWhooshIfAssigned(targetApp: AppItem?) {
+        if (!latestOrbSoundsEnabled || !latestNotificationsEnabled) return
+        if (!VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(targetApp?.componentKey)) return
+        if (latestIsOrbNotificationBoxOpen) {
+            hapticController.triggerGenieCloseWhoosh(orbSoundsEnabled = true)
+        } else {
+            hapticController.triggerGenieOpenWhoosh(orbSoundsEnabled = true)
+        }
+    }
 
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
     val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
@@ -541,7 +563,8 @@ fun DualActionButton(
 
                     if (releasedEarly) {
                         if (!latestHasDoubleTapAction) {
-                            // 2-Tap is unassigned -> fire 1-Tap immediately with zero wait delay.
+                            // Fire SFX immediately before haptics, notification queries, or recomposition.
+                            triggerNotificationBoxWhooshIfAssigned(latestPrimaryApp)
                             hapticController.triggerReleaseSnap(
                                 enabled = latestHapticEnabled,
                                 forceCharged = false,
@@ -574,6 +597,7 @@ fun DualActionButton(
                         }
 
                         if (secondDown == null) {
+                            triggerNotificationBoxWhooshIfAssigned(latestPrimaryApp)
                             hapticController.triggerReleaseSnap(
                                 enabled = latestHapticEnabled,
                                 forceCharged = false,
@@ -603,6 +627,7 @@ fun DualActionButton(
                             }
                         }
                         if (secondReleasedCleanly) {
+                            triggerNotificationBoxWhooshIfAssigned(latestDoubleTapApp)
                             hapticController.triggerReleaseSnap(
                                 enabled = latestHapticEnabled,
                                 forceCharged = false,
@@ -717,6 +742,23 @@ fun DualActionButton(
                     }
 
                     val firedDirection = armedDirection
+                    val isShortReleaseTap = releasedByUser &&
+                        firedDirection == ActionButtonDirection.NONE &&
+                        hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
+                    val firedApp = if (releasedByUser) {
+                        when (firedDirection) {
+                            ActionButtonDirection.UP -> latestSwipeUpApp
+                            ActionButtonDirection.LEFT -> latestSwipeLeftApp
+                            ActionButtonDirection.DOWN -> latestSwipeDownApp
+                            ActionButtonDirection.RIGHT -> latestSwipeRightApp
+                            ActionButtonDirection.NONE -> if (isShortReleaseTap) latestPrimaryApp else null
+                        }
+                    } else {
+                        null
+                    }
+                    // Trigger SFX immediately before animation setup, haptics, or action callbacks.
+                    triggerNotificationBoxWhooshIfAssigned(firedApp)
+
                     armedDirection = ActionButtonDirection.NONE
                     scope.launch {
                         visualOffset.animateTo(Offset.Zero, spring())
@@ -737,7 +779,7 @@ fun DualActionButton(
                         ActionButtonDirection.DOWN -> latestSwipeDown()
                         ActionButtonDirection.RIGHT -> latestSwipeRight()
                         ActionButtonDirection.NONE -> {
-                            if (releasedByUser && hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx) {
+                            if (isShortReleaseTap) {
                                 latestTap()
                             }
                         }

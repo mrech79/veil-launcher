@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.annotation.RawRes
 import com.example.R
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -201,6 +204,8 @@ class ActionButtonChargeTracker {
  */
 class AndroidActionButtonHapticPerformer(
     context: Context,
+    @RawRes private val genieOpenWhooshResId: Int = ORB_GENIE_OPEN_WHOOSH_RES_ID,
+    @RawRes private val genieCloseWhooshResId: Int = ORB_GENIE_CLOSE_WHOOSH_RES_ID,
 ) : ActionButtonHapticPerformer {
     private val appContext: Context = context.applicationContext ?: context
     private val vibrator: Vibrator? = resolveVibrator(appContext)
@@ -211,6 +216,20 @@ class AndroidActionButtonHapticPerformer(
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     }.getOrNull()
 
+    private val isAudioReleased = AtomicBoolean(false)
+    private val isGenieOpenLoaded = AtomicBoolean(false)
+    private val isGenieCloseLoaded = AtomicBoolean(false)
+    private val pendingOpenPlayAtMs = AtomicLong(0L)
+    private val pendingClosePlayAtMs = AtomicLong(0L)
+    private val lastGenieOpenPlayMs = AtomicLong(0L)
+    private val lastGenieClosePlayMs = AtomicLong(0L)
+
+    @Volatile
+    private var genieOpenSoundId: Int = 0
+
+    @Volatile
+    private var genieCloseSoundId: Int = 0
+
     private val whooshSoundPool: SoundPool? = runCatching {
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -220,13 +239,35 @@ class AndroidActionButtonHapticPerformer(
             .setMaxStreams(2)
             .setAudioAttributes(attributes)
             .build()
+            .also { pool ->
+                pool.setOnLoadCompleteListener { loadedPool, sampleId, status ->
+                    if (status != 0 || isAudioReleased.get()) return@setOnLoadCompleteListener
+                    val nowMs = SystemClock.uptimeMillis()
+                    if (sampleId == genieOpenSoundId && sampleId != 0) {
+                        isGenieOpenLoaded.set(true)
+                        val queuedAt = pendingOpenPlayAtMs.getAndSet(0L)
+                        if (queuedAt > 0L && nowMs - queuedAt <= PENDING_LOAD_PLAY_TIMEOUT_MS) {
+                            dispatchWhooshStream(loadedPool, sampleId, isOpen = true, nowMs = nowMs)
+                        }
+                    } else if (sampleId == genieCloseSoundId && sampleId != 0) {
+                        isGenieCloseLoaded.set(true)
+                        val queuedAt = pendingClosePlayAtMs.getAndSet(0L)
+                        if (queuedAt > 0L && nowMs - queuedAt <= PENDING_LOAD_PLAY_TIMEOUT_MS) {
+                            dispatchWhooshStream(loadedPool, sampleId, isOpen = false, nowMs = nowMs)
+                        }
+                    }
+                }
+            }
     }.getOrNull()
-    private val genieOpenSoundId: Int = runCatching {
-        whooshSoundPool?.load(appContext, R.raw.orb_genie_open_whoosh, 1) ?: 0
-    }.getOrDefault(0)
-    private val genieCloseSoundId: Int = runCatching {
-        whooshSoundPool?.load(appContext, R.raw.orb_genie_close_whoosh, 1) ?: 0
-    }.getOrDefault(0)
+
+    init {
+        genieOpenSoundId = runCatching {
+            whooshSoundPool?.load(appContext, genieOpenWhooshResId, 1) ?: 0
+        }.getOrDefault(0)
+        genieCloseSoundId = runCatching {
+            whooshSoundPool?.load(appContext, genieCloseWhooshResId, 1) ?: 0
+        }.getOrDefault(0)
+    }
 
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
     private val hasHardwareAmplitudeControl: Boolean = if (hasVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -430,22 +471,57 @@ class AndroidActionButtonHapticPerformer(
     }
 
     override fun playGenieOpenWhoosh() {
-        val am = audioManager ?: return
-        val pool = whooshSoundPool ?: return
-        if (genieOpenSoundId == 0) return
-        runCatching {
-            if (!canPlayScrollSound(am, notificationManager)) return
-            pool.play(genieOpenSoundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
-        }
+        playWhooshImmediate(
+            soundId = genieOpenSoundId,
+            loadedFlag = isGenieOpenLoaded,
+            pendingAtMs = pendingOpenPlayAtMs,
+            isOpen = true,
+        )
     }
 
     override fun playGenieCloseWhoosh() {
-        val am = audioManager ?: return
+        playWhooshImmediate(
+            soundId = genieCloseSoundId,
+            loadedFlag = isGenieCloseLoaded,
+            pendingAtMs = pendingClosePlayAtMs,
+            isOpen = false,
+        )
+    }
+
+    private fun playWhooshImmediate(
+        soundId: Int,
+        loadedFlag: AtomicBoolean,
+        pendingAtMs: AtomicLong,
+        isOpen: Boolean,
+    ) {
+        if (isAudioReleased.get() || soundId == 0) return
         val pool = whooshSoundPool ?: return
-        if (genieCloseSoundId == 0) return
+        val nowMs = SystemClock.uptimeMillis()
+        if (!loadedFlag.get()) {
+            pendingAtMs.set(nowMs)
+            return
+        }
+        dispatchWhooshStream(pool, soundId, isOpen = isOpen, nowMs = nowMs)
+    }
+
+    private fun dispatchWhooshStream(
+        pool: SoundPool,
+        soundId: Int,
+        isOpen: Boolean,
+        nowMs: Long,
+    ) {
+        if (isAudioReleased.get()) return
+        val am = audioManager ?: return
+        val lastPlayRef = if (isOpen) lastGenieOpenPlayMs else lastGenieClosePlayMs
+        val prevMs = lastPlayRef.get()
+        if (prevMs > 0L && nowMs - prevMs < GENIE_SFX_DEDUP_WINDOW_MS) {
+            return
+        }
         runCatching {
             if (!canPlayScrollSound(am, notificationManager)) return
-            pool.play(genieCloseSoundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
+            if (lastPlayRef.compareAndSet(prevMs, nowMs)) {
+                pool.play(soundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
+            }
         }
     }
 
@@ -593,10 +669,21 @@ class AndroidActionButtonHapticPerformer(
     }
 
     fun releaseAudio() {
-        runCatching { whooshSoundPool?.release() }
+        if (isAudioReleased.compareAndSet(false, true)) {
+            pendingOpenPlayAtMs.set(0L)
+            pendingClosePlayAtMs.set(0L)
+            runCatching { whooshSoundPool?.release() }
+        }
     }
 
     companion object {
+        /** Swap these resource IDs to use custom files dropped into `res/raw/`. */
+        @RawRes
+        val ORB_GENIE_OPEN_WHOOSH_RES_ID: Int = R.raw.orb_genie_open_whoosh
+
+        @RawRes
+        val ORB_GENIE_CLOSE_WHOOSH_RES_ID: Int = R.raw.orb_genie_close_whoosh
+
         private const val LONG_PRESS_RISE_SCALE = 0.55f
         private const val LONG_PRESS_POP_SCALE = 0.75f
         private const val LEVEL1_SNAP_SCALE = 0.55f
@@ -605,7 +692,9 @@ class AndroidActionButtonHapticPerformer(
         private const val RELEASE_CHARGED_SCALE = 0.62f
         private const val RELEASE_LIGHT_SCALE = 0.48f
         private const val LEVEL2_SCROLL_SOUND_VOLUME = 0.35f
-        private const val GENIE_WHOOSH_VOLUME = 0.78f
+        private const val GENIE_WHOOSH_VOLUME = 0.48f
+        private const val GENIE_SFX_DEDUP_WINDOW_MS = 180L
+        private const val PENDING_LOAD_PLAY_TIMEOUT_MS = 200L
 
         internal fun canPlayScrollSound(
             audioManager: AudioManager,
@@ -673,8 +762,6 @@ class ActionButtonHapticController(
             val soundEnabled: Boolean,
         ) : DiscreteCommand
         data object ArmDetent : DiscreteCommand
-        data object GenieOpenWhoosh : DiscreteCommand
-        data object GenieCloseWhoosh : DiscreteCommand
     }
 
     private val pendingDrag = AtomicReference<ChargeHapticSample?>(null)
@@ -796,24 +883,18 @@ class ActionButtonHapticController(
         }
     }
 
+    /**
+     * Triggers SoundPool playback immediately on the calling frame so tap audio never waits behind
+     * haptic worker scheduling, notification queries, or Compose recomposition.
+     */
     fun triggerGenieOpenWhoosh(orbSoundsEnabled: Boolean) {
         if (!orbSoundsEnabled) return
-        if (dispatchSynchronously) {
-            performer.playGenieOpenWhoosh()
-        } else {
-            pendingDiscrete.set(DiscreteCommand.GenieOpenWhoosh)
-            wakeSignal.trySend(Unit)
-        }
+        performer.playGenieOpenWhoosh()
     }
 
     fun triggerGenieCloseWhoosh(orbSoundsEnabled: Boolean) {
         if (!orbSoundsEnabled) return
-        if (dispatchSynchronously) {
-            performer.playGenieCloseWhoosh()
-        } else {
-            pendingDiscrete.set(DiscreteCommand.GenieCloseWhoosh)
-            wakeSignal.trySend(Unit)
-        }
+        performer.playGenieCloseWhoosh()
     }
 
     fun resetDrag() {
@@ -853,8 +934,6 @@ class ActionButtonHapticController(
                     if (discrete.soundEnabled) performer.playLevel2ScrollSound()
                 }
                 DiscreteCommand.ArmDetent -> performer.performArmDetent()
-                DiscreteCommand.GenieOpenWhoosh -> performer.playGenieOpenWhoosh()
-                DiscreteCommand.GenieCloseWhoosh -> performer.playGenieCloseWhoosh()
             }
             return
         }
