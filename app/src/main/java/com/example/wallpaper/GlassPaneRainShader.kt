@@ -263,9 +263,9 @@ object GlassPaneRainShader {
             float lumaScale = mix(0.24, 1.0, smoothstep(0.06, 0.82, clamp(topLuma, 0.0, 1.0)));
             float skyProfile = mix(0.88, 0.52, smoothstep(0.08, 0.86, yNorm));
             float grade = clamp(stormWeight * lumaScale * skyProfile, 0.0, 1.0);
-            float3 stormMult = mix(float3(1.0), float3(0.68, 0.76, 0.86), grade * 0.48);
+            float3 stormMult = mix(float3(1.0), float3(0.68, 0.76, 0.86), grade * 0.24);
             float3 cooled = rgb * stormMult;
-            float3 stormVeil = float3(0.020, 0.036, 0.064) * baseAlpha * grade * 0.28;
+            float3 stormVeil = float3(0.020, 0.036, 0.064) * baseAlpha * grade * 0.14;
             return clamp(cooled + stormVeil, 0.0, baseAlpha);
         }
 
@@ -1002,8 +1002,8 @@ class GlassPaneRainFallback {
         val safeTop = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
         val lumaScale = lerp(0.24f, 1.0f, smoothstep(0.06f, 0.82f, safeTop))
         val flashRelief = 1f - lightningFlash.coerceIn(0f, 1f) * 0.42f
-        val topWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.30f * 255f).roundToInt().coerceIn(0, 255)
-        val bottomWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.16f * 255f).roundToInt().coerceIn(0, 255)
+        val topWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.15f * 255f).roundToInt().coerceIn(0, 255)
+        val bottomWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.08f * 255f).roundToInt().coerceIn(0, 255)
         if (topWashAlpha <= 1) return
 
         fillPaint.shader = android.graphics.LinearGradient(

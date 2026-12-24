@@ -180,20 +180,20 @@ object VolumetricCloudShader {
             float outerMask = 1.0 - smoothstep(mix(0.275, 0.365, ov), outerEnd, y);
             float env = vertMask * outerMask;
 
-            // Combine scales: Cloudy keeps open sky breaks; Overcast builds a dense rolling canopy.
-            float cloudyField = cMain * 0.66 + cFar * 0.17 + macroOpen * 0.25 + (fineWisp - 0.5) * 0.08 - 0.06;
-            float overcastField = cMain * 0.60 + cFar * 0.29 + macroOpen * 0.21 + (fineWisp - 0.5) * 0.06 + 0.065;
+            // Combine scales: Cloudy keeps open sky breaks; Overcast builds airy layered wisps without blocking out the sky.
+            float cloudyField = cMain * 0.64 + cFar * 0.14 + macroOpen * 0.24 + (fineWisp - 0.5) * 0.10 - 0.08;
+            float overcastField = cMain * 0.62 + cFar * 0.19 + macroOpen * 0.22 + (fineWisp - 0.5) * 0.09 - 0.015;
             float rawField = mix(cloudyField, overcastField, ov);
 
-            // Anchor top edge gently (stronger for Overcast canopy, lighter & more open for Cloudy).
-            float topAnchor = (1.0 - smoothstep(0.0, mix(0.13, 0.25, ov), y)) * mix(0.045, 0.165, ov);
+            // Anchor top edge lightly so upper clouds remain translucent and preserve sky warmth.
+            float topAnchor = (1.0 - smoothstep(0.0, mix(0.13, 0.25, ov), y)) * mix(0.025, 0.082, ov);
             // Erode density downward into frayed wispy tendrils before fading completely.
             float erode = (1.0 - env) * mix(0.36, 0.45, ov);
             float field = rawField + topAnchor - erode;
 
-            float loThresh = mix(0.415, 0.255, ov);
-            float hiThresh = mix(0.745, 0.635, ov);
-            float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.20, env);
+            float loThresh = mix(0.435, 0.345, ov);
+            float hiThresh = mix(0.815, 0.785, ov);
+            float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.28, env);
 
             // Directional self-shadowing: upper/right light gives 3D cumulus crests & silver rifts.
             float2 lightStep = float2(0.052, -0.068);
@@ -218,17 +218,17 @@ object VolumetricCloudShader {
 
             float3 cloudyRgb = mix(cShadow, cBody, smoothstep(0.14, 0.72, lit));
             cloudyRgb = mix(cloudyRgb, cRim, rimGleam * mix(0.68, 0.82, skyBright));
-            cloudyRgb = mix(cloudyRgb, cShadow * 0.88, bellyShadow * 0.34);
+            cloudyRgb = mix(cloudyRgb, cShadow * 0.88, bellyShadow * 0.17);
 
-            // Overcast palette: brooding charcoal & dark slate-gray billows with subtle silver-gray highlight edges.
-            float3 oDeep   = mix(float3(0.055, 0.070, 0.092), float3(0.105, 0.130, 0.165), skyBright);
-            float3 oSlate  = mix(float3(0.140, 0.172, 0.212), float3(0.235, 0.278, 0.332), skyBright);
-            float3 oMid    = mix(float3(0.245, 0.285, 0.335), float3(0.375, 0.425, 0.485), skyBright);
-            float3 oSilver = mix(float3(0.545, 0.595, 0.648), float3(0.695, 0.742, 0.792), skyBright);
+            // Overcast palette: softened moody slate-gray wisps with subtle silver-gray highlight edges.
+            float3 oDeep   = mix(float3(0.120, 0.145, 0.180), float3(0.215, 0.255, 0.305), skyBright);
+            float3 oSlate  = mix(float3(0.220, 0.260, 0.310), float3(0.345, 0.395, 0.455), skyBright);
+            float3 oMid    = mix(float3(0.325, 0.370, 0.425), float3(0.470, 0.520, 0.580), skyBright);
+            float3 oSilver = mix(float3(0.575, 0.625, 0.678), float3(0.720, 0.768, 0.818), skyBright);
 
             float3 overcastRgb = mix(oDeep, oSlate, smoothstep(0.10, 0.56, lit));
             overcastRgb = mix(overcastRgb, oMid, smoothstep(0.46, 0.86, lit) * 0.78);
-            overcastRgb = mix(overcastRgb, oDeep * 0.82, bellyShadow * 0.62);
+            overcastRgb = mix(overcastRgb, oDeep * 0.86, bellyShadow * 0.31);
             overcastRgb = mix(overcastRgb, oSilver, clamp(rimGleam * 0.62 + riftEdge * 0.52, 0.0, 0.78));
 
             float3 rgb = mix(cloudyRgb, overcastRgb, ov);
@@ -274,11 +274,11 @@ object VolumetricCloudShader {
                 rgb = mix(rgb, blendScreen(rgb, twilightTint * 0.74), screenAlpha);
             }
 
-            // Opacity: bright skies show fuller volume; dark skies stay moody without washing out.
-            // Overcast stays unmistakably beefier and heavier than Cloudy at every luminance level.
-            float cloudyOpacity = mix(0.68, 0.90, skyBright) * density * 0.85;
-            float overcastBacking = 0.24 * env * smoothstep(0.14, 0.74, cFar) * mix(0.84, 0.96, skyBright);
-            float overcastOpacity = clamp(mix(0.84, 0.97, skyBright) * density * 0.94 + overcastBacking * (1.0 - density * 0.65), 0.0, 0.95);
+            // Opacity reduced by 50% so upper cloud plumes render as translucent swirling wisps
+            // letting the sky and wallpaper show through cleanly behind widgets.
+            float cloudyOpacity = mix(0.34, 0.45, skyBright) * density * 0.85;
+            float overcastBacking = 0.12 * env * smoothstep(0.22, 0.80, cFar) * mix(0.84, 0.96, skyBright);
+            float overcastOpacity = clamp(mix(0.42, 0.485, skyBright) * density * 0.94 + overcastBacking * (1.0 - density * 0.65), 0.0, 0.475);
             float baseOpacity = mix(cloudyOpacity, overcastOpacity, ov);
 
             // Internal in-cloud sheet lightning glow (Storm only): blooms from WITHIN the dark
@@ -351,10 +351,10 @@ class VolumetricCloudRenderer(
         0f, 0f, 0f, 1f,
         intArrayOf(
             0xFFFFFFFF.toInt(),
-            0xF5FFFFFF.toInt(),
-            0xB0FFFFFF.toInt(),
-            0x44FFFFFF,
-            0x0EFFFFFF,
+            0xD8FFFFFF.toInt(),
+            0x92FFFFFF.toInt(),
+            0x36FFFFFF,
+            0x0CFFFFFF,
             0x00FFFFFF,
         ),
         floatArrayOf(0f, 0.18f, 0.27f, 0.34f, 0.39f, TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END),
@@ -364,10 +364,10 @@ class VolumetricCloudRenderer(
         0f, 0f, 0f, 1f,
         intArrayOf(
             0xFFFFFFFF.toInt(),
-            0xFAFFFFFF.toInt(),
-            0xC8FFFFFF.toInt(),
-            0x5AFFFFFF,
-            0x14FFFFFF,
+            0xDEFFFFFF.toInt(),
+            0x9EFFFFFF.toInt(),
+            0x42FFFFFF,
+            0x0EFFFFFF,
             0x00FFFFFF,
         ),
         floatArrayOf(0f, 0.25f, 0.35f, 0.42f, 0.46f, TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END),
@@ -680,7 +680,7 @@ class VolumetricCloudRenderer(
                 val bobY = sin((2f * PI.toFloat() * elapsedSec / cloud.bobPeriodSec.toFloat()) + cloud.bobPhase.toFloat()) * height * 0.005f
                 val maxCenterY = (height * maxCenterYNorm - baseRy * 0.45f).coerceAtLeast(0f)
                 val cy = (height * cloud.yNorm + bobY).coerceAtMost(maxCenterY)
-                val cloudAlpha = (cloud.alpha * opacityScale * densityWeight).coerceIn(0f, 0.94f)
+                val cloudAlpha = (cloud.alpha * opacityScale * densityWeight).coerceIn(0f, 0.47f)
                 if (cloudAlpha <= 0.004f) continue
 
                 val idx = cloud.layerIndex.coerceIn(0, shaders.bodyShaders.lastIndex)
@@ -698,7 +698,7 @@ class VolumetricCloudRenderer(
                         ry = baseRy * (if (isOvercast) 0.62f else 0.48f),
                         angleDeg = cloud.angleDeg,
                         shader = shadowShader,
-                        alpha = (cloudAlpha * if (isOvercast) 0.72f else 0.46f).coerceAtMost(0.92f),
+                        alpha = (cloudAlpha * if (isOvercast) 0.72f else 0.46f).coerceAtMost(0.46f),
                     )
                 }
 
@@ -716,7 +716,7 @@ class VolumetricCloudRenderer(
                         ry = lry,
                         angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
                         shader = if (lobe.isHighlight) highlightShader else bodyShader,
-                        alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.92f),
+                        alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.46f),
                     )
                 }
 

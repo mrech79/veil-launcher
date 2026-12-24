@@ -166,12 +166,12 @@ object TopLuminanceWeatherRules {
             1f,
             intArrayOf(
                 (0xF2 shl 24) or base,
-                (0xC4 shl 24) or base,
-                (0x62 shl 24) or base,
-                (0x18 shl 24) or base,
+                (0xB0 shl 24) or base,
+                (0x52 shl 24) or base,
+                (0x14 shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.40f, 0.70f, 0.88f, 1f),
+            floatArrayOf(0f, 0.28f, 0.58f, 0.80f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
@@ -207,12 +207,12 @@ object TopLuminanceWeatherRules {
             0f,
             1f,
             intArrayOf(
-                (0xDC shl 24) or base,
-                (0x8C shl 24) or base,
-                (0x32 shl 24) or base,
+                (0xC8 shl 24) or base,
+                (0x76 shl 24) or base,
+                (0x26 shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.42f, 0.72f, 1f),
+            floatArrayOf(0f, 0.30f, 0.62f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
@@ -258,9 +258,9 @@ object TopLuminanceWeatherRules {
     fun buildAdaptiveOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
         val t = tintBrightness.coerceIn(0f, 1f)
         val body = arrayOf(
-            makeFeatheredPuffRadial(lerpRgb(0xFF232B36.toInt(), 0xFF3B4655.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF1B222C.toInt(), 0xFF2F3947.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF141A22.toInt(), 0xFF232C38.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF3B4655.toInt(), 0xFF5A687A.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF313B49.toInt(), 0xFF4C5A6C.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF27303D.toInt(), 0xFF3E4B5C.toInt(), t)),
         )
         val highlight = arrayOf(
             makeFeatheredPuffRadial(lerpRgb(0xFF83909F.toInt(), 0xFFAAB7C5.toInt(), t)),
@@ -268,14 +268,14 @@ object TopLuminanceWeatherRules {
             makeFeatheredPuffRadial(lerpRgb(0xFF566373.toInt(), 0xFF7B8998.toInt(), t)),
         )
         val shadow = arrayOf(
-            makeFeatheredShadowRadial(lerpRgb(0xFF0D1117.toInt(), 0xFF1A212B.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF0A0E13.toInt(), 0xFF141A23.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF080B10.toInt(), 0xFF0F141C.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF1F2732.toInt(), 0xFF364151.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF1A212B.toInt(), 0xFF2D3746.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF151B24.toInt(), 0xFF252E3B.toInt(), t)),
         )
         val wisp = arrayOf(
-            makeFeatheredWispRadial(lerpRgb(0xFF3E4958.toInt(), 0xFF5A6778.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF2E3845.toInt(), 0xFF475363.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF212934.toInt(), 0xFF36414F.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF526072.toInt(), 0xFF728194.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF424F60.toInt(), 0xFF606E80.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF354050.toInt(), 0xFF4F5D6F.toInt(), t)),
         )
         return AdaptiveCloudShaderSet(
             bodyShaders = body,
@@ -296,7 +296,7 @@ object TopLuminanceWeatherRules {
         isStorm: Boolean = false,
     ): List<OrganicCloudSpec> = buildList {
         val rng = Random(seed)
-        val count = if (isOvercastCanopy) 22 else 15
+        val count = if (isOvercastCanopy) 16 else 12
         val goldenRatio = 0.61803398875f
 
         for (idx in 0 until count) {
@@ -362,19 +362,19 @@ object TopLuminanceWeatherRules {
 
             val alpha = when {
                 isWisp -> if (isOvercastCanopy) {
-                    0.56f + rng.nextFloat() * 0.18f
+                    0.28f + rng.nextFloat() * 0.09f
                 } else {
-                    0.38f + rng.nextFloat() * 0.16f
+                    0.19f + rng.nextFloat() * 0.08f
                 }
                 isSmallTuft -> if (isOvercastCanopy) {
-                    0.62f + rng.nextFloat() * 0.18f
+                    0.31f + rng.nextFloat() * 0.09f
                 } else {
-                    0.44f + rng.nextFloat() * 0.16f
+                    0.22f + rng.nextFloat() * 0.08f
                 }
                 else -> if (isOvercastCanopy) {
-                    0.74f + rng.nextFloat() * 0.18f
+                    0.37f + rng.nextFloat() * 0.09f
                 } else {
-                    0.54f + rng.nextFloat() * 0.18f
+                    0.27f + rng.nextFloat() * 0.09f
                 }
             }
 
