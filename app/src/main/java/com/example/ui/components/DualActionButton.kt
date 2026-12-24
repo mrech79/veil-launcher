@@ -416,7 +416,7 @@ fun DualActionButton(
     )
     val animatedRimSecondary by animateColorAsState(
         targetValue = if (hasActiveNotifications) {
-            VeilNotificationAmberHighlight.copy(alpha = 0.72f)
+            VeilNotificationAmberHighlight.copy(alpha = 0.56f)
         } else {
             domePalette.rimSecondaryHighlightColor
         },
@@ -425,7 +425,7 @@ fun DualActionButton(
     )
     val animatedInnerRefraction by animateColorAsState(
         targetValue = if (hasActiveNotifications) {
-            VeilNotificationOrangeCore.copy(alpha = 0.42f)
+            VeilNotificationOrangeCore.copy(alpha = 0.16f)
         } else {
             domePalette.innerRefractionTint
         },
@@ -434,7 +434,7 @@ fun DualActionButton(
     )
     val animatedCausticGlow by animateColorAsState(
         targetValue = when {
-            hasActiveNotifications -> VeilNotificationAmberHighlight.copy(alpha = 0.70f)
+            hasActiveNotifications -> VeilNotificationAmberGlow.copy(alpha = 0.58f)
             isHighlighted -> lerp(domePalette.causticGlowColor, activeDirectionColor.copy(alpha = 0.55f), 0.35f)
             else -> domePalette.causticGlowColor
         },
@@ -852,14 +852,14 @@ fun DualActionButton(
                             image = activeRefractedPatch,
                             dstSize = dstSize,
                             alpha = if (activeNotificationSmokeIntensity > 0.01f) {
-                                0.94f * (1f - 0.52f * activeNotificationSmokeIntensity)
+                                0.94f * (1f - 0.16f * activeNotificationSmokeIntensity)
                             } else {
                                 0.94f
                             },
                         )
                     }
 
-                    // 2a-bis) Continuously rotating volumetric mystic smoke (white when idle in clear glass, amber/orange on active notifications)
+                    // 2a-bis) Continuously rotating volumetric mystic smoke (white when idle in clear glass, luminous pale-gold in light 16% orange glass on active notifications)
                     val orbSmokePalette = lerpOrbSmokePalette(
                         start = VeilOrbWhiteSmokePalette,
                         stop = VeilOrbNotificationOrangeSmokePalette,
@@ -870,8 +870,8 @@ fun DualActionButton(
                         radius = radius,
                         rotationPhase = orbSmokeRotationPhaseState.value,
                         palette = orbSmokePalette,
-                        intensity = 0.62f + 0.38f * activeNotificationSmokeIntensity,
-                        baseFillAlphaScale = activeNotificationSmokeIntensity,
+                        intensity = 0.72f + 0.28f * activeNotificationSmokeIntensity,
+                        baseFillAlphaScale = activeNotificationSmokeIntensity * 0.16f,
                     )
 
                     // 2b) Transparent optical glass body depth + Fresnel peripheral refraction

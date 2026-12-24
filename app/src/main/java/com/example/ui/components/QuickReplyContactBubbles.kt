@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,6 +119,7 @@ import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
@@ -443,18 +443,6 @@ fun QuickReplyContactBubblesOverlay(
             } else {
                 Color(0xFF5D646E)
             }
-            val pillBgColor = if (useDarkCard) {
-                Color.White.copy(alpha = 0.10f)
-            } else {
-                Color(0xFFE7EAEE).copy(alpha = 0.82f)
-            }
-            val pillBorderColor = if (isActiveNotificationBubble) {
-                VeilNotificationAmberHighlight.copy(alpha = 0.36f)
-            } else if (useDarkCard) {
-                Color.White.copy(alpha = 0.22f)
-            } else {
-                Color.Black.copy(alpha = 0.14f)
-            }
             val actionIconColor = resolveAdaptiveColor(
                 baseColor = primaryInk,
                 backgroundLuminance = cardSurfaceLuma,
@@ -503,20 +491,6 @@ fun QuickReplyContactBubblesOverlay(
             val innerCornerDp = (outerCornerDp - outerHorizontalPaddingDp).coerceAtLeast(12.dp)
             val expandedCardShape = RoundedCornerShape(outerCornerDp)
             val innerContainerShape = RoundedCornerShape(innerCornerDp)
-            val innerContainerBgColor = if (isActiveNotificationBubble) {
-                Color.Black.copy(alpha = 0.22f)
-            } else if (useDarkCard) {
-                Color.White.copy(alpha = 0.08f)
-            } else {
-                Color.Black.copy(alpha = 0.055f)
-            }
-            val innerContainerBorderColor = if (isActiveNotificationBubble) {
-                VeilNotificationAmberHighlight.copy(alpha = 0.26f)
-            } else if (useDarkCard) {
-                Color.White.copy(alpha = 0.14f)
-            } else {
-                Color.Black.copy(alpha = 0.08f)
-            }
 
             VeilGenieTransitionContainer(
                 visible = showExpandedCard,
@@ -761,9 +735,10 @@ fun QuickReplyContactBubblesOverlay(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(innerContainerShape)
-                            .background(innerContainerBgColor, innerContainerShape)
-                            .border(0.75.dp, innerContainerBorderColor, innerContainerShape)
+                            .veilGlassItemPill(
+                                shape = innerContainerShape,
+                                isNotificationOrange = isActiveNotificationBubble,
+                            )
                             .padding(vertical = 10.dp)
                             .testTag("quick_reply_inner_container_${activeBubble.threadId}"),
                     ) {
@@ -845,12 +820,18 @@ fun QuickReplyContactBubblesOverlay(
                                             ?.substringAfterLast(':')
                                             ?.takeIf { it.isNotBlank() }
                                     }
+                                    val attachmentShape = RoundedCornerShape(14.dp)
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = pillBgColor,
-                                        border = BorderStroke(1.dp, activeSendBlue.copy(alpha = 0.45f)),
+                                        shape = attachmentShape,
+                                        color = Color.Transparent,
+                                        border = null,
                                         modifier = Modifier
                                             .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                                            .veilGlassItemPill(
+                                                shape = attachmentShape,
+                                                isNotificationOrange = isActiveNotificationBubble,
+                                                isHighlighted = true,
+                                            )
                                             .testTag("quick_reply_attachment_chip_${activeBubble.threadId}"),
                                     ) {
                                         Row(
@@ -924,14 +905,19 @@ fun QuickReplyContactBubblesOverlay(
                                     Spacer(modifier = Modifier.width(4.dp))
 
                                     val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
+                                    val inputPillShape = RoundedCornerShape(50)
                                     Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = pillBgColor,
-                                        border = BorderStroke(1.dp, pillBorderColor),
+                                        shape = inputPillShape,
+                                        color = Color.Transparent,
+                                        border = null,
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 42.dp)
-                                            .clip(RoundedCornerShape(50))
+                                            .veilGlassItemPill(
+                                                shape = inputPillShape,
+                                                isNotificationOrange = isActiveNotificationBubble,
+                                                isHighlighted = hasAttachment,
+                                            )
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,

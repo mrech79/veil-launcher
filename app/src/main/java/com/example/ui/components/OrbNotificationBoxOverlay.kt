@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -175,12 +177,21 @@ fun OrbNotificationBoxOverlay(
             screenHeightPx = screenSizePx.second,
             density = density.density,
             safeInsets = safeInsets,
+            anchorRadiusDp = 30f,
+            clearanceAboveTopDp = 64f,
         )
     }
     if (visible) {
         heldBounds = computedBounds
     }
     val boxBounds = (if (visible) computedBounds else heldBounds) ?: computedBounds
+    val topSafeYPx = maxOf(with(density) { 16.dp.toPx() }, safeInsets.topPx + with(density) { 12.dp.toPx() })
+    val maxBoxHeightDp = with(density) {
+        val minBoxHeightPx = 160.dp.toPx()
+        (boxBounds.bottom - topSafeYPx).coerceAtLeast(minBoxHeightPx).toDp()
+    }.coerceAtMost(356.dp)
+    val maxListHeightDp = (maxBoxHeightDp - 124.dp).coerceIn(96.dp, 224.dp)
+    var measuredBoxHeightPx by remember { mutableIntStateOf(0) }
 
     Box(
         modifier = modifier
@@ -264,9 +275,15 @@ fun OrbNotificationBoxOverlay(
                 shadowElevation = 0.dp,
                 modifier = genieModifier
                     .offset {
+                        val effectiveHeightPx = if (measuredBoxHeightPx > 0) {
+                            measuredBoxHeightPx.toFloat()
+                        } else {
+                            boxBounds.height
+                        }
+                        val anchoredTopPx = (boxBounds.bottom - effectiveHeightPx).coerceAtLeast(topSafeYPx)
                         IntOffset(
                             x = boxBounds.left.roundToInt(),
-                            y = (boxBounds.top + dragUpOffsetPx * 0.45f).roundToInt(),
+                            y = (anchoredTopPx + dragUpOffsetPx * 0.45f).roundToInt(),
                         )
                     }
                     .graphicsLayer {
@@ -274,6 +291,12 @@ fun OrbNotificationBoxOverlay(
                         alpha = 1f - dragProgress * 0.22f
                     }
                     .width(widthDp)
+                    .heightIn(max = maxBoxHeightDp)
+                    .onSizeChanged { size ->
+                        if (size.height > 0 && size.height != measuredBoxHeightPx) {
+                            measuredBoxHeightPx = size.height
+                        }
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -353,7 +376,8 @@ fun OrbNotificationBoxOverlay(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 260.dp)
+                                .weight(1f, fill = false)
+                                .heightIn(max = maxListHeightDp)
                                 .testTag("orb_notification_box_list"),
                         ) {
                             items(

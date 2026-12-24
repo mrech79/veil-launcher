@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -122,6 +124,7 @@ import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
@@ -1058,6 +1061,8 @@ fun computeExpandedNotificationBoxBounds(
     screenHeightPx: Float,
     density: Float,
     safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    anchorRadiusDp: Float = 30f,
+    clearanceAboveTopDp: Float = 64f,
 ): Rect {
     val safeDensity = density.coerceAtLeast(0.5f)
     val safePadPx = 12f * safeDensity
@@ -1066,8 +1071,8 @@ fun computeExpandedNotificationBoxBounds(
     val maxAvailWidthPx = (screenWidthPx - leftSafeX - rightMarginPx).coerceAtLeast(180f * safeDensity)
     val boxWidthPx = minOf(286f * safeDensity, maxAvailWidthPx)
 
-    val visibleRows = rowCount.coerceIn(1, 4)
-    val boxHeightPx = (36f + visibleRows * 56f + 56f + 16f) * safeDensity
+    val visibleRows = rowCount.coerceIn(1, 3)
+    val desiredBoxHeightPx = (36f + visibleRows * 56f + 56f + 16f) * safeDensity
 
     val screenCenterX = screenWidthPx * 0.5f
     val desiredCenterX = bubbleCenterPx.x * 0.65f + screenCenterX * 0.35f
@@ -1075,23 +1080,23 @@ fun computeExpandedNotificationBoxBounds(
     val leftX = (desiredCenterX - boxWidthPx * 0.5f).coerceIn(leftSafeX, maxLeftX)
 
     val topSafeY = maxOf(16f * safeDensity, safeInsets.topPx + safePadPx)
-    val bottomSafeY = (screenHeightPx - safeInsets.bottomPx - boxHeightPx - safePadPx)
-        .coerceAtLeast(topSafeY)
+    val minBoxHeightPx = 132f * safeDensity
+    val maxBottomSafeY = (screenHeightPx - safeInsets.bottomPx - safePadPx)
+        .coerceAtLeast(topSafeY + minBoxHeightPx)
 
-    // Prefer above the bubble so the box never sits beneath the thumb.
-    val preferredAboveY = bubbleCenterPx.y - (36f * safeDensity) - boxHeightPx
-    val topY = if (preferredAboveY >= topSafeY) {
-        preferredAboveY.coerceAtMost(bottomSafeY)
-    } else {
-        // Near top edge: anchor cleanly at top safe inset rather than dropping under the thumb at bottom.
-        topSafeY
-    }
+    // Keep the bottom edge cleanly 64.dp above the top of the orb so the smoke corridor is clear.
+    val anchorTopY = bubbleCenterPx.y - (anchorRadiusDp * safeDensity)
+    val preferredBottomY = anchorTopY - (clearanceAboveTopDp * safeDensity)
+    val bottomY = preferredBottomY.coerceIn(topSafeY + minBoxHeightPx, maxBottomSafeY)
+    val maxAllowedHeightPx = (bottomY - topSafeY).coerceAtLeast(minBoxHeightPx)
+    val boxHeightPx = minOf(desiredBoxHeightPx, maxAllowedHeightPx)
+    val topY = (bottomY - boxHeightPx).coerceAtLeast(topSafeY)
 
     return Rect(
         left = leftX,
         top = topY,
         right = leftX + boxWidthPx,
-        bottom = topY + boxHeightPx,
+        bottom = bottomY,
     )
 }
 
@@ -3364,16 +3369,7 @@ private fun RadialNotificationStackRow(
         ),
         label = "radial_notif_row_pop_${item.sbnKey}",
     )
-    val rowBg = if (isSelected) {
-        Color.White.copy(alpha = 0.22f)
-    } else {
-        Color.White.copy(alpha = 0.08f)
-    }
-    val rowBorder = if (isSelected) {
-        UnreadFolderOrange.copy(alpha = 0.92f)
-    } else {
-        Color.White.copy(alpha = 0.14f)
-    }
+    val rowShape = RoundedCornerShape(14.dp)
     val displayTitle = when (notificationPreviewPrivacy) {
         NotificationPreviewPrivacy.DOT_ONLY -> item.app.label
         NotificationPreviewPrivacy.APP_NAME_ONLY -> item.app.label
@@ -3387,9 +3383,9 @@ private fun RadialNotificationStackRow(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = rowBg,
-        border = BorderStroke(if (isSelected) 1.35.dp else 0.75.dp, rowBorder),
+        shape = rowShape,
+        color = Color.Transparent,
+        border = null,
         shadowElevation = if (isSelected) 6.dp else 0.dp,
         modifier = Modifier
             .zIndex(if (isSelected) 1f else 0f)
@@ -3398,6 +3394,11 @@ private fun RadialNotificationStackRow(
                 scaleX = rowScale
                 scaleY = rowScale
             }
+            .veilGlassItemPill(
+                shape = rowShape,
+                isNotificationOrange = true,
+                isHighlighted = isSelected,
+            )
             .clickable(onClick = onClick)
             .testTag("radial_notification_item_${item.sbnKey}"),
     ) {
@@ -4288,14 +4289,32 @@ private fun ExpandedRadialNotificationBox(
             stringResource(R.string.radial_notif_clear_many, model.allAlertsToClear.size)
     }
 
+    val maxBoxHeightDp = with(density) { boundsPx.height.toDp() }.coerceIn(160.dp, 356.dp)
+    val maxListHeightDp = (maxBoxHeightDp - 116.dp).coerceIn(96.dp, 224.dp)
+    var measuredBoxHeightPx by remember { mutableIntStateOf(0) }
+
     Surface(
         shape = boxShape,
         color = Color.Transparent,
         border = null,
         shadowElevation = 0.dp,
         modifier = modifier
-            .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
+            .offset {
+                val effectiveHeightPx = if (measuredBoxHeightPx > 0) {
+                    measuredBoxHeightPx.toFloat()
+                } else {
+                    boundsPx.height
+                }
+                val anchoredTopPx = (boundsPx.bottom - effectiveHeightPx).coerceAtLeast(boundsPx.top)
+                IntOffset(boundsPx.left.roundToInt(), anchoredTopPx.roundToInt())
+            }
             .width(widthDp)
+            .heightIn(max = maxBoxHeightDp)
+            .onSizeChanged { size ->
+                if (size.height > 0 && size.height != measuredBoxHeightPx) {
+                    measuredBoxHeightPx = size.height
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -4360,7 +4379,8 @@ private fun ExpandedRadialNotificationBox(
                 userScrollEnabled = isInteractiveMode,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 252.dp)
+                    .weight(1f, fill = false)
+                    .heightIn(max = maxListHeightDp)
                     .testTag("radial_expanded_notification_list"),
             ) {
                 itemsIndexed(

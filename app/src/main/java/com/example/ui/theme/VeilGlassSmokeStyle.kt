@@ -3,11 +3,6 @@ package com.example.ui.theme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -32,6 +27,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -125,21 +121,22 @@ fun resolveVeilGlassSmokePalette(
     val preferDarkShell = isNotificationOrange || isAdaptiveNightActive || surfaceBase.luminance() < 0.48f
 
     return if (isNotificationOrange) {
-        val shell = lerp(Color(0xFF140903), VeilNotificationOrangeShadow, 0.38f)
-            .copy(alpha = if (isAdaptiveNightActive) 0.78f else 0.64f)
+        // Light translucent warm amber glass (~16% alpha) so internal luminous smoke reads clearly
+        val shell = lerp(VeilNotificationOrangeCore, Color(0xFF3A1A04), 0.24f)
+            .copy(alpha = if (isAdaptiveNightActive) 0.22f else 0.16f)
         VeilGlassSmokePalette(
             isNotificationOrange = true,
-            smokeHighlight = VeilNotificationAmberGlow,
-            smokeCore = VeilNotificationAmberHighlight,
+            smokeHighlight = Color(0xFFFFF3D6),
+            smokeCore = Color(0xFFFFC166),
             smokeDeep = VeilNotificationOrangeCore,
-            smokeShadow = VeilNotificationOrangeDeep,
+            smokeShadow = Color(0xFF7A2A00),
             shellFill = shell,
-            readingScrim = Color(0xFF120702).copy(alpha = if (isAdaptiveNightActive) 0.46f else 0.30f),
-            rimBright = Color(0xFFFFD194).copy(alpha = 0.90f),
-            rimMid = VeilNotificationAmberHighlight.copy(alpha = 0.64f),
-            rimShadow = VeilNotificationOrangeDeep.copy(alpha = 0.52f),
-            outerGlow = VeilNotificationOrangeCore.copy(alpha = 0.34f),
-            bevelSpecular = Color(0xFFFFE7C2).copy(alpha = 0.24f),
+            readingScrim = Color(0xFF1A0C04).copy(alpha = if (isAdaptiveNightActive) 0.24f else 0.12f),
+            rimBright = Color(0xFFFFF1D6).copy(alpha = 0.88f),
+            rimMid = VeilNotificationAmberHighlight.copy(alpha = 0.48f),
+            rimShadow = VeilNotificationOrangeDeep.copy(alpha = 0.34f),
+            outerGlow = VeilNotificationOrangeCore.copy(alpha = 0.24f),
+            bevelSpecular = Color(0xFFFFF8E8).copy(alpha = 0.34f),
             effectiveContentColor = Color(0xFFFFF8F0),
         )
     } else {
@@ -147,22 +144,22 @@ fun resolveVeilGlassSmokePalette(
         val secondaryAccent = Color(theme.secondaryAccentArgb.toInt()).copy(alpha = 1f)
         val blendedAccent = lerp(primaryAccent, wallpaperTint.copy(alpha = 1f), 0.35f)
         val deepTint = lerp(blendedAccent, secondaryAccent, 0.42f)
-        val highlightTint = lerp(blendedAccent, Color.White, 0.48f)
+        val highlightTint = lerp(blendedAccent, Color.White, 0.50f)
         val shadowTint = if (preferDarkShell) {
             lerp(surfaceBase, Color(0xFF060B14), 0.55f)
         } else {
             lerp(deepTint, Color(0xFF1A2636), 0.45f)
         }
         val shellAlpha = if (preferDarkShell) {
-            if (isAdaptiveNightActive) 0.78f else 0.60f
+            if (isAdaptiveNightActive) 0.50f else 0.36f
         } else {
-            0.54f
+            0.30f
         }
-        val shell = lerp(surfaceBase, blendedAccent, 0.14f).copy(alpha = shellAlpha)
+        val shell = lerp(surfaceBase, blendedAccent, 0.16f).copy(alpha = shellAlpha)
         val scrim = if (preferDarkShell) {
-            Color(0xFF080D16).copy(alpha = if (isAdaptiveNightActive) 0.44f else 0.28f)
+            Color(0xFF080D16).copy(alpha = if (isAdaptiveNightActive) 0.28f else 0.16f)
         } else {
-            Color(0xFFF3F7FC).copy(alpha = 0.24f)
+            Color(0xFFF3F7FC).copy(alpha = 0.16f)
         }
         val contentInk = when {
             isAdaptiveNightActive -> AdaptiveNightSoftWhite
@@ -177,11 +174,11 @@ fun resolveVeilGlassSmokePalette(
             smokeShadow = shadowTint,
             shellFill = shell,
             readingScrim = scrim,
-            rimBright = lerp(Color.White, highlightTint, 0.36f).copy(alpha = if (preferDarkShell) 0.80f else 0.88f),
-            rimMid = blendedAccent.copy(alpha = if (preferDarkShell) 0.46f else 0.52f),
-            rimShadow = shadowTint.copy(alpha = 0.44f),
-            outerGlow = blendedAccent.copy(alpha = if (preferDarkShell) 0.24f else 0.16f),
-            bevelSpecular = Color.White.copy(alpha = if (preferDarkShell) 0.18f else 0.30f),
+            rimBright = lerp(Color.White, highlightTint, 0.40f).copy(alpha = if (preferDarkShell) 0.84f else 0.90f),
+            rimMid = blendedAccent.copy(alpha = if (preferDarkShell) 0.44f else 0.50f),
+            rimShadow = shadowTint.copy(alpha = 0.38f),
+            outerGlow = blendedAccent.copy(alpha = if (preferDarkShell) 0.20f else 0.14f),
+            bevelSpecular = Color.White.copy(alpha = if (preferDarkShell) 0.28f else 0.38f),
             effectiveContentColor = contentInk,
         )
     }
@@ -218,6 +215,7 @@ fun DrawScope.drawVolumetricMysticSmoke(
         ),
         radius = maxDim * 0.62f,
         center = c1,
+        blendMode = BlendMode.Screen,
     )
 
     // Layer 2: Upper curling luminous plume
@@ -228,9 +226,9 @@ fun DrawScope.drawVolumetricMysticSmoke(
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to palette.smokeHighlight.copy(alpha = 0.32f * intensity),
-                0.42f to palette.smokeCore.copy(alpha = 0.24f * intensity),
-                0.78f to palette.smokeDeep.copy(alpha = 0.10f * intensity),
+                0.00f to palette.smokeHighlight.copy(alpha = 0.38f * intensity),
+                0.42f to palette.smokeCore.copy(alpha = 0.26f * intensity),
+                0.78f to palette.smokeDeep.copy(alpha = 0.12f * intensity),
                 1.00f to Color.Transparent,
             ),
             center = c2,
@@ -238,6 +236,7 @@ fun DrawScope.drawVolumetricMysticSmoke(
         ),
         radius = maxDim * 0.54f,
         center = c2,
+        blendMode = BlendMode.Screen,
     )
 
     // Layer 3: Mid-body twisting counter-drift puff for depth
@@ -248,8 +247,8 @@ fun DrawScope.drawVolumetricMysticSmoke(
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to palette.smokeDeep.copy(alpha = 0.34f * intensity),
-                0.55f to palette.smokeShadow.copy(alpha = 0.18f * intensity),
+                0.00f to palette.smokeDeep.copy(alpha = 0.24f * intensity),
+                0.55f to palette.smokeShadow.copy(alpha = 0.10f * intensity),
                 1.00f to Color.Transparent,
             ),
             center = c3,
@@ -330,12 +329,12 @@ data class OrbSmokePalette(
 )
 
 val VeilOrbNotificationOrangeSmokePalette = OrbSmokePalette(
-    highlightColor = VeilNotificationAmberGlow,
-    midColor = VeilNotificationAmberHighlight,
+    highlightColor = Color(0xFFFFF2D1),
+    midColor = Color(0xFFFFC46B),
     coreColor = VeilNotificationOrangeCore,
     deepColor = VeilNotificationOrangeDeep,
-    shadowColor = VeilNotificationOrangeShadow,
-    incandescentCenterColor = Color(0xFFFFE5B3),
+    shadowColor = Color(0xFF7A2A00),
+    incandescentCenterColor = Color(0xFFFFFAF0),
 )
 
 val VeilOrbWhiteSmokePalette = OrbSmokePalette(
@@ -482,14 +481,14 @@ fun DrawScope.drawOrbRotatingSmoke(
     val baseAngle = rotationPhase * (2f * PI.toFloat())
     val fillScale = baseFillAlphaScale.coerceIn(0f, 1f)
 
-    // Smoked interior base fill (suppressed when keeping the glass shell clear/transparent)
+    // Light translucent tinted glass wash (kept around 12-18% alpha so smoke glows crisply inside)
     if (fillScale > 0.005f) {
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to palette.coreColor.copy(alpha = 0.50f * intensity * fillScale),
-                    0.62f to palette.deepColor.copy(alpha = 0.42f * intensity * fillScale),
-                    1.00f to palette.shadowColor.copy(alpha = 0.68f * intensity * fillScale),
+                    0.00f to palette.coreColor.copy(alpha = 0.18f * intensity * fillScale),
+                    0.62f to palette.deepColor.copy(alpha = 0.14f * intensity * fillScale),
+                    1.00f to palette.shadowColor.copy(alpha = 0.24f * intensity * fillScale),
                 ),
                 center = domeCenter,
                 radius = radius,
@@ -501,7 +500,7 @@ fun DrawScope.drawOrbRotatingSmoke(
 
     // Swirling billowing 3D cloud lobes rotating smoothly inside the sphere
     val lobeCount = 7
-    val undersideAlpha = 0.26f + 0.32f * fillScale
+    val undersideAlpha = 0.14f + 0.14f * fillScale
     for (i in 0 until lobeCount) {
         val theta = baseAngle + (i * (2f * PI.toFloat() / lobeCount))
         val breathe = 0.86f + 0.14f * sin(baseAngle * 2f + i * 1.4f)
@@ -512,7 +511,7 @@ fun DrawScope.drawOrbRotatingSmoke(
         )
         val lobeRadius = radius * (if (i % 2 == 0) 0.46f else 0.38f) * breathe
 
-        // Underside shadow for volumetric puff separation
+        // Soft underside depth for volumetric puff separation (never muddy)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -520,19 +519,19 @@ fun DrawScope.drawOrbRotatingSmoke(
                     Color.Transparent,
                 ),
                 center = Offset(lobeCenter.x, lobeCenter.y + lobeRadius * 0.22f),
-                radius = lobeRadius * 1.05f,
+                radius = lobeRadius * 1.02f,
             ),
-            radius = lobeRadius * 1.05f,
+            radius = lobeRadius * 1.02f,
             center = Offset(lobeCenter.x, lobeCenter.y + lobeRadius * 0.22f),
         )
 
-        // Luminous glowing puff crest
+        // Bright warm-white / luminous puff crest blended with Screen so smoke stands out unmistakably
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to palette.highlightColor.copy(alpha = 0.72f * intensity),
-                    0.38f to palette.midColor.copy(alpha = 0.66f * intensity),
-                    0.74f to palette.coreColor.copy(alpha = 0.42f * intensity),
+                    0.00f to palette.highlightColor.copy(alpha = 0.68f * intensity),
+                    0.38f to palette.midColor.copy(alpha = 0.56f * intensity),
+                    0.74f to palette.coreColor.copy(alpha = 0.34f * intensity),
                     1.00f to Color.Transparent,
                 ),
                 center = Offset(lobeCenter.x - lobeRadius * 0.18f, lobeCenter.y - lobeRadius * 0.22f),
@@ -540,10 +539,11 @@ fun DrawScope.drawOrbRotatingSmoke(
             ),
             radius = lobeRadius,
             center = lobeCenter,
+            blendMode = BlendMode.Screen,
         )
     }
 
-    // Incandescent swirling core center
+    // Incandescent swirling core highlight using additive Plus blending for crisp inner luminosity
     val coreOffset = Offset(
         x = domeCenter.x + cos(-baseAngle * 1.4f) * radius * 0.12f,
         y = domeCenter.y + sin(-baseAngle * 1.4f) * radius * 0.10f,
@@ -551,8 +551,8 @@ fun DrawScope.drawOrbRotatingSmoke(
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to palette.incandescentCenterColor.copy(alpha = 0.76f * intensity),
-                0.42f to palette.midColor.copy(alpha = 0.56f * intensity),
+                0.00f to palette.incandescentCenterColor.copy(alpha = 0.58f * intensity),
+                0.42f to palette.highlightColor.copy(alpha = 0.42f * intensity),
                 1.00f to Color.Transparent,
             ),
             center = coreOffset,
@@ -560,6 +560,7 @@ fun DrawScope.drawOrbRotatingSmoke(
         ),
         radius = radius * 0.44f,
         center = coreOffset,
+        blendMode = BlendMode.Plus,
     )
 }
 
@@ -623,28 +624,36 @@ fun Modifier.veilGlassSmokeSurface(
         )
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "veil_glass_smoke_drift")
-    val smokePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "veil_glass_smoke_phase",
-    )
+    val smokePhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 14_000)
 
     return this
         .drawWithCache {
             val cornerPx = 26.dp.toPx()
             val glowSpreadPx = 10.dp.toPx()
+            val shadowSpreadPx = 8.dp.toPx()
+            val shadowOffsetY = 6.dp.toPx()
             onDrawBehind {
-                // Soft ambient glow halo behind the frosted glass shell
+                // Soft outer ambient drop shadow for true lifted 3D depth over the wallpaper
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.30f),
+                            Color.Black.copy(alpha = 0.12f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(center.x, center.y + shadowOffsetY),
+                        radius = maxOf(size.width, size.height) * 0.66f + shadowSpreadPx,
+                    ),
+                    topLeft = Offset(-shadowSpreadPx, -shadowSpreadPx + shadowOffsetY),
+                    size = Size(size.width + shadowSpreadPx * 2f, size.height + shadowSpreadPx * 2f),
+                    cornerRadius = CornerRadius(cornerPx + shadowSpreadPx, cornerPx + shadowSpreadPx),
+                )
+                // Subtle ambient glow halo behind the frosted glass shell
                 drawRoundRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             palette.outerGlow,
-                            palette.outerGlow.copy(alpha = palette.outerGlow.alpha * 0.35f),
+                            palette.outerGlow.copy(alpha = palette.outerGlow.alpha * 0.32f),
                             Color.Transparent,
                         ),
                         center = center,
@@ -659,14 +668,52 @@ fun Modifier.veilGlassSmokeSurface(
         .clip(resolvedShape)
         .drawWithCache {
             val outline = resolvedShape.createOutline(size, layoutDirection, this)
-            val rimStrokePx = 1.4.dp.toPx()
-            val innerBevelPx = 2.6.dp.toPx()
-            val bevelBrush = Brush.linearGradient(
+            val rimStrokePx = 1.25.dp.toPx()
+            val innerBevelPx = 2.4.dp.toPx()
+            val innerGlowPx = 5.dp.toPx()
+
+            // Unified 3D glass diagonal fill (lighter translucent top-left, slightly deeper bottom-right)
+            val glassFillBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to lerp(palette.shellFill, Color.White, 0.22f).copy(
+                        alpha = (palette.shellFill.alpha * 0.86f).coerceIn(0.10f, 0.56f),
+                    ),
+                    0.48f to palette.shellFill,
+                    1.00f to lerp(palette.shellFill, palette.smokeDeep, 0.24f).copy(
+                        alpha = (palette.shellFill.alpha * 1.16f).coerceIn(0.14f, 0.62f),
+                    ),
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            // Soft top-left crown specular sheen across glass surface
+            val crownSheenBrush = Brush.linearGradient(
                 colorStops = arrayOf(
                     0.00f to palette.bevelSpecular,
-                    0.35f to Color.Transparent,
-                    0.82f to Color.Transparent,
-                    1.00f to palette.smokeCore.copy(alpha = 0.14f),
+                    0.34f to palette.bevelSpecular.copy(alpha = palette.bevelSpecular.alpha * 0.24f),
+                    0.72f to Color.Transparent,
+                    1.00f to palette.smokeCore.copy(alpha = 0.08f),
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            // Distinct top/left specular inner rim bevel fading cleanly out toward bottom/right
+            val innerBevelBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = if (palette.isNotificationOrange) 0.58f else 0.52f),
+                    0.36f to palette.rimBright.copy(alpha = 0.28f),
+                    0.68f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            // Subtle inner edge glow for 3D refractive thickness
+            val innerGlowBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to palette.rimBright.copy(alpha = 0.20f),
+                    0.50f to palette.smokeCore.copy(alpha = 0.08f),
+                    1.00f to palette.rimShadow.copy(alpha = 0.20f),
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height),
@@ -676,45 +723,141 @@ fun Modifier.veilGlassSmokeSurface(
                     0.00f to palette.rimBright,
                     0.38f to palette.rimMid,
                     0.72f to palette.rimShadow,
-                    1.00f to palette.rimBright.copy(alpha = palette.rimBright.alpha * 0.62f),
+                    1.00f to palette.rimBright.copy(alpha = palette.rimBright.alpha * 0.52f),
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height),
             )
-            val innerHighlightBrush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to Color.White.copy(alpha = 0.14f),
-                    0.18f to Color.Transparent,
-                    1.00f to Color.Black.copy(alpha = 0.14f),
-                ),
-            )
 
             onDrawWithContent {
-                // 1) Frosted translucent glass shell base
-                drawOutline(outline = outline, color = palette.shellFill)
+                // 1) Translucent 3D diagonal gradient glass fill
+                drawOutline(outline = outline, brush = glassFillBrush)
 
-                // 2) Slow-drifting volumetric mystic smoke inside the glass body
+                // 2) Slow-drifting luminous volumetric mystic smoke inside the glass body
                 drawVolumetricMysticSmoke(
                     palette = palette,
-                    phase = smokePhase,
-                    intensity = if (palette.isNotificationOrange) 1.0f else 0.82f,
+                    phase = smokePhaseState.value,
+                    intensity = if (palette.isNotificationOrange) 0.92f else 0.72f,
                 )
 
-                // 3) Subtle contrast reading scrim so text & controls remain razor sharp
+                // 3) Light contrast reading scrim so text & controls stay razor sharp
                 drawOutline(outline = outline, color = palette.readingScrim)
 
-                // 4) Soft inner bevel / specular sheen across top-left crown
-                drawOutline(outline = outline, brush = bevelBrush)
-                drawOutline(outline = outline, brush = innerHighlightBrush)
+                // 4) Soft top-left crown specular sheen
+                drawOutline(outline = outline, brush = crownSheenBrush)
 
                 // 5) Crisp foreground content (text, icons, interactive controls)
                 drawContent()
 
-                // 6) Inner specular bevel ring + luminous outer rim
+                // 6) Subtle inner edge glow + top/left specular inner rim bevel + crisp outer glass rim
                 drawOutline(
                     outline = outline,
-                    color = palette.bevelSpecular.copy(alpha = palette.bevelSpecular.alpha * 0.55f),
+                    brush = innerGlowBrush,
+                    style = Stroke(width = innerGlowPx * 2f),
+                )
+                drawOutline(
+                    outline = outline,
+                    brush = innerBevelBrush,
                     style = Stroke(width = innerBevelPx * 2f),
+                )
+                drawOutline(
+                    outline = outline,
+                    brush = rimBrush,
+                    style = Stroke(width = rimStrokePx * 2f),
+                )
+            }
+        }
+}
+
+/**
+ * Lightweight unified 3D glass modifier for inner item pills inside floating Veil boxes
+ * (notification rows, message composer/container pills, music badges & scrubber track).
+ * Renders a translucent diagonal gradient fill, distinct top/left specular inner bevel fading
+ * out toward bottom/right, and subtle inner edge glow without per-pill smoke animations.
+ */
+@Composable
+fun Modifier.veilGlassItemPill(
+    shape: Shape,
+    isNotificationOrange: Boolean = false,
+    isHighlighted: Boolean = false,
+    tintOverride: Color? = null,
+): Modifier {
+    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
+    val theme = LocalVeilTheme.current
+    val wallpaperTint = LocalWallpaperTint.current
+    val adaptive = LocalAdaptiveContrast.current
+    val palette = remember(isNotificationOrange, theme, wallpaperTint, adaptive.isOverrideActive) {
+        resolveVeilGlassSmokePalette(
+            isNotificationOrange = isNotificationOrange,
+            theme = theme,
+            wallpaperTint = wallpaperTint,
+            isAdaptiveNightActive = adaptive.isOverrideActive,
+        )
+    }
+    if (!glassBoxEnabled) return this
+
+    val baseFillTop = when {
+        tintOverride != null -> lerp(tintOverride, Color.White, 0.14f)
+        isHighlighted && isNotificationOrange -> VeilNotificationAmberHighlight.copy(alpha = 0.24f)
+        isHighlighted -> Color.White.copy(alpha = 0.18f)
+        isNotificationOrange -> Color(0xFFFFE7C2).copy(alpha = 0.11f)
+        else -> Color.White.copy(alpha = 0.12f)
+    }
+    val baseFillBottom = when {
+        tintOverride != null -> lerp(tintOverride, Color.Black, 0.12f)
+        isHighlighted && isNotificationOrange -> VeilNotificationOrangeCore.copy(alpha = 0.18f)
+        isHighlighted -> palette.smokeCore.copy(alpha = 0.14f)
+        isNotificationOrange -> VeilNotificationOrangeCore.copy(alpha = 0.08f)
+        else -> palette.smokeShadow.copy(alpha = 0.12f)
+    }
+    val outerRimColor = when {
+        isHighlighted && isNotificationOrange -> VeilNotificationAmberHighlight.copy(alpha = 0.85f)
+        isHighlighted -> palette.rimBright.copy(alpha = 0.72f)
+        isNotificationOrange -> Color(0xFFFFD8A3).copy(alpha = 0.28f)
+        else -> palette.rimBright.copy(alpha = 0.24f)
+    }
+
+    return this
+        .clip(shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val fillBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to baseFillTop,
+                    1.00f to baseFillBottom,
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            val bevelBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = if (isHighlighted) 0.56f else 0.42f),
+                    0.42f to Color.White.copy(alpha = 0.12f),
+                    0.75f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            val rimBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to outerRimColor,
+                    0.50f to outerRimColor.copy(alpha = outerRimColor.alpha * 0.50f),
+                    1.00f to palette.rimShadow.copy(alpha = 0.22f),
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            val bevelStrokePx = 1.6.dp.toPx()
+            val rimStrokePx = (if (isHighlighted) 1.25.dp else 0.85.dp).toPx()
+
+            onDrawWithContent {
+                drawOutline(outline = outline, brush = fillBrush)
+                drawContent()
+                drawOutline(
+                    outline = outline,
+                    brush = bevelBrush,
+                    style = Stroke(width = bevelStrokePx),
                 )
                 drawOutline(
                     outline = outline,
@@ -738,21 +881,37 @@ fun VeilGenieSmokeFunnelLayer(
     boxBoundsPx: Rect,
     palette: VeilGlassSmokePalette,
     modifier: Modifier = Modifier,
+    driftPhase: Float = 0f,
+    isSettledOpen: Boolean = false,
 ) {
-    if (progress <= 0.001f && !isClosing) return
-    val swirlPhase = if (isClosing) (1f - progress) * 2.2f else progress * 1.4f
-    val funnelVisibility = sin(progress.coerceIn(0f, 1f) * PI.toFloat()).coerceIn(0f, 1f)
+    if (progress <= 0.005f) return
+    val p = progress.coerceIn(0f, 1f)
+    val burstCurve = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+    val ongoingDriftAlpha = 0.48f
+    val funnelVisibility = when {
+        isSettledOpen -> ongoingDriftAlpha
+        isClosing -> (ongoingDriftAlpha * p + 0.38f * burstCurve).coerceIn(0f, 1f)
+        else -> (ongoingDriftAlpha * p + 0.56f * burstCurve).coerceIn(0f, 1f)
+    }
     if (funnelVisibility <= 0.01f) return
+    val swirlPhase = if (isSettledOpen) {
+        driftPhase * 2f
+    } else if (isClosing) {
+        (1f - p) * 2.0f + driftPhase * 0.8f
+    } else {
+        p * 1.35f + driftPhase * 0.8f
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         drawGenieSmokeFunnel(
-            progress = progress,
+            progress = p,
             isClosing = isClosing,
             swirlPhase = swirlPhase,
             visibility = funnelVisibility,
             orbOriginPx = orbOriginPx,
             boxBoundsPx = boxBoundsPx,
             palette = palette,
+            isSettledOpen = isSettledOpen,
         )
     }
 }
@@ -765,33 +924,40 @@ private fun DrawScope.drawGenieSmokeFunnel(
     orbOriginPx: Offset,
     boxBoundsPx: Rect,
     palette: VeilGlassSmokePalette,
+    isSettledOpen: Boolean,
 ) {
-    val boxBottomCenter = Offset(boxBoundsPx.center.x, boxBoundsPx.bottom - 8f)
-    val neckTopHalfW = boxBoundsPx.width * (0.18f + 0.30f * progress)
-    val neckBottomHalfW = 20.dp.toPx() * (0.65f + 0.5f * (1f - progress))
-    val spanY = boxBottomCenter.y - orbOriginPx.y
-    val midY = orbOriginPx.y + spanY * 0.52f
-    val driftX = sin(swirlPhase * PI.toFloat()) * 18.dp.toPx() * (if (isClosing) 1.25f else 0.7f)
+    val boxBottomCenter = Offset(boxBoundsPx.center.x, boxBoundsPx.bottom + 2f)
+    val orbCrownPx = Offset(orbOriginPx.x, orbOriginPx.y - 24.dp.toPx())
+    val plumeStartY = if (orbCrownPx.y > boxBottomCenter.y) orbCrownPx.y else orbOriginPx.y
+    val plumeStart = Offset(orbOriginPx.x, plumeStartY)
 
-    // Filled translucent volumetric smoke funnel neck connecting Orb to box
+    val neckScale = if (isSettledOpen) 0.82f else 1f
+    val neckTopHalfW = boxBoundsPx.width * (0.16f + 0.24f * progress) * neckScale
+    val neckBottomHalfW = 20.dp.toPx() * (0.62f + 0.38f * (1f - progress))
+    val spanY = boxBottomCenter.y - plumeStart.y
+    val midY = plumeStart.y + spanY * 0.50f
+    val driftAmp = if (isSettledOpen) 11.dp.toPx() else 16.dp.toPx() * (if (isClosing) 1.2f else 0.78f)
+    val driftX = sin(swirlPhase * PI.toFloat()) * driftAmp
+
+    // Soft translucent rising volumetric smoke funnel bridging the orb crown to the bottom of the box
     val funnelPath = Path().apply {
-        moveTo(orbOriginPx.x - neckBottomHalfW, orbOriginPx.y)
+        moveTo(plumeStart.x - neckBottomHalfW, plumeStart.y)
         cubicTo(
-            x1 = orbOriginPx.x - neckBottomHalfW * 0.7f + driftX * 0.4f,
+            x1 = plumeStart.x - neckBottomHalfW * 0.65f + driftX * 0.45f,
             y1 = midY,
-            x2 = boxBottomCenter.x - neckTopHalfW * 0.72f - driftX * 0.5f,
-            y2 = midY + spanY * 0.25f,
+            x2 = boxBottomCenter.x - neckTopHalfW * 0.68f - driftX * 0.55f,
+            y2 = midY + spanY * 0.28f,
             x3 = boxBottomCenter.x - neckTopHalfW,
             y3 = boxBottomCenter.y,
         )
         lineTo(boxBottomCenter.x + neckTopHalfW, boxBottomCenter.y)
         cubicTo(
-            x1 = boxBottomCenter.x + neckTopHalfW * 0.72f - driftX * 0.5f,
-            y1 = midY + spanY * 0.25f,
-            x2 = orbOriginPx.x + neckBottomHalfW * 0.7f + driftX * 0.4f,
+            x1 = boxBottomCenter.x + neckTopHalfW * 0.68f - driftX * 0.55f,
+            y1 = midY + spanY * 0.28f,
+            x2 = plumeStart.x + neckBottomHalfW * 0.65f + driftX * 0.45f,
             y2 = midY,
-            x3 = orbOriginPx.x + neckBottomHalfW,
-            y3 = orbOriginPx.y,
+            x3 = plumeStart.x + neckBottomHalfW,
+            y3 = plumeStart.y,
         )
         close()
     }
@@ -799,31 +965,32 @@ private fun DrawScope.drawGenieSmokeFunnel(
         path = funnelPath,
         brush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.00f to palette.smokeCore.copy(alpha = 0.22f * visibility),
-                0.45f to palette.smokeHighlight.copy(alpha = 0.42f * visibility),
-                0.85f to palette.smokeDeep.copy(alpha = 0.54f * visibility),
-                1.00f to palette.smokeHighlight.copy(alpha = 0.62f * visibility),
+                0.00f to palette.smokeHighlight.copy(alpha = 0.06f * visibility),
+                0.35f to palette.smokeHighlight.copy(alpha = 0.34f * visibility),
+                0.78f to palette.smokeCore.copy(alpha = 0.30f * visibility),
+                1.00f to palette.smokeHighlight.copy(alpha = 0.42f * visibility),
             ),
-            startY = minOf(boxBottomCenter.y, orbOriginPx.y),
-            endY = maxOf(boxBottomCenter.y, orbOriginPx.y),
+            startY = minOf(boxBottomCenter.y, plumeStart.y),
+            endY = maxOf(boxBottomCenter.y, plumeStart.y),
         ),
+        blendMode = BlendMode.Screen,
     )
 
-    // Swirling luminous vortex ribbons twisting down/up the funnel (video frame 00:09)
+    // Bright warm-white / pale-gold swirling vortex ribbons drifting across the clearance corridor
     val ribbonCount = if (isClosing) 3 else 2
     for (i in 0 until ribbonCount) {
         val phaseOffset = i * (2f * PI.toFloat() / ribbonCount)
         val twist = swirlPhase * 2f * PI.toFloat() + phaseOffset
-        val ampTop = boxBoundsPx.width * (0.28f + 0.10f * i) * (0.35f + 0.65f * progress)
+        val ampTop = boxBoundsPx.width * (0.20f + 0.09f * i) * (0.35f + 0.65f * progress) * neckScale
         val ribbon = Path().apply {
-            val sx = orbOriginPx.x + sin(twist) * 14.dp.toPx()
-            moveTo(sx, orbOriginPx.y)
+            val sx = plumeStart.x + sin(twist) * 12.dp.toPx()
+            moveTo(sx, plumeStart.y)
             cubicTo(
-                x1 = orbOriginPx.x + cos(twist + 1.0f) * ampTop * 0.45f,
-                y1 = orbOriginPx.y + spanY * 0.34f,
-                x2 = boxBottomCenter.x - sin(twist + 1.8f) * ampTop * 0.85f,
-                y2 = orbOriginPx.y + spanY * 0.72f,
-                x3 = boxBottomCenter.x + cos(twist + 2.4f) * ampTop * 0.62f,
+                x1 = plumeStart.x + cos(twist + 1.0f) * ampTop * 0.45f,
+                y1 = plumeStart.y + spanY * 0.32f,
+                x2 = boxBottomCenter.x - sin(twist + 1.8f) * ampTop * 0.78f,
+                y2 = plumeStart.y + spanY * 0.72f,
+                x3 = boxBottomCenter.x + cos(twist + 2.4f) * ampTop * 0.56f,
                 y3 = boxBottomCenter.y,
             )
         }
@@ -832,31 +999,61 @@ private fun DrawScope.drawGenieSmokeFunnel(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    palette.smokeHighlight.copy(alpha = (0.72f - i * 0.15f) * visibility),
-                    palette.rimBright.copy(alpha = (0.58f - i * 0.12f) * visibility),
+                    palette.smokeHighlight.copy(alpha = (0.76f - i * 0.14f) * visibility),
+                    Color.White.copy(alpha = (0.54f - i * 0.12f) * visibility),
                     Color.Transparent,
                 ),
-                start = orbOriginPx,
+                start = plumeStart,
                 end = boxBottomCenter,
             ),
-            style = Stroke(width = (3.4f - i * 0.8f).dp.toPx(), cap = StrokeCap.Round),
+            style = Stroke(
+                width = (if (isSettledOpen) 2.4f else 3.2f - i * 0.7f).dp.toPx(),
+                cap = StrokeCap.Round,
+            ),
+            blendMode = BlendMode.Screen,
         )
     }
 
-    // Bursting/surging base flare right at the Orb crown during transition
-    val flareRadius = (46.dp.toPx() + 26.dp.toPx() * (1f - progress))
+    // Soft additive mist puffs drifting gently underneath the floating box
+    val puffCount = 3
+    for (i in 0 until puffCount) {
+        val localP = ((swirlPhase * 0.35f + i / puffCount.toFloat()) % 1f)
+        val puffY = plumeStart.y + spanY * (0.18f + 0.70f * localP)
+        val puffX = plumeStart.x + (boxBottomCenter.x - plumeStart.x) * localP +
+            sin(swirlPhase * 2f * PI.toFloat() + i * 2.1f) * 16.dp.toPx()
+        val puffRadius = (18f + 20f * localP).dp.toPx()
+        val puffAlpha = sin(localP * PI.toFloat()).coerceIn(0f, 1f) * 0.36f * visibility
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    palette.smokeHighlight.copy(alpha = puffAlpha),
+                    palette.smokeCore.copy(alpha = puffAlpha * 0.45f),
+                    Color.Transparent,
+                ),
+                center = Offset(puffX, puffY),
+                radius = puffRadius,
+            ),
+            radius = puffRadius,
+            center = Offset(puffX, puffY),
+            blendMode = BlendMode.Screen,
+        )
+    }
+
+    // Luminous crown flare resting above the orb dome
+    val flareRadius = (if (isSettledOpen) 34.dp else 44.dp).toPx() + 18.dp.toPx() * (1f - progress)
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to palette.smokeHighlight.copy(alpha = 0.64f * visibility),
-                0.48f to palette.smokeCore.copy(alpha = 0.36f * visibility),
+                0.00f to palette.smokeHighlight.copy(alpha = 0.56f * visibility),
+                0.48f to palette.smokeCore.copy(alpha = 0.28f * visibility),
                 1.00f to Color.Transparent,
             ),
-            center = orbOriginPx,
+            center = plumeStart,
             radius = flareRadius,
         ),
         radius = flareRadius,
-        center = orbOriginPx,
+        center = plumeStart,
+        blendMode = BlendMode.Plus,
     )
 }
 
@@ -962,7 +1159,9 @@ fun VeilGenieTransitionContainer(
         Offset(boxBoundsPx.center.x, boxBoundsPx.bottom + 80f)
     }
 
+    val driftPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 7_500)
     val progress = progressAnim.value
+    val isSettledOpen = visible && progress >= 0.99f
     val transform = computeGenieTransform(
         progress = progress,
         isClosing = isClosing,
@@ -971,13 +1170,15 @@ fun VeilGenieTransitionContainer(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (glassBoxEnabled && progress > 0.01f && progress < 0.99f) {
+        if (glassBoxEnabled && progress > 0.01f) {
             VeilGenieSmokeFunnelLayer(
                 progress = progress,
                 isClosing = isClosing,
                 orbOriginPx = safeOrigin,
                 boxBoundsPx = boxBoundsPx,
                 palette = palette,
+                driftPhase = driftPhaseState.value,
+                isSettledOpen = isSettledOpen,
             )
         }
         if (progress > 0.01f || visible) {

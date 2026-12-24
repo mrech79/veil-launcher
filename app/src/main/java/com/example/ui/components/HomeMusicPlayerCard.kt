@@ -91,6 +91,7 @@ import com.example.ui.theme.isLightGlassSurface
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import java.util.Locale
@@ -362,9 +363,16 @@ fun HomeMusicPlayerCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .clip(CircleShape)
-                                .background(primaryColor.copy(alpha = if (isLightSurface) 0.10f else 0.13f))
-                                .border(0.75.dp, primaryColor.copy(alpha = 0.18f), CircleShape)
+                                .then(
+                                    if (glassBoxEnabled) {
+                                        Modifier.veilGlassItemPill(shape = CircleShape)
+                                    } else {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(primaryColor.copy(alpha = if (isLightSurface) 0.10f else 0.13f))
+                                            .border(0.75.dp, primaryColor.copy(alpha = 0.18f), CircleShape)
+                                    },
+                                )
                                 .testTag("home_music_media_kind_icon"),
                         ) {
                             Icon(
@@ -429,9 +437,19 @@ fun HomeMusicPlayerCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(primaryColor.copy(alpha = if (isLightSurface) 0.12f else 0.16f))
-                                    .border(0.75.dp, primaryColor.copy(alpha = 0.22f), CircleShape),
+                                    .then(
+                                        if (glassBoxEnabled) {
+                                            Modifier.veilGlassItemPill(
+                                                shape = CircleShape,
+                                                isHighlighted = playback.isPlaying,
+                                            )
+                                        } else {
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(primaryColor.copy(alpha = if (isLightSurface) 0.12f else 0.16f))
+                                                .border(0.75.dp, primaryColor.copy(alpha = 0.22f), CircleShape)
+                                        },
+                                    ),
                             ) {
                                 Icon(
                                     imageVector = if (playback.isPlaying) {
@@ -466,6 +484,7 @@ fun HomeMusicPlayerCard(
                         isScrubbing = isScrubbing,
                         primaryColor = primaryColor,
                         isLightSurface = isLightSurface,
+                        glassBoxEnabled = glassBoxEnabled,
                         onScrubStart = { targetMs ->
                             if (!isScrubbing) {
                                 isScrubbing = true
@@ -535,6 +554,7 @@ private fun ScrubberPillWithCenteredTimestamp(
     isScrubbing: Boolean,
     primaryColor: Color,
     isLightSurface: Boolean,
+    glassBoxEnabled: Boolean,
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubFinish: (Long) -> Unit,
@@ -672,9 +692,19 @@ private fun ScrubberPillWithCenteredTimestamp(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pillHeightDp)
-                .clip(pillShape)
-                .background(trackFillColor, pillShape)
-                .border(0.75.dp, pillBorderColor, pillShape)
+                .then(
+                    if (glassBoxEnabled) {
+                        Modifier.veilGlassItemPill(
+                            shape = pillShape,
+                            isHighlighted = isScrubbing,
+                        )
+                    } else {
+                        Modifier
+                            .clip(pillShape)
+                            .background(trackFillColor, pillShape)
+                            .border(0.75.dp, pillBorderColor, pillShape)
+                    },
+                )
                 .onGloballyPositioned { coords ->
                     trackRootLeftPx = coords.positionInRoot().x
                     trackWidthPx = coords.size.width.toFloat()
