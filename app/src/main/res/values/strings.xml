@@ -602,6 +602,7 @@
     <string name="health_pill_unit_mi">mi</string>
     <string name="health_pill_connect_short">Connect</string>
     <string name="health_pill_update_short">Update</string>
+    <string name="health_pill_garmin_not_installed">Garmin Connect is not installed</string>
 
     <string name="settings_group_health_pill">Health Edge Pill</string>
     <string name="settings_health_pill_enabled_title">Show Health Edge Pill</string>

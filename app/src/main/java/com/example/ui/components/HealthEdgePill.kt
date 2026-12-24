@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -47,6 +50,7 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +76,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -107,6 +112,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private const val HEALTH_OPEN_REFRESH_INTERVAL_MS = 60_000L
+private const val GARMIN_CONNECT_PACKAGE = "com.garmin.android.apps.connectmobile"
 
 private val StepsEmerald = Color(0xFF22C55E)
 private val HeartRed = Color(0xFFEF4444)
@@ -268,6 +274,7 @@ fun HealthEdgePillOverlay(
     }
 
     val veilTheme = LocalVeilTheme.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val adaptive = LocalAdaptiveContrast.current
@@ -496,13 +503,13 @@ fun HealthEdgePillOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         displayMetrics.forEachIndexed { index, metric ->
                             if (index > 0) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(horizontal = 10.dp)
+                                        .padding(horizontal = 6.dp)
                                         .width(1.dp)
                                         .height(28.dp)
                                         .background(primaryInk.copy(alpha = 0.16f)),
@@ -513,6 +520,11 @@ fun HealthEdgePillOverlay(
                                 isExpanded = isExpanded,
                                 primaryInkColor = primaryInk,
                                 mutedInkColor = mutedInk,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    launchGarminConnect(context)
+                                    onCollapse()
+                                },
                             )
                         }
 
@@ -727,12 +739,33 @@ private fun GripDotsMatrix(
     }
 }
 
+private fun launchGarminConnect(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(GARMIN_CONNECT_PACKAGE)
+    val launched = if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+    if (!launched) {
+        Toast.makeText(
+            context,
+            context.getString(R.string.health_pill_garmin_not_installed),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+}
+
 @Composable
 private fun HealthPillMetricItem(
     item: HealthPillDisplayMetric,
     isExpanded: Boolean,
     primaryInkColor: Color,
     mutedInkColor: Color,
+    onClick: () -> Unit,
 ) {
     val cdText = when (item.type) {
         HealthMetricType.STEPS -> stringResource(R.string.health_pill_cd_steps)
@@ -745,6 +778,13 @@ private fun HealthPillMetricItem(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$cdText: ${item.primaryText} ${item.secondaryText}"
             }
