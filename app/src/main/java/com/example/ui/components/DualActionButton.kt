@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -80,12 +81,18 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.VeilMiniOrbBlueGlassTint
+import com.example.ui.theme.VeilMiniOrbBlueSmokeCore
 import com.example.ui.theme.VeilNotificationAmberGlow
 import com.example.ui.theme.VeilNotificationAmberHighlight
 import com.example.ui.theme.VeilNotificationOrangeCore
-import com.example.ui.theme.VeilNotificationOrangeDeep
-import com.example.ui.theme.drawOrbRotatingOrangeSmoke
+import com.example.ui.theme.VeilOrbBlueSmokePalette
+import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
+import com.example.ui.theme.VeilOrbWhiteSmokePalette
+import com.example.ui.theme.drawOrbRotatingSmoke
+import com.example.ui.theme.lerpOrbSmokePalette
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveOrbSmokePalette
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -396,20 +403,16 @@ fun DualActionButton(
         animationSpec = tween(durationMillis = 420),
         label = "dual_action_active_notif_smoke_intensity",
     )
-    val orbSmokeRotationPhase = if (hasActiveNotifications || activeNotificationSmokeIntensity > 0.01f) {
-        val smokeTransition = rememberInfiniteTransition(label = "orb_mystic_smoke_rotation")
-        smokeTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 9_500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "orb_mystic_smoke_phase",
-        ).value
-    } else {
-        0f
-    }
+    val smokeTransition = rememberInfiniteTransition(label = "orb_mystic_smoke_rotation")
+    val orbSmokeRotationPhase by smokeTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "orb_mystic_smoke_phase",
+    )
 
     val animatedRimHighlight by animateColorAsState(
         targetValue = when {
@@ -865,15 +868,20 @@ fun DualActionButton(
                         )
                     }
 
-                    // 2a-bis) Continuously rotating volumetric mystic orange smoke inside active Orb
-                    if (activeNotificationSmokeIntensity > 0.005f) {
-                        drawOrbRotatingOrangeSmoke(
-                            domeCenter = domeCenter,
-                            radius = radius,
-                            rotationPhase = orbSmokeRotationPhase,
-                            intensity = activeNotificationSmokeIntensity,
-                        )
-                    }
+                    // 2a-bis) Continuously rotating volumetric mystic smoke (white when idle in clear glass, amber/orange on active notifications)
+                    val orbSmokePalette = lerpOrbSmokePalette(
+                        start = VeilOrbWhiteSmokePalette,
+                        stop = VeilOrbNotificationOrangeSmokePalette,
+                        fraction = activeNotificationSmokeIntensity,
+                    )
+                    drawOrbRotatingSmoke(
+                        domeCenter = domeCenter,
+                        radius = radius,
+                        rotationPhase = orbSmokeRotationPhase,
+                        palette = orbSmokePalette,
+                        intensity = 0.62f + 0.38f * activeNotificationSmokeIntensity,
+                        baseFillAlphaScale = activeNotificationSmokeIntensity,
+                    )
 
                     // 2b) Transparent optical glass body depth + Fresnel peripheral refraction
                     drawCircle(
@@ -1141,6 +1149,295 @@ fun DualActionButton(
                         .background(rimRightColor),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Reusable standalone mini glass orb (~50% diameter of the main Veil Orb by default) with
+ * continuous swirling volumetric mystic smoke sharing [drawOrbRotatingSmoke].
+ *
+ * Intentionally visual-only in this step; positioning, settings toggle, and Quick Search click
+ * wiring are deferred to the next task.
+ */
+@Composable
+fun MiniGlassSmokeOrb(
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp,
+    smokeColor: Color = VeilMiniOrbBlueSmokeCore,
+    glassTint: Color = VeilMiniOrbBlueGlassTint,
+    smokeIntensity: Float = 0.88f,
+    rotationDurationMs: Int = 8_200,
+) {
+    val wallpaperTint = LocalWallpaperTint.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val backgroundLuminance = if (isLightWallpaper) 0.76f else 0.18f
+
+    val domePalette = remember(backgroundLuminance, wallpaperTint, adaptiveContrast) {
+        resolveGlassDomeOpticalPalette(
+            backgroundLuminance = backgroundLuminance,
+            wallpaperTint = wallpaperTint,
+            adaptiveContrast = adaptiveContrast,
+        )
+    }
+    val smokePalette = remember(smokeColor, glassTint) {
+        if (smokeColor == VeilMiniOrbBlueSmokeCore && glassTint == VeilMiniOrbBlueGlassTint) {
+            VeilOrbBlueSmokePalette
+        } else {
+            resolveOrbSmokePalette(smokeColor = smokeColor, glassTint = glassTint)
+        }
+    }
+
+    val smokeTransition = rememberInfiniteTransition(label = "mini_orb_mystic_smoke_rotation")
+    val smokeRotationPhase by smokeTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = rotationDurationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "mini_orb_mystic_smoke_phase",
+    )
+
+    val hasTint = glassTint.alpha > 0.01f
+    val normalizedTint = glassTint.copy(alpha = 1f)
+    val rimHighlight = if (hasTint) {
+        lerp(smokePalette.highlightColor, Color.White, 0.30f)
+    } else {
+        domePalette.rimHighlightColor
+    }
+    val rimSecondary = if (hasTint) {
+        smokePalette.midColor.copy(alpha = 0.74f)
+    } else {
+        domePalette.rimSecondaryHighlightColor
+    }
+    val causticGlow = if (hasTint) {
+        smokePalette.highlightColor.copy(alpha = 0.62f)
+    } else {
+        domePalette.causticGlowColor
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .testTag("mini_blue_smoke_orb"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = this.size.minDimension * 0.5f
+            val domeCenter = center
+
+            // 1) Ambient contact shadow & subtle tinted halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        domePalette.ambientShadowColor,
+                        domePalette.ambientShadowColor.copy(alpha = domePalette.ambientShadowColor.alpha * 0.42f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(domeCenter.x + 1.dp.toPx(), domeCenter.y + 2.dp.toPx()),
+                    radius = radius * 1.18f,
+                ),
+                radius = radius * 1.18f,
+                center = Offset(domeCenter.x + 1.dp.toPx(), domeCenter.y + 2.dp.toPx()),
+            )
+            if (hasTint) {
+                val glowRadius = radius * 1.52f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to smokePalette.midColor.copy(alpha = 0.36f),
+                            0.55f to normalizedTint.copy(alpha = 0.22f),
+                            1.00f to Color.Transparent,
+                        ),
+                        center = domeCenter,
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = domeCenter,
+                )
+            }
+
+            // 2) Optical dome interior clipped to spherical glass shell
+            val domePath = Path().apply {
+                addOval(
+                    Rect(
+                        left = domeCenter.x - radius,
+                        top = domeCenter.y - radius,
+                        right = domeCenter.x + radius,
+                        bottom = domeCenter.y + radius,
+                    ),
+                )
+            }
+            clipPath(domePath) {
+                // 2a) Tinted translucent glass shell base (clear when glassTint is Transparent)
+                if (hasTint) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to normalizedTint.copy(alpha = 0.22f),
+                                0.68f to smokePalette.deepColor.copy(alpha = 0.38f),
+                                1.00f to smokePalette.shadowColor.copy(alpha = 0.62f),
+                            ),
+                            center = domeCenter,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = domeCenter,
+                    )
+                }
+
+                // 2b) Shared continuously rotating volumetric mystic smoke core
+                drawOrbRotatingSmoke(
+                    domeCenter = domeCenter,
+                    radius = radius,
+                    rotationPhase = smokeRotationPhase,
+                    palette = smokePalette,
+                    intensity = smokeIntensity.coerceIn(0f, 1f),
+                    baseFillAlphaScale = if (hasTint) 0.72f else 0f,
+                )
+
+                // 2c) Fresnel peripheral glass depth
+                val refractionTint = if (hasTint) {
+                    smokePalette.midColor.copy(alpha = 0.34f)
+                } else {
+                    domePalette.innerRefractionTint
+                }
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.52f to Color.Transparent,
+                            0.80f to refractionTint.copy(alpha = refractionTint.alpha * 0.45f),
+                            0.94f to refractionTint.copy(alpha = (refractionTint.alpha * 1.15f).coerceAtMost(0.46f)),
+                            1.00f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.72f),
+                        ),
+                        center = domeCenter,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = domeCenter,
+                )
+
+                // 2d) Lower-right internal bounce caustic crescent
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            causticGlow.copy(alpha = (causticGlow.alpha * 0.85f).coerceAtMost(0.54f)),
+                            rimSecondary.copy(alpha = rimSecondary.alpha * 0.40f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(domeCenter.x + radius * 0.34f, domeCenter.y + radius * 0.40f),
+                        radius = radius * 0.60f,
+                    ),
+                    radius = radius,
+                    center = domeCenter,
+                )
+
+                // 2e) Upper-left skylight specular sheen & convex pinpoint glint
+                drawOval(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.64f),
+                            domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.16f),
+                            Color.Transparent,
+                        ),
+                        start = Offset(domeCenter.x - radius * 0.62f, domeCenter.y - radius * 0.84f),
+                        end = Offset(domeCenter.x + radius * 0.18f, domeCenter.y - radius * 0.08f),
+                    ),
+                    topLeft = Offset(domeCenter.x - radius * 0.72f, domeCenter.y - radius * 0.86f),
+                    size = Size(width = radius * 1.18f, height = radius * 0.74f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (domePalette.isBrightBackdrop) 0.96f else 0.88f),
+                            Color.White.copy(alpha = 0.28f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
+                        radius = radius * 0.26f,
+                    ),
+                    radius = radius * 0.26f,
+                    center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
+                )
+
+                // 2f) Curved specular rim arcs scaled for mini dome diameter
+                val rimInset = 1.1.dp.toPx()
+                val arcBounds = Size(
+                    width = (radius - rimInset) * 2f,
+                    height = (radius - rimInset) * 2f,
+                )
+                val arcTopLeft = Offset(
+                    x = domeCenter.x - (radius - rimInset),
+                    y = domeCenter.y - (radius - rimInset),
+                )
+                drawArc(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            rimHighlight.copy(alpha = (rimHighlight.alpha * 0.95f).coerceAtMost(0.95f)),
+                            Color.Transparent,
+                        ),
+                        start = Offset(domeCenter.x - radius, domeCenter.y - radius * 0.1f),
+                        end = Offset(domeCenter.x + radius * 0.2f, domeCenter.y - radius),
+                    ),
+                    startAngle = 196f,
+                    sweepAngle = 82f,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcBounds,
+                    style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            causticGlow.copy(alpha = (causticGlow.alpha * 0.90f).coerceAtMost(0.62f)),
+                            Color.Transparent,
+                        ),
+                        start = Offset(domeCenter.x + radius * 0.85f, domeCenter.y + radius * 0.10f),
+                        end = Offset(domeCenter.x - radius * 0.10f, domeCenter.y + radius * 0.92f),
+                    ),
+                    startAngle = 18f,
+                    sweepAngle = 72f,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcBounds,
+                    style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            // 3) Outer physical refractive rim bevel + hairline inner ring
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    colorStops = arrayOf(
+                        0.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
+                        0.14f to causticGlow.copy(alpha = (causticGlow.alpha * 0.88f).coerceAtMost(0.70f)),
+                        0.32f to domePalette.rimShadowColor,
+                        0.52f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.78f),
+                        0.64f to rimHighlight,
+                        0.78f to rimHighlight.copy(alpha = rimHighlight.alpha * 0.64f),
+                        0.92f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.65f),
+                        1.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
+                    ),
+                    center = domeCenter,
+                ),
+                radius = radius - 0.5.dp.toPx(),
+                center = domeCenter,
+                style = Stroke(width = if (hasTint) 1.25.dp.toPx() else 0.95.dp.toPx()),
+            )
+            drawCircle(
+                color = if (domePalette.isBrightBackdrop) {
+                    domePalette.rimShadowColor.copy(alpha = 0.22f)
+                } else {
+                    Color.White.copy(alpha = 0.16f)
+                },
+                radius = radius - 1.5.dp.toPx(),
+                center = domeCenter,
+                style = Stroke(width = 0.5.dp.toPx()),
+            )
         }
     }
 }

@@ -52,6 +52,20 @@ val VeilNotificationAmberGlow = Color(0xFFFFC875)
 val VeilNotificationOrangeDeep = Color(0xFFC24600)
 val VeilNotificationOrangeShadow = Color(0xFF3E1200)
 
+// Neutral white mystic smoke tokens for the clear idle Veil Orb
+val VeilOrbWhiteSmokeHighlight = Color(0xFFFFFFFF)
+val VeilOrbWhiteSmokeCore = Color(0xFFF2F6FC)
+val VeilOrbWhiteSmokeMid = Color(0xFFDCE6F4)
+val VeilOrbWhiteSmokeDeep = Color(0xFF9FB2CA)
+val VeilOrbWhiteSmokeShadow = Color(0xFF5D708A)
+
+// Blue mystic smoke & glass tint tokens for the reusable mini Quick Search orb
+val VeilMiniOrbBlueSmokeCore = Color(0xFF4BA3FF)
+val VeilMiniOrbBlueGlassTint = Color(0xFF1F6FE5)
+val VeilMiniOrbBlueSmokeHighlight = Color(0xFFB5E0FF)
+val VeilMiniOrbBlueSmokeDeep = Color(0xFF1554B8)
+val VeilMiniOrbBlueSmokeShadow = Color(0xFF061E4F)
+
 /**
  * Root composition local driven by [com.example.model.LauncherPreferences.glassBoxEffectEnabled].
  */
@@ -296,35 +310,128 @@ fun DrawScope.drawVolumetricMysticSmoke(
 }
 
 /**
- * Draws the active orange Orb's continuously rotating volumetric mystic smoke core inside the
- * clipped spherical glass dome (matching frame 00:00 of the reference video).
+ * Color palette driving the rotating volumetric mystic smoke core inside a glass orb.
  */
-fun DrawScope.drawOrbRotatingOrangeSmoke(
+@Immutable
+data class OrbSmokePalette(
+    val highlightColor: Color,
+    val midColor: Color,
+    val coreColor: Color,
+    val deepColor: Color,
+    val shadowColor: Color,
+    val incandescentCenterColor: Color,
+)
+
+val VeilOrbNotificationOrangeSmokePalette = OrbSmokePalette(
+    highlightColor = VeilNotificationAmberGlow,
+    midColor = VeilNotificationAmberHighlight,
+    coreColor = VeilNotificationOrangeCore,
+    deepColor = VeilNotificationOrangeDeep,
+    shadowColor = VeilNotificationOrangeShadow,
+    incandescentCenterColor = Color(0xFFFFE5B3),
+)
+
+val VeilOrbWhiteSmokePalette = OrbSmokePalette(
+    highlightColor = VeilOrbWhiteSmokeHighlight,
+    midColor = VeilOrbWhiteSmokeCore,
+    coreColor = VeilOrbWhiteSmokeMid,
+    deepColor = VeilOrbWhiteSmokeDeep,
+    shadowColor = VeilOrbWhiteSmokeShadow,
+    incandescentCenterColor = Color.White,
+)
+
+val VeilOrbBlueSmokePalette = OrbSmokePalette(
+    highlightColor = VeilMiniOrbBlueSmokeHighlight,
+    midColor = VeilMiniOrbBlueSmokeCore,
+    coreColor = VeilMiniOrbBlueGlassTint,
+    deepColor = VeilMiniOrbBlueSmokeDeep,
+    shadowColor = VeilMiniOrbBlueSmokeShadow,
+    incandescentCenterColor = Color(0xFFDFF2FF),
+)
+
+/**
+ * Smoothly blends between two [OrbSmokePalette] instances.
+ */
+fun lerpOrbSmokePalette(
+    start: OrbSmokePalette,
+    stop: OrbSmokePalette,
+    fraction: Float,
+): OrbSmokePalette {
+    val t = fraction.coerceIn(0f, 1f)
+    return OrbSmokePalette(
+        highlightColor = lerp(start.highlightColor, stop.highlightColor, t),
+        midColor = lerp(start.midColor, stop.midColor, t),
+        coreColor = lerp(start.coreColor, stop.coreColor, t),
+        deepColor = lerp(start.deepColor, stop.deepColor, t),
+        shadowColor = lerp(start.shadowColor, stop.shadowColor, t),
+        incandescentCenterColor = lerp(start.incandescentCenterColor, stop.incandescentCenterColor, t),
+    )
+}
+
+/**
+ * Derives a volumetric [OrbSmokePalette] from a primary [smokeColor] and optional [glassTint].
+ */
+fun resolveOrbSmokePalette(
+    smokeColor: Color,
+    glassTint: Color = Color.Transparent,
+): OrbSmokePalette {
+    val base = smokeColor.copy(alpha = 1f)
+    val tint = if (glassTint.alpha > 0.01f) glassTint.copy(alpha = 1f) else base
+    val isVeryLight = base.luminance() >= 0.85f
+    return if (isVeryLight && glassTint.alpha <= 0.01f) {
+        VeilOrbWhiteSmokePalette.copy(
+            highlightColor = lerp(VeilOrbWhiteSmokeHighlight, base, 0.5f),
+            midColor = base,
+        )
+    } else {
+        OrbSmokePalette(
+            highlightColor = lerp(base, Color.White, 0.58f),
+            midColor = lerp(base, Color.White, 0.22f),
+            coreColor = base,
+            deepColor = lerp(tint, Color.Black, 0.34f),
+            shadowColor = lerp(tint, Color.Black, 0.68f),
+            incandescentCenterColor = lerp(base, Color.White, 0.78f),
+        )
+    }
+}
+
+/**
+ * Draws a continuously rotating volumetric mystic smoke core inside a clipped spherical glass dome.
+ * Use [baseFillAlphaScale] = `0f` for a clear/transparent shell (such as the idle white-smoke Orb)
+ * and `1f` when a rich tinted smoke interior fill is desired (such as notification orange or mini blue).
+ */
+fun DrawScope.drawOrbRotatingSmoke(
     domeCenter: Offset,
     radius: Float,
     rotationPhase: Float,
-    intensity: Float,
+    palette: OrbSmokePalette,
+    intensity: Float = 1f,
+    baseFillAlphaScale: Float = 1f,
 ) {
     if (intensity <= 0.005f || radius <= 1f) return
     val baseAngle = rotationPhase * (2f * PI.toFloat())
+    val fillScale = baseFillAlphaScale.coerceIn(0f, 1f)
 
-    // Warm smoked amber interior base
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to VeilNotificationOrangeCore.copy(alpha = 0.50f * intensity),
-                0.62f to VeilNotificationOrangeDeep.copy(alpha = 0.42f * intensity),
-                1.00f to VeilNotificationOrangeShadow.copy(alpha = 0.68f * intensity),
+    // Smoked interior base fill (suppressed when keeping the glass shell clear/transparent)
+    if (fillScale > 0.005f) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to palette.coreColor.copy(alpha = 0.50f * intensity * fillScale),
+                    0.62f to palette.deepColor.copy(alpha = 0.42f * intensity * fillScale),
+                    1.00f to palette.shadowColor.copy(alpha = 0.68f * intensity * fillScale),
+                ),
+                center = domeCenter,
+                radius = radius,
             ),
-            center = domeCenter,
             radius = radius,
-        ),
-        radius = radius,
-        center = domeCenter,
-    )
+            center = domeCenter,
+        )
+    }
 
     // Swirling billowing 3D cloud lobes rotating smoothly inside the sphere
     val lobeCount = 7
+    val undersideAlpha = 0.26f + 0.32f * fillScale
     for (i in 0 until lobeCount) {
         val theta = baseAngle + (i * (2f * PI.toFloat() / lobeCount))
         val breathe = 0.86f + 0.14f * sin(baseAngle * 2f + i * 1.4f)
@@ -335,11 +442,11 @@ fun DrawScope.drawOrbRotatingOrangeSmoke(
         )
         val lobeRadius = radius * (if (i % 2 == 0) 0.46f else 0.38f) * breathe
 
-        // Deep underside shadow for volumetric puff separation
+        // Underside shadow for volumetric puff separation
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    VeilNotificationOrangeDeep.copy(alpha = 0.58f * intensity),
+                    palette.deepColor.copy(alpha = undersideAlpha * intensity),
                     Color.Transparent,
                 ),
                 center = Offset(lobeCenter.x, lobeCenter.y + lobeRadius * 0.22f),
@@ -349,13 +456,13 @@ fun DrawScope.drawOrbRotatingOrangeSmoke(
             center = Offset(lobeCenter.x, lobeCenter.y + lobeRadius * 0.22f),
         )
 
-        // Luminous glowing amber puff crest
+        // Luminous glowing puff crest
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to VeilNotificationAmberGlow.copy(alpha = 0.72f * intensity),
-                    0.38f to VeilNotificationAmberHighlight.copy(alpha = 0.66f * intensity),
-                    0.74f to VeilNotificationOrangeCore.copy(alpha = 0.42f * intensity),
+                    0.00f to palette.highlightColor.copy(alpha = 0.72f * intensity),
+                    0.38f to palette.midColor.copy(alpha = 0.66f * intensity),
+                    0.74f to palette.coreColor.copy(alpha = 0.42f * intensity),
                     1.00f to Color.Transparent,
                 ),
                 center = Offset(lobeCenter.x - lobeRadius * 0.18f, lobeCenter.y - lobeRadius * 0.22f),
@@ -374,8 +481,8 @@ fun DrawScope.drawOrbRotatingOrangeSmoke(
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFFFFE5B3).copy(alpha = 0.76f * intensity),
-                0.42f to VeilNotificationAmberHighlight.copy(alpha = 0.56f * intensity),
+                0.00f to palette.incandescentCenterColor.copy(alpha = 0.76f * intensity),
+                0.42f to palette.midColor.copy(alpha = 0.56f * intensity),
                 1.00f to Color.Transparent,
             ),
             center = coreOffset,
