@@ -464,11 +464,10 @@ fun QuickSearchOverlay(
             }
         }
 
-        // Transparent/lightweight scrim over the live Home screen — tapping outside dismisses cleanly
+        // Transparent hit target over HomeScreen's blurred overcast + blue wisps backdrop
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.24f))
                 .veilBottomHomeSwipeToDismiss(
                     enabled = isOpen && !isDismissing,
                     onSwipeUpDismiss = {

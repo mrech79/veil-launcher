@@ -230,6 +230,10 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilAmbientBackdropWispsLayer
+import com.example.ui.theme.VeilBackdropBlueWispAccent
+import com.example.ui.theme.VeilBackdropBlueWispSecondary
+import com.example.ui.theme.VeilBackdropWarmWispAccent
+import com.example.ui.theme.VeilBackdropWarmWispSecondary
 import com.example.ui.theme.VeilOvercastBackdropTint
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
@@ -670,10 +674,20 @@ fun HomeScreen(
         !state.isEdgePanelOpen
     val isAnyNotificationBoxOpen = isOrbNotificationBoxVisible ||
         (isRadialMenuOpen && radialGestureState.isNotificationBoxOpen)
+    val isQuickSearchBackdropVisible = state.isQuickSearchOpen &&
+        !state.isDrawerOpen &&
+        !state.isSettingsOpen &&
+        !state.isClockSettingsOpen &&
+        !state.isWallpaperStyleOpen &&
+        !state.isSeasonalStudioOpen &&
+        !hasExpandedFolder &&
+        state.shadeStage == 0 &&
+        !state.isEdgePanelOpen
     val isSmokeBoxOpen = isAnyNotificationBoxOpen || isMessageBubbleBoxVisible
+    val isSmokeBackdropOpen = isSmokeBoxOpen || isQuickSearchBackdropVisible
 
-    DisposableEffect(isSmokeBoxOpen, state.isVeilLiveWallpaperActive) {
-        val shouldSuspendService = isSmokeBoxOpen && state.isVeilLiveWallpaperActive
+    DisposableEffect(isSmokeBackdropOpen, state.isVeilLiveWallpaperActive) {
+        val shouldSuspendService = isSmokeBackdropOpen && state.isVeilLiveWallpaperActive
         VeilWallpaperService.setOverlaySuspended(shouldSuspendService)
         onDispose {
             if (shouldSuspendService) {
@@ -683,7 +697,7 @@ fun HomeScreen(
     }
 
     val radialBgBlurDp by animateFloatAsState(
-        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen || isSmokeBoxOpen) {
+        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen || isSmokeBackdropOpen) {
             resolveSafeBlurRadiusDp(
                 tier = VeilSurfaceTier.SUBTLE,
                 requestedBlurDp = resolveEffectiveSurfaceSpec(
@@ -702,10 +716,63 @@ fun HomeScreen(
     )
 
     val smokeBoxOvercastScrimAlpha by animateFloatAsState(
-        targetValue = if (isSmokeBoxOpen) 0.56f else 0f,
+        targetValue = if (isSmokeBackdropOpen) 0.56f else 0f,
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "smoke_box_overcast_scrim_alpha",
     )
+
+    // Preserve the active wisp tint during fade-out while blending smoothly if transitioning directly
+    // between Notification/Message (warm amber) and Quick Search (soft blue) on the shared scrim.
+    var lastBackdropWasBlue by remember { mutableStateOf(false) }
+    LaunchedEffect(isSmokeBoxOpen, isQuickSearchBackdropVisible) {
+        if (isSmokeBoxOpen) {
+            lastBackdropWasBlue = false
+        } else if (isQuickSearchBackdropVisible) {
+            lastBackdropWasBlue = true
+        }
+    }
+    val activeBackdropIsBlue = when {
+        isSmokeBoxOpen -> false
+        isQuickSearchBackdropVisible -> true
+        else -> lastBackdropWasBlue
+    }
+    val backdropWispAccentAnim = remember {
+        androidx.compose.animation.Animatable(VeilBackdropWarmWispAccent)
+    }
+    val backdropWispSecondaryAnim = remember {
+        androidx.compose.animation.Animatable(VeilBackdropWarmWispSecondary)
+    }
+    LaunchedEffect(activeBackdropIsBlue) {
+        val targetAccent = if (activeBackdropIsBlue) {
+            VeilBackdropBlueWispAccent
+        } else {
+            VeilBackdropWarmWispAccent
+        }
+        val targetSecondary = if (activeBackdropIsBlue) {
+            VeilBackdropBlueWispSecondary
+        } else {
+            VeilBackdropWarmWispSecondary
+        }
+        if (smokeBoxOvercastScrimAlpha <= 0.01f) {
+            backdropWispAccentAnim.snapTo(targetAccent)
+            backdropWispSecondaryAnim.snapTo(targetSecondary)
+        } else {
+            coroutineScope {
+                launch {
+                    backdropWispAccentAnim.animateTo(
+                        targetValue = targetAccent,
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    )
+                }
+                launch {
+                    backdropWispSecondaryAnim.animateTo(
+                        targetValue = targetSecondary,
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    )
+                }
+            }
+        }
+    }
 
     val resolvedFolderOverlaySpec = remember(veilTheme, adaptiveContrast) {
         resolveEffectiveSurfaceSpec(
@@ -1073,7 +1140,7 @@ fun HomeScreen(
         val homeWallpaperIsPlaying = !state.isDrawerOpen &&
             !state.isWallpaperStyleOpen &&
             !state.isSeasonalStudioOpen &&
-            !isSmokeBoxOpen
+            !isSmokeBackdropOpen
         val homeBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
             Modifier.blur(
                 radius = radialBgBlurDp.dp,
@@ -2499,6 +2566,8 @@ fun HomeScreen(
                 ) {
                     VeilAmbientBackdropWispsLayer(
                         alpha = (smokeBoxOvercastScrimAlpha / 0.56f).coerceIn(0f, 1f),
+                        smokeAccentColor = backdropWispAccentAnim.value,
+                        smokeSecondaryColor = backdropWispSecondaryAnim.value,
                     )
                 }
             }

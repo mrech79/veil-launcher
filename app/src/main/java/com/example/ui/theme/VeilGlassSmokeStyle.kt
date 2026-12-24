@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,14 @@ val VeilNotificationOrangeShadow = Color(0xFF3E1200)
 
 // Sheer velvet-charcoal tint layered behind the smoke ribbons and frameless glass stack
 val VeilOvercastBackdropTint = Color(0xFF0E1013)
+
+// Default sheer ambient backdrop wisp colors (warm amber/copper silk for Notification/Message boxes)
+val VeilBackdropWarmWispAccent = Color(0xFFD69E70)
+val VeilBackdropWarmWispSecondary = Color(0xFF384D6B)
+
+// Matching soft blue ambient backdrop wisp colors for the mini blue Quick Search orb
+val VeilBackdropBlueWispAccent = Color(0xFF6BB5FF)
+val VeilBackdropBlueWispSecondary = Color(0xFF1E3B68)
 
 // Neutral white mystic smoke tokens for the clear idle Veil Orb
 val VeilOrbWhiteSmokeHighlight = Color(0xFFFFFFFF)
@@ -2168,14 +2177,18 @@ fun VeilGenieTransitionContainer(
 
 /**
  * Sheer, whisper-thin atmospheric backdrop wisps drifting gently across the dark charcoal-gray
- * `#181A1C` tint whenever the Notification or Message box is open. Uses a very low-contrast
- * AGSL gossamer wisp shader on API 33+ hardware canvases and a feathered Canvas fallback on
- * API < 33 or software canvases so it never competes with the central moving plume.
+ * [VeilOvercastBackdropTint] tint whenever the Notification, Message, or Quick Search overlay is
+ * open. Uses a very low-contrast AGSL gossamer wisp shader on API 33+ hardware canvases and a
+ * feathered Canvas fallback on API < 33 or software canvases so it never competes with the
+ * foreground UI or central moving plume. Defaults to warm amber/copper silk tones and accepts
+ * custom wisp colors (such as soft blue for Quick Search).
  */
 @Composable
 fun VeilAmbientBackdropWispsLayer(
     alpha: Float,
     modifier: Modifier = Modifier,
+    smokeAccentColor: Color = VeilBackdropWarmWispAccent,
+    smokeSecondaryColor: Color = VeilBackdropWarmWispSecondary,
 ) {
     val safeAlpha = alpha.coerceIn(0f, 1f)
     if (safeAlpha <= 0.005f) return
@@ -2194,6 +2207,8 @@ fun VeilAmbientBackdropWispsLayer(
                 height = size.height,
                 elapsedSec = elapsedTimeSecState.value.toFloat(),
                 masterAlpha = safeAlpha,
+                accentColor = smokeAccentColor,
+                secondaryColor = smokeSecondaryColor,
             )
         }
     }
@@ -2211,22 +2226,10 @@ private class AmbientBackdropWispsRenderer {
         isDither = true
     }
     private val fallbackMatrix = Matrix()
-    private val wispWarmShader = RadialGradient(
-        0f,
-        0f,
-        1f,
-        intArrayOf(0x22E8B584, 0x10B07148, 0x004A2A16),
-        floatArrayOf(0f, 0.48f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val wispSoftShader = RadialGradient(
-        0f,
-        0f,
-        1f,
-        intArrayOf(0x1E4B6282, 0x0E2A384D, 0x00121822),
-        floatArrayOf(0f, 0.52f, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    private var cachedAccentColor: Color = Color.Unspecified
+    private var cachedSecondaryColor: Color = Color.Unspecified
+    private var accentWispShader: RadialGradient? = null
+    private var secondaryWispShader: RadialGradient? = null
 
     fun drawWisps(
         canvas: android.graphics.Canvas,
@@ -2234,14 +2237,66 @@ private class AmbientBackdropWispsRenderer {
         height: Float,
         elapsedSec: Float,
         masterAlpha: Float,
+        accentColor: Color,
+        secondaryColor: Color,
     ) {
         if (masterAlpha <= 0.005f || width <= 1f || height <= 1f) return
         val safeTime = if (elapsedSec.isFinite()) elapsedSec else 0f
 
-        if (renderAgslIfSupported(canvas, width, height, safeTime, masterAlpha)) {
+        if (renderAgslIfSupported(canvas, width, height, safeTime, masterAlpha, accentColor, secondaryColor)) {
             return
         }
-        drawCanvasFallback(canvas, width, height, safeTime, masterAlpha)
+        drawCanvasFallback(canvas, width, height, safeTime, masterAlpha, accentColor, secondaryColor)
+    }
+
+    private fun ensureFallbackShaders(
+        accentColor: Color,
+        secondaryColor: Color,
+    ): Pair<RadialGradient, RadialGradient> {
+        val currentAccent = accentWispShader
+        val currentSecondary = secondaryWispShader
+        if (currentAccent != null &&
+            currentSecondary != null &&
+            cachedAccentColor == accentColor &&
+            cachedSecondaryColor == secondaryColor
+        ) {
+            return currentAccent to currentSecondary
+        }
+        cachedAccentColor = accentColor
+        cachedSecondaryColor = secondaryColor
+        val accentHighlight = lerp(accentColor, Color.White, 0.22f)
+        val accentMid = lerp(accentColor, Color.Black, 0.20f)
+        val accentEdge = lerp(accentColor, Color.Black, 0.65f)
+        val createdAccent = RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                accentHighlight.copy(alpha = 0.133f).toArgb(),
+                accentMid.copy(alpha = 0.063f).toArgb(),
+                accentEdge.copy(alpha = 0f).toArgb(),
+            ),
+            floatArrayOf(0f, 0.48f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        val secondaryHighlight = lerp(secondaryColor, Color.White, 0.16f)
+        val secondaryMid = lerp(secondaryColor, Color.Black, 0.28f)
+        val secondaryEdge = lerp(secondaryColor, Color.Black, 0.72f)
+        val createdSecondary = RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                secondaryHighlight.copy(alpha = 0.118f).toArgb(),
+                secondaryMid.copy(alpha = 0.055f).toArgb(),
+                secondaryEdge.copy(alpha = 0f).toArgb(),
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        accentWispShader = createdAccent
+        secondaryWispShader = createdSecondary
+        return createdAccent to createdSecondary
     }
 
     private fun renderAgslIfSupported(
@@ -2250,6 +2305,8 @@ private class AmbientBackdropWispsRenderer {
         height: Float,
         elapsedSec: Float,
         masterAlpha: Float,
+        accentColor: Color,
+        secondaryColor: Color,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         if (!canvas.isHardwareAccelerated || shaderInitFailed) return false
@@ -2268,6 +2325,18 @@ private class AmbientBackdropWispsRenderer {
             shader.setFloatUniform("resolution", width, height)
             shader.setFloatUniform("time", elapsedSec)
             shader.setFloatUniform("alpha", masterAlpha.coerceIn(0f, 1f))
+            shader.setFloatUniform(
+                "primaryColor",
+                accentColor.red.coerceIn(0f, 1f),
+                accentColor.green.coerceIn(0f, 1f),
+                accentColor.blue.coerceIn(0f, 1f),
+            )
+            shader.setFloatUniform(
+                "secondaryColor",
+                secondaryColor.red.coerceIn(0f, 1f),
+                secondaryColor.green.coerceIn(0f, 1f),
+                secondaryColor.blue.coerceIn(0f, 1f),
+            )
             agslPaint.shader = shader
             canvas.drawRect(0f, 0f, width, height, agslPaint)
             agslPaint.shader = null
@@ -2285,7 +2354,10 @@ private class AmbientBackdropWispsRenderer {
         height: Float,
         elapsedSec: Float,
         masterAlpha: Float,
+        accentColor: Color,
+        secondaryColor: Color,
     ) {
+        val (accentShader, secondaryShader) = ensureFallbackShaders(accentColor, secondaryColor)
         val wispSpecs = 5
         for (i in 0 until wispSpecs) {
             val phase = elapsedSec * (0.14f + (i % 3) * 0.04f) + i * 1.42f
@@ -2294,7 +2366,7 @@ private class AmbientBackdropWispsRenderer {
             val rx = width * (0.42f + 0.14f * sin(phase * 0.7f))
             val ry = height * (0.12f + 0.05f * cos(phase * 0.9f))
             val angleDeg = -22f + i * 12f + 6f * sin(phase * 0.5f)
-            val shader = if (i % 2 == 0) wispWarmShader else wispSoftShader
+            val shader = if (i % 2 == 0) accentShader else secondaryShader
             val alphaByte = ((0.42f + 0.18f * (i % 2)) * masterAlpha * 255f).roundToInt().coerceIn(0, 255)
             if (alphaByte <= 0) continue
 
@@ -2315,6 +2387,10 @@ private class AmbientBackdropWispsRenderer {
 
     fun release() {
         runtimeShader = null
+        accentWispShader = null
+        secondaryWispShader = null
+        cachedAccentColor = Color.Unspecified
+        cachedSecondaryColor = Color.Unspecified
     }
 
     companion object {
@@ -2322,6 +2398,8 @@ private class AmbientBackdropWispsRenderer {
             uniform float2 resolution;
             uniform float time;
             uniform float alpha;
+            uniform float3 primaryColor;
+            uniform float3 secondaryColor;
 
             float hash12(float2 p) {
                 float3 p3 = fract(float3(p.xyx) * 0.1031);
@@ -2368,7 +2446,7 @@ private class AmbientBackdropWispsRenderer {
                 );
                 float2 wp = p + (w1 - 0.5) * 1.15;
 
-                // Whisper-thin folded ambient silk & slate-blue gossamer wisps harmonizing with the plume
+                // Whisper-thin folded ambient silk wisps harmonizing with the active orb palette
                 float n1 = fbm3(wp * float2(1.45, 1.95) + float2(-drift * 0.72, drift * 0.34 + 1.4));
                 float n2 = fbm3(wp * float2(1.75, 1.25) + float2(drift * 0.54 + 5.7, -drift * 0.30));
 
@@ -2380,9 +2458,7 @@ private class AmbientBackdropWispsRenderer {
                 float radialMask = 1.0 - smoothstep(0.36, 0.96, length(float2((uv.x - 0.5) * 1.08, (uv.y - 0.5) * 0.94)));
                 float wispAlpha = silk * (0.34 + 0.66 * radialMask) * 0.11 * clamp(alpha, 0.0, 1.0);
 
-                float3 slateCool = float3(0.22, 0.30, 0.42);
-                float3 copperSilk = float3(0.84, 0.62, 0.44);
-                float3 rgb = mix(slateCool, copperSilk, smoothstep(0.30, 0.82, fold1));
+                float3 rgb = mix(secondaryColor, primaryColor, smoothstep(0.30, 0.82, fold1));
 
                 return half4(half3(rgb * wispAlpha), half(wispAlpha));
             }
