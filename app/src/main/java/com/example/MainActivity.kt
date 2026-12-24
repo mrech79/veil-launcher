@@ -70,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HealthConnectRepository
 import com.example.data.SpotifyAppRemoteController
+import com.example.data.SpotifyConnectionState
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
@@ -1562,6 +1563,10 @@ class MainActivity : ComponentActivity() {
                             onRequestContactsPermission = {
                                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                             },
+                            spotifyConnectionState = spotifyConnectionState,
+                            onAuthorizeSpotify = {
+                                pendingSpotifyAuthorize = true
+                            },
                         )
                     }
                 }
@@ -2011,6 +2016,8 @@ class MainActivity : ComponentActivity() {
         showAddFanFolderDialog: Boolean,
         onShowAddFanFolderDialogChange: (Boolean) -> Unit,
         onRequestContactsPermission: () -> Unit,
+        spotifyConnectionState: SpotifyConnectionState,
+        onAuthorizeSpotify: () -> Unit,
     ) {
         val targetFolder = homeFolderAppsTarget
         if (targetFolder != null) {
@@ -2335,7 +2342,7 @@ class MainActivity : ComponentActivity() {
                 spotifyConnectionState = spotifyConnectionState,
                 onAuthorizeSpotify = {
                     viewModel.closeBedtimeSpotifySettings()
-                    pendingSpotifyAuthorize = true
+                    onAuthorizeSpotify()
                 },
                 onAddPlaylist = { name, urlOrUri, setAsDefault ->
                     viewModel.addSpotifySleepPlaylist(

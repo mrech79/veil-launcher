@@ -669,6 +669,7 @@ fun HomeScreen(
 
     LaunchedEffect(isBedtimeSpotifyVisible) {
         if (!isBedtimeSpotifyVisible) {
+            isSpotifyOrbDragging = false
             bedtimeSpotifyBoundsInRoot = Rect.Zero
             isBedtimeRadialMenuOpen = false
             isBedtimeRadialTapMode = false
