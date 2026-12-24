@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET = 9001
         const val ACTION_OPEN_EDGE_PANEL_PICKER = "com.example.ACTION_OPEN_EDGE_PANEL_PICKER"
+        const val ACTION_OPEN_QUICK_SEARCH = "com.example.ACTION_OPEN_QUICK_SEARCH"
         const val ACTION_BACK_TAP_TRIGGER = "com.example.ACTION_BACK_TAP_TRIGGER"
         const val EXTRA_BACK_TAP_ACTION = "extra_back_tap_action"
     }
@@ -393,6 +394,10 @@ class MainActivity : ComponentActivity() {
             openEdgePanelPickerRequested = true
             return
         }
+        if (intent.action == ACTION_OPEN_QUICK_SEARCH) {
+            viewModel.openQuickSearchOverlay()
+            return
+        }
         if (intent.action == ACTION_BACK_TAP_TRIGGER) {
             val backTapAction = intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
             if (backTapAction != null) {
@@ -440,7 +445,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncEdgePanelOverlayService(prefs: LauncherPreferences, canDraw: Boolean) {
-        val shouldRun = prefs.edgePanelEnabled && canDraw
+        val shouldRun = (prefs.edgePanelEnabled || prefs.miniSearchOrbEnabled) && canDraw
         val serviceIntent = Intent(this, EdgePanelOverlayService::class.java)
         if (shouldRun) {
             runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
@@ -587,6 +592,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
             openEdgePanelPickerRequested = true
         }
+        val initialOpenQuickSearch = intent?.action == ACTION_OPEN_QUICK_SEARCH
         val initialBackTapAction = if (intent?.action == ACTION_BACK_TAP_TRIGGER) {
             intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
         } else {
@@ -639,6 +645,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(initialOpenQuickSearch) {
+                if (initialOpenQuickSearch) {
+                    viewModel.openQuickSearchOverlay()
+                }
+            }
+
             LaunchedEffect(Unit) {
                 VeilNotificationListener.backTapActionEvents.collect { backTapAction ->
                     viewModel.handleBackTapUiAction(backTapAction) {
@@ -656,6 +668,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 state.preferences.edgePanelEnabled,
+                state.preferences.miniSearchOrbEnabled,
                 hasOverlayPermission,
             ) {
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -1401,6 +1414,23 @@ class MainActivity : ComponentActivity() {
                             },
                             onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
                             onSetOrbSoundsEnabled = viewModel::setOrbSoundsEnabled,
+                            onSetMiniSearchOrbEnabled = { enabled ->
+                                viewModel.setMiniSearchOrbEnabled(enabled)
+                                if (enabled) {
+                                    val canDraw = Settings.canDrawOverlays(this@MainActivity)
+                                    hasOverlayPermission = canDraw
+                                    if (!canDraw) {
+                                        pendingOverlayPermissionReturn = true
+                                        val permIntent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName"),
+                                        )
+                                        runCatching { startActivity(permIntent) }
+                                    }
+                                } else {
+                                    pendingOverlayPermissionReturn = false
+                                }
+                            },
                             onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)

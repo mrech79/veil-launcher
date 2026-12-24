@@ -676,6 +676,9 @@
     <string name="settings_orb_notifications_status_off">Orb notifications: Off (assign Open Orb Notification Box to enable)</string>
     <string name="settings_orb_sounds_title">Orb Sounds</string>
     <string name="settings_orb_sounds_desc">Play subtle sound feedback for Veil Orb interactions</string>
+    <string name="settings_mini_search_orb_title">Mini Quick Search Orb</string>
+    <string name="settings_mini_search_orb_desc">Show the blue mini glass orb overlay to launch Quick Search</string>
+    <string name="cd_mini_search_orb">Open Quick Search</string>
     <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
     <string name="settings_radial_tier_slide_distance_desc">Vertical slide distance to step between radial fan tiers or cancel</string>
     <string name="settings_radial_tier_slide_distance_value">%1$d dp</string>

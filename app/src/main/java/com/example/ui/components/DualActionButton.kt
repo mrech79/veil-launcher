@@ -21,8 +21,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1156,9 +1160,6 @@ fun DualActionButton(
 /**
  * Reusable standalone mini glass orb (~50% diameter of the main Veil Orb by default) with
  * continuous swirling volumetric mystic smoke sharing [drawOrbRotatingSmoke].
- *
- * Intentionally visual-only in this step; positioning, settings toggle, and Quick Search click
- * wiring are deferred to the next task.
  */
 @Composable
 fun MiniGlassSmokeOrb(
@@ -1168,6 +1169,8 @@ fun MiniGlassSmokeOrb(
     glassTint: Color = VeilMiniOrbBlueGlassTint,
     smokeIntensity: Float = 0.88f,
     rotationDurationMs: Int = 8_200,
+    contentDescription: String? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -1218,13 +1221,32 @@ fun MiniGlassSmokeOrb(
         domePalette.causticGlowColor
     }
 
+    val orbContainerModifier = if (onClick != null) {
+        modifier
+            .minimumInteractiveComponentSize()
+            .semantics {
+                role = Role.Button
+                if (contentDescription != null) {
+                    this.contentDescription = contentDescription
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 24.dp),
+                onClick = onClick,
+            )
+            .testTag("mini_blue_smoke_orb")
+    } else {
+        modifier
+            .size(size)
+            .testTag("mini_blue_smoke_orb")
+    }
+
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .testTag("mini_blue_smoke_orb"),
+        modifier = orbContainerModifier,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.size(size)) {
             val radius = this.size.minDimension * 0.5f
             val domeCenter = center
 

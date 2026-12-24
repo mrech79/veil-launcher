@@ -180,6 +180,7 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
         val ACTION_BUTTON_HAPTIC_ENABLED = booleanPreferencesKey("action_button_haptic_enabled")
         val ORB_SOUNDS_ENABLED = booleanPreferencesKey("orb_sounds_enabled")
+        val MINI_SEARCH_ORB_ENABLED = booleanPreferencesKey("mini_search_orb_enabled")
         val RADIAL_TIER_SLIDE_DISTANCE_DP = floatPreferencesKey("radial_tier_slide_distance_dp")
         val RADIAL_FAN_CLEAR_SYSTEM_SHADE = booleanPreferencesKey("radial_fan_clear_system_shade")
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
@@ -448,6 +449,7 @@ class LauncherPreferencesRepository(
             actionButtonVerticalBias = (prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonHapticEnabled = prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] ?: true,
             orbSoundsEnabled = prefs[Keys.ORB_SOUNDS_ENABLED] ?: true,
+            miniSearchOrbEnabled = prefs[Keys.MINI_SEARCH_ORB_ENABLED] ?: true,
             radialTierSlideDistanceDp = (
                 prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] ?: RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP
                 ).coerceIn(
@@ -790,6 +792,7 @@ class LauncherPreferencesRepository(
             actionButtonVerticalBias = current.actionButtonVerticalBias,
             actionButtonHapticEnabled = current.actionButtonHapticEnabled,
             orbSoundsEnabled = current.orbSoundsEnabled,
+            miniSearchOrbEnabled = current.miniSearchOrbEnabled,
             radialTierSlideDistanceDp = current.radialTierSlideDistanceDp,
             radialFanClearSystemShade = true,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
@@ -976,6 +979,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] = parsed.actionButtonVerticalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = parsed.actionButtonHapticEnabled
             prefs[Keys.ORB_SOUNDS_ENABLED] = parsed.orbSoundsEnabled
+            prefs[Keys.MINI_SEARCH_ORB_ENABLED] = parsed.miniSearchOrbEnabled
             prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] = parsed.radialTierSlideDistanceDp.coerceIn(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
@@ -2303,6 +2307,12 @@ class LauncherPreferencesRepository(
     suspend fun setOrbSoundsEnabled(enabled: Boolean) {
         context.launcherDataStore.edit {
             it[Keys.ORB_SOUNDS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setMiniSearchOrbEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.MINI_SEARCH_ORB_ENABLED] = enabled
         }
     }
 

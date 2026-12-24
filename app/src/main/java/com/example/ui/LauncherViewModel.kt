@@ -4709,6 +4709,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setMiniSearchOrbEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setMiniSearchOrbEnabled(enabled)
+        }
+    }
+
     fun setRadialTierSlideDistanceDp(distanceDp: Float) {
         viewModelScope.launch {
             prefsRepository.setRadialTierSlideDistanceDp(distanceDp)
