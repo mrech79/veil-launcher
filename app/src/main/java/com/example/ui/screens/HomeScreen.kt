@@ -228,6 +228,7 @@ import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilOvercastBackdropTint
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
@@ -626,8 +627,30 @@ fun HomeScreen(
         }
     }
 
+    val isOrbNotificationBoxVisible = state.isOrbNotificationBoxOpen &&
+        !state.isDrawerOpen &&
+        !state.isSettingsOpen &&
+        !state.isClockSettingsOpen &&
+        !state.isWallpaperStyleOpen &&
+        !state.isSeasonalStudioOpen &&
+        !hasExpandedFolder &&
+        state.shadeStage == 0 &&
+        !state.isEdgePanelOpen &&
+        !isRadialMenuOpen
+    val isMessageBubbleBoxVisible = state.expandedContactBubbleId != null &&
+        state.contactBubbles.isNotEmpty() &&
+        !state.isDrawerOpen &&
+        !state.isSettingsOpen &&
+        !state.isClockSettingsOpen &&
+        !state.isWallpaperStyleOpen &&
+        !state.isSeasonalStudioOpen &&
+        !hasExpandedFolder &&
+        state.shadeStage == 0 &&
+        !state.isEdgePanelOpen
+    val isSmokeBoxOpen = isOrbNotificationBoxVisible || isMessageBubbleBoxVisible
+
     val radialBgBlurDp by animateFloatAsState(
-        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen) {
+        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen || isSmokeBoxOpen) {
             resolveSafeBlurRadiusDp(
                 tier = VeilSurfaceTier.SUBTLE,
                 requestedBlurDp = resolveEffectiveSurfaceSpec(
@@ -643,6 +666,20 @@ fun HomeScreen(
         },
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_bg_blur_dp",
+    )
+
+    val smokeBoxOvercastScrimAlpha by animateFloatAsState(
+        targetValue = if (isSmokeBoxOpen) {
+            if (adaptiveContrast.isOverrideActive) {
+                0.58f
+            } else {
+                0.48f + adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f) * 0.14f
+            }
+        } else {
+            0f
+        },
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        label = "smoke_box_overcast_scrim_alpha",
     )
 
     val resolvedFolderOverlaySpec = remember(veilTheme, adaptiveContrast) {
@@ -1010,7 +1047,8 @@ fun HomeScreen(
     ) {
         val homeWallpaperIsPlaying = !state.isDrawerOpen &&
             !state.isWallpaperStyleOpen &&
-            !state.isSeasonalStudioOpen
+            !state.isSeasonalStudioOpen &&
+            !isSmokeBoxOpen
         val homeBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
             Modifier.blur(
                 radius = radialBgBlurDp.dp,
@@ -2438,6 +2476,23 @@ fun HomeScreen(
                 }
             }
 
+            if (smokeBoxOvercastScrimAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.00f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 0.92f),
+                                    0.48f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 1.04f),
+                                    1.00f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 0.96f),
+                                ),
+                            ),
+                        )
+                        .testTag("smoke_box_overcast_scrim"),
+                )
+            }
+
             // Veil Orb circular floating control unlocked for full-screen 2D positioning within safe bounds
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
@@ -3233,16 +3288,7 @@ fun HomeScreen(
             quickReplyBoundsInRoot = emptyList()
         }
 
-        val allowOrbNotificationBox = state.isOrbNotificationBoxOpen &&
-            !state.isDrawerOpen &&
-            !state.isSettingsOpen &&
-            !state.isClockSettingsOpen &&
-            !state.isWallpaperStyleOpen &&
-            !state.isSeasonalStudioOpen &&
-            !hasExpandedFolder &&
-            state.shadeStage == 0 &&
-            !state.isEdgePanelOpen &&
-            !isRadialMenuOpen
+        val allowOrbNotificationBox = isOrbNotificationBoxVisible
         OrbNotificationBoxOverlay(
             visible = allowOrbNotificationBox,
             notifications = state.orbNotifications,

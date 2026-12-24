@@ -66,6 +66,9 @@ val VeilNotificationAmberGlow = Color(0xFFFFC875)
 val VeilNotificationOrangeDeep = Color(0xFFC24600)
 val VeilNotificationOrangeShadow = Color(0xFF3E1200)
 
+// Cool charcoal overcast tint layered behind the smoke plume and glass box
+val VeilOvercastBackdropTint = Color(0xFF1E2228)
+
 // Neutral white mystic smoke tokens for the clear idle Veil Orb
 val VeilOrbWhiteSmokeHighlight = Color(0xFFFFFFFF)
 val VeilOrbWhiteSmokeCore = Color(0xFFF2F6FC)
@@ -988,8 +991,8 @@ fun Modifier.veilGlassItemPill(
 }
 
 /**
- * Reusable genie open/close atmospheric smoke plume, darkened backdrop scrim, and closing vortex
- * rendered across the full overlay above widgets and dynamic weather layers.
+ * Reusable genie open/close atmospheric smoke plume and closing vortex rendered across the full
+ * unclipped overlay above the blurred overcast backdrop.
  *
  * Uses a continuous domain-warped multi-octave AGSL [RuntimeShader] on Android 13+ hardware
  * canvases (matching [com.example.wallpaper.VolumetricCloudShader]) with a feathered multi-lobe
@@ -1010,11 +1013,11 @@ fun VeilGenieSmokeFunnelLayer(
     if (progress <= 0.005f) return
     val p = progress.coerceIn(0f, 1f)
     val burstCurve = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-    val ongoingDriftAlpha = 0.90f
+    val ongoingDriftAlpha = 0.94f
     val plumeVisibility = when {
         isSettledOpen -> ongoingDriftAlpha
-        isClosing -> (ongoingDriftAlpha * p + 0.36f * burstCurve).coerceIn(0f, 1f)
-        else -> (ongoingDriftAlpha * p + 0.42f * burstCurve).coerceIn(0f, 1f)
+        isClosing -> (ongoingDriftAlpha * p + 0.34f * burstCurve).coerceIn(0f, 1f)
+        else -> (ongoingDriftAlpha * p + 0.38f * burstCurve).coerceIn(0f, 1f)
     }
     if (plumeVisibility <= 0.01f) return
 
@@ -1025,46 +1028,21 @@ fun VeilGenieSmokeFunnelLayer(
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val timeSec = elapsedTimeSec.toFloat()
+        val pxPerDp = density.coerceAtLeast(1f)
         val boxCenter = boxBoundsPx.center
         val origin = Offset(
             x = orbOriginPx.x,
             y = orbOriginPx.y.coerceAtMost(size.height),
         )
 
-        // 1) Darkened atmospheric backdrop scrim so the smoke plume & glass box dominate cleanly
-        //    over clock/weather widgets, dynamic weather, and bright wallpapers.
-        val scrimStrength = if (isClosing) {
-            (p * 0.92f).coerceIn(0f, 1f)
-        } else {
-            (p * 1.12f).coerceIn(0f, 1f)
-        }
-        val scrimBaseColor = if (palette.isNotificationOrange) {
-            Color(0xFF140602)
-        } else {
-            Color(0xFF060A13)
-        }
-        drawRect(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to scrimBaseColor.copy(alpha = 0.62f * scrimStrength),
-                    0.52f to scrimBaseColor.copy(alpha = 0.44f * scrimStrength),
-                    1.00f to scrimBaseColor.copy(alpha = 0.22f * scrimStrength),
-                ),
-                center = Offset(
-                    x = boxCenter.x,
-                    y = (boxCenter.y + origin.y) * 0.5f,
-                ),
-                radius = maxOf(size.width, size.height) * 0.90f,
-            ),
-        )
-
-        // 2) Continuous domain-warped organic smoke plume rising from the orb high past the box
-        //    and billowing freely over the upper widgets & weather before thinning into wisps.
+        // 1) Continuous domain-warped organic smoke plume rising from the orb stem, billowing
+        //    48-80dp past the left/right edges of the box and 80-120dp+ above the box top.
         drawIntoCanvas { composeCanvas ->
             plumeRenderer.drawPlume(
                 canvas = composeCanvas.nativeCanvas,
                 width = size.width,
                 height = size.height,
+                pxPerDp = pxPerDp,
                 elapsedSec = timeSec,
                 orbOrigin = origin,
                 boxBounds = boxBoundsPx,
@@ -1075,26 +1053,28 @@ fun VeilGenieSmokeFunnelLayer(
             )
         }
 
-        // 3) Subtle continuously rising ember sparks fading seamlessly at birth/crest (no pop/reset).
-        val emberCount = 12
-        val emberSpanY = (origin.y + 12.dp.toPx()).coerceAtLeast(size.height * 0.4f)
-        val halfSpreadBase = (boxBoundsPx.width * 0.58f).coerceAtLeast(size.width * 0.30f)
+        // 2) Subtle continuously rising ember sparks fading seamlessly at birth/crest (no pop/reset).
+        val emberCount = 16
+        val topTargetY = (boxBoundsPx.top - 128.dp.toPx()).coerceAtLeast(-16.dp.toPx())
+        val emberSpanY = (origin.y - topTargetY).coerceAtLeast(size.height * 0.45f)
+        val sideBillowHalfW = boxBoundsPx.width * 0.5f + 72.dp.toPx()
         for (e in 0 until emberCount) {
-            val cycleDur = 5.4f + (e % 5) * 1.1f
+            val cycleDur = 5.6f + (e % 5) * 1.15f
             val rawLife = (timeSec / cycleDur) + e * 0.381966f
             val life = rawLife - kotlin.math.floor(rawLife)
             val emberAlpha = sin(life * PI.toFloat()).coerceIn(0f, 1f) *
-                (0.68f * plumeVisibility * (0.25f + 0.75f * p))
+                (0.72f * plumeVisibility * (0.25f + 0.75f * p))
             if (emberAlpha <= 0.01f) continue
             val seedSign = if (e % 2 == 0) -1f else 1f
-            val flareWidth = halfSpreadBase * (0.22f + 0.95f * life)
-            val driftX = sin(timeSec * (0.45f + (e % 3) * 0.14f) + e * 2.1f) * (18.dp.toPx() + flareWidth * 0.32f)
-            val ex = origin.x + (boxCenter.x - origin.x) * (life * 0.85f).coerceIn(0f, 1f) +
-                seedSign * flareWidth * (0.28f + 0.40f * ((e % 3) / 2f)) + driftX
-            val ey = origin.y - 16.dp.toPx() - life * emberSpanY * 0.96f
-            val er = (1.2f + (e % 3) * 0.55f).dp.toPx() * (1f - life * 0.35f)
+            val spreadCurve = sin((life * 0.88f + 0.08f) * PI.toFloat()).coerceIn(0.20f, 1.0f)
+            val flareWidth = sideBillowHalfW * spreadCurve
+            val driftX = sin(timeSec * (0.42f + (e % 3) * 0.14f) + e * 2.1f) * (14.dp.toPx() + flareWidth * 0.18f)
+            val ex = origin.x + (boxCenter.x - origin.x) * (life * 1.25f).coerceIn(0f, 1f) +
+                seedSign * flareWidth * (0.34f + 0.56f * ((e % 4) / 3f)) + driftX
+            val ey = origin.y - 12.dp.toPx() - life * emberSpanY
+            val er = (1.1f + (e % 3) * 0.52f).dp.toPx() * (1f - life * 0.32f)
             drawCircle(
-                color = palette.smokeCore.copy(alpha = emberAlpha * 0.75f),
+                color = palette.smokeCore.copy(alpha = emberAlpha * 0.72f),
                 radius = er * 2.2f,
                 center = Offset(ex, ey),
                 blendMode = BlendMode.Screen,
@@ -1226,6 +1206,7 @@ private class GenieSmokePlumeRenderer {
         canvas: android.graphics.Canvas,
         width: Float,
         height: Float,
+        pxPerDp: Float,
         elapsedSec: Float,
         orbOrigin: Offset,
         boxBounds: Rect,
@@ -1236,16 +1217,17 @@ private class GenieSmokePlumeRenderer {
     ) {
         if (visibility <= 0.005f || width <= 1f || height <= 1f) return
         val safeTime = if (elapsedSec.isFinite()) elapsedSec else 0f
+        val safeDensity = if (pxPerDp.isFinite() && pxPerDp > 0.5f) pxPerDp else 1f
 
         val shadowC: Color
         val deepC: Color
         val coreC: Color
         val highlightC: Color
         if (palette.isNotificationOrange) {
-            shadowC = Color(0xFF3A1002)
-            deepC = Color(0xFFA83500)
-            coreC = Color(0xFFFF7A00)
-            highlightC = Color(0xFFFFD88A)
+            shadowC = Color(0xFF481C06)
+            deepC = Color(0xFFB8541A)
+            coreC = Color(0xFFF09A3A)
+            highlightC = Color(0xFFFFE2A8)
         } else {
             shadowC = palette.smokeShadow
             deepC = palette.smokeDeep
@@ -1257,6 +1239,7 @@ private class GenieSmokePlumeRenderer {
                 canvas = canvas,
                 width = width,
                 height = height,
+                pxPerDp = safeDensity,
                 elapsedSec = safeTime,
                 orbOrigin = orbOrigin,
                 boxBounds = boxBounds,
@@ -1276,6 +1259,7 @@ private class GenieSmokePlumeRenderer {
             canvas = canvas,
             width = width,
             height = height,
+            pxPerDp = safeDensity,
             elapsedSec = safeTime,
             orbOrigin = orbOrigin,
             boxBounds = boxBounds,
@@ -1293,6 +1277,7 @@ private class GenieSmokePlumeRenderer {
         canvas: android.graphics.Canvas,
         width: Float,
         height: Float,
+        pxPerDp: Float,
         elapsedSec: Float,
         orbOrigin: Offset,
         boxBounds: Rect,
@@ -1319,6 +1304,7 @@ private class GenieSmokePlumeRenderer {
 
         return runCatching {
             shader.setFloatUniform("resolution", width, height)
+            shader.setFloatUniform("pxPerDp", pxPerDp)
             shader.setFloatUniform("time", elapsedSec)
             shader.setFloatUniform("orbOrigin", orbOrigin.x, orbOrigin.y)
             shader.setFloatUniform(
@@ -1350,6 +1336,7 @@ private class GenieSmokePlumeRenderer {
         canvas: android.graphics.Canvas,
         width: Float,
         height: Float,
+        pxPerDp: Float,
         elapsedSec: Float,
         orbOrigin: Offset,
         boxBounds: Rect,
@@ -1370,7 +1357,9 @@ private class GenieSmokePlumeRenderer {
         val p = progress.coerceIn(0f, 1f)
         val minDim = minOf(width, height)
         val boxCenterX = boxBounds.center.x
-        val riseSpan = (orbOrigin.y + height * 0.08f).coerceAtLeast(height * 0.50f)
+        val boxHalfW = (boxBounds.width * 0.5f).coerceAtLeast(110f * pxPerDp)
+        val topTargetY = (boxBounds.top - 148f * pxPerDp).coerceAtLeast(-20f * pxPerDp)
+        val riseSpan = (orbOrigin.y - topTargetY).coerceAtLeast(height * 0.50f)
         val activeCrestFrac = if (isClosing) {
             (p * 1.15f).coerceIn(0.05f, 1.0f)
         } else {
@@ -1379,16 +1368,38 @@ private class GenieSmokePlumeRenderer {
 
         val saveCount = canvas.saveLayer(0f, 0f, width, height, null)
         try {
-            // 20 organic rising feathered wisp formations spanning continuously from orb past the top widgets.
-            val wispCount = 20
+            // Dedicated continuous wispy stem connecting orb top smoothly into the box base.
+            val stemSpan = (orbOrigin.y - boxBounds.bottom).coerceAtLeast(36f * pxPerDp)
+            val stemCount = 8
+            for (s in 0 until stemCount) {
+                val periodSec = 4.6f + (s % 3) * 0.85f
+                val rawLife = (elapsedSec / periodSec) + (s * 0.381966f)
+                val life = rawLife - kotlin.math.floor(rawLife)
+                val fade = sin(life * PI.toFloat()).coerceIn(0f, 1f) * visibility
+                if (fade <= 0.01f) continue
+                val sideAlt = if (s % 2 == 0) -1f else 1f
+                val cy = orbOrigin.y - life * (stemSpan + 42f * pxPerDp)
+                val sway = sin(elapsedSec * 0.52f + s * 1.9f + life * 3.2f) * 14f * pxPerDp
+                val cx = orbOrigin.x + (boxCenterX - orbOrigin.x) * life + sideAlt * (6f + 18f * life) * pxPerDp + sway
+                val rx = (34f + 36f * life) * pxPerDp
+                val ry = (38f + 24f * life) * pxPerDp
+                val angleDeg = sideAlt * (10f + 12f * life)
+                drawFeatheredEllipse(canvas, cx, cy + ry * 0.14f, rx * 1.08f, ry * 1.08f, angleDeg, shadowS, (0.44f * fade).coerceIn(0f, 0.52f))
+                drawFeatheredEllipse(canvas, cx, cy, rx, ry, angleDeg, deepS, (0.50f * fade).coerceIn(0f, 0.58f))
+                drawFeatheredEllipse(canvas, cx - rx * 0.12f, cy - ry * 0.10f, rx * 0.72f, ry * 0.72f, angleDeg - sideAlt * 6f, coreS, (0.44f * fade).coerceIn(0f, 0.50f))
+                drawFeatheredEllipse(canvas, cx - rx * 0.18f, cy - ry * 0.16f, rx * 0.46f, ry * 0.46f, angleDeg + 4f, highlightS, (0.34f * fade).coerceIn(0f, 0.40f))
+            }
+
+            // 24 organic rising billowing lobes reaching 48-80dp past box sides and 80-120dp+ above box top.
+            val wispCount = 24
             for (i in 0 until wispCount) {
-                val periodSec = 7.5f + (i % 5) * 1.35f
+                val periodSec = 7.4f + (i % 5) * 1.3f
                 val rawLife = (elapsedSec / periodSec) + (i * 0.618034f)
-                val life = rawLife - kotlin.math.floor(rawLife) // [0, 1) — alpha is 0 at both ends!
+                val life = rawLife - kotlin.math.floor(rawLife)
                 if (life > activeCrestFrac + 0.14f) continue
 
-                val birthFade = (life / 0.16f).coerceIn(0f, 1f)
-                val topDissolve = (1f - ((life - 0.52f) / 0.48f)).coerceIn(0f, 1f)
+                val birthFade = (life / 0.14f).coerceIn(0f, 1f)
+                val topDissolve = (1f - ((life - 0.56f) / 0.44f)).coerceIn(0f, 1f)
                 val crestMask = if (life > activeCrestFrac) {
                     (1f - (life - activeCrestFrac) / 0.14f).coerceIn(0f, 1f)
                 } else {
@@ -1398,22 +1409,23 @@ private class GenieSmokePlumeRenderer {
                 if (lifeAlpha <= 0.01f) continue
 
                 val sideAlt = if (i % 2 == 0) -1f else 1f
-                val spreadX = (0.08f + 0.46f * life) * width * (0.45f + 0.55f * ((i % 3) / 2f))
-                val meander = sin(elapsedSec * 0.34f + i * 1.7f + life * 3.1f) * minDim * 0.07f
-                val axisX = orbOrigin.x + (boxCenterX - orbOrigin.x) * (life * 2.2f).coerceIn(0f, 1f)
-                val cx = axisX + sideAlt * spreadX * (if (isClosing) (0.40f + 0.60f * p) else 1f) + meander
+                val sideEnvelope = sin((life * 0.90f + 0.10f) * PI.toFloat()).coerceIn(0.28f, 1.0f)
+                val targetSpread = boxHalfW + (50f + 30f * ((i % 3) / 2f)) * pxPerDp
+                val spreadX = targetSpread * sideEnvelope * (if (isClosing) (0.38f + 0.62f * p) else 1f)
+                val meander = sin(elapsedSec * 0.34f + i * 1.7f + life * 3.1f) * 20f * pxPerDp
+                val axisX = orbOrigin.x + (boxCenterX - orbOrigin.x) * (life * 1.8f).coerceIn(0f, 1f)
+                val cx = axisX + sideAlt * spreadX * (0.58f + 0.42f * ((i % 4) / 3f)) + meander
                 val cy = orbOrigin.y - life * riseSpan * activeCrestFrac
 
-                // Elongated organic wispy lobes (never round dots)
-                val rx = minDim * (0.20f + 0.36f * life) * (0.85f + 0.18f * cos(i * 2.3f + elapsedSec * 0.25f))
-                val ry = minDim * (0.10f + 0.16f * life) * (0.88f + 0.16f * sin(i * 1.9f + elapsedSec * 0.28f))
-                val angleDeg = sideAlt * (8f + 16f * life) + sin(elapsedSec * 0.22f + i) * 9f
+                val rx = minDim * (0.18f + 0.24f * sideEnvelope) * (0.86f + 0.16f * cos(i * 2.3f + elapsedSec * 0.25f))
+                val ry = minDim * (0.12f + 0.15f * sideEnvelope) * (0.88f + 0.16f * sin(i * 1.9f + elapsedSec * 0.28f))
+                val angleDeg = sideAlt * (12f + 16f * life) + sin(elapsedSec * 0.22f + i) * 10f
 
-                drawFeatheredEllipse(canvas, cx + rx * 0.06f, cy + ry * 0.16f, rx * 1.08f, ry * 1.12f, angleDeg, shadowS, (0.42f * lifeAlpha).coerceIn(0f, 0.50f))
-                drawFeatheredEllipse(canvas, cx, cy, rx, ry, angleDeg, deepS, (0.46f * lifeAlpha).coerceIn(0f, 0.54f))
-                drawFeatheredEllipse(canvas, cx - rx * 0.14f, cy - ry * 0.12f, rx * 0.78f, ry * 0.76f, angleDeg - sideAlt * 6f, coreS, (0.38f * lifeAlpha).coerceIn(0f, 0.44f))
+                drawFeatheredEllipse(canvas, cx + rx * 0.06f, cy + ry * 0.16f, rx * 1.08f, ry * 1.12f, angleDeg, shadowS, (0.44f * lifeAlpha).coerceIn(0f, 0.54f))
+                drawFeatheredEllipse(canvas, cx, cy, rx, ry, angleDeg, deepS, (0.50f * lifeAlpha).coerceIn(0f, 0.58f))
+                drawFeatheredEllipse(canvas, cx - rx * 0.14f, cy - ry * 0.12f, rx * 0.78f, ry * 0.76f, angleDeg - sideAlt * 6f, coreS, (0.42f * lifeAlpha).coerceIn(0f, 0.48f))
                 if (i % 2 == 0) {
-                    drawFeatheredEllipse(canvas, cx - rx * 0.20f, cy - ry * 0.22f, rx * 0.54f, ry * 0.52f, angleDeg + 5f, highlightS, (0.30f * lifeAlpha).coerceIn(0f, 0.36f))
+                    drawFeatheredEllipse(canvas, cx - rx * 0.20f, cy - ry * 0.22f, rx * 0.54f, ry * 0.52f, angleDeg + 5f, highlightS, (0.34f * lifeAlpha).coerceIn(0f, 0.42f))
                 }
             }
 
@@ -1501,6 +1513,7 @@ private class GenieSmokePlumeRenderer {
          */
         private const val AGSL_PLUME_SOURCE: String = """
             uniform float2 resolution;
+            uniform float pxPerDp;
             uniform float time;
             uniform float2 orbOrigin;
             uniform float4 boxBounds;
@@ -1574,6 +1587,7 @@ private class GenieSmokePlumeRenderer {
 
             half4 main(float2 fragCoord) {
                 float2 res = max(resolution, float2(1.0));
+                float d = max(pxPerDp, 1.0);
                 float2 uv = fragCoord / res;
                 float minDim = min(res.x, res.y);
                 float aspect = res.x / res.y;
@@ -1582,115 +1596,132 @@ private class GenieSmokePlumeRenderer {
                     return half4(0.0);
                 }
 
-                float boxW = max(boxBounds.z - boxBounds.x, minDim * 0.35);
+                float boxHalfW = 0.5 * max(boxBounds.z - boxBounds.x, 120.0 * d);
                 float2 boxCenter = float2(0.5 * (boxBounds.x + boxBounds.z), 0.5 * (boxBounds.y + boxBounds.w));
                 float boxTop = boxBounds.y;
+                float boxBottom = boxBounds.w;
                 float2 origin = float2(orbOrigin.x, min(orbOrigin.y, res.y));
 
                 float prog = clamp(progress, 0.0, 1.0);
                 float closing = clamp(isClosing, 0.0, 1.0);
-                float crestReach = mix(smoothstep(0.0, 0.90, prog), sqrt(prog), closing);
-                float crestY = mix(origin.y, -0.05 * res.y, crestReach);
+                float targetCrestY = max(-24.0 * d, boxTop - 160.0 * d);
+                float crestReach = mix(smoothstep(0.0, 0.86, prog), sqrt(prog), closing);
+                float crestY = mix(origin.y, targetCrestY, crestReach);
 
                 float risePx = origin.y - fragCoord.y;
-                float totalSpan = max(origin.y - crestY, res.y * 0.14);
-                float hNorm = risePx / max(origin.y, res.y * 0.25);
+                float totalSpan = max(origin.y - crestY, 64.0 * d);
+                float stemSpan = max(origin.y - boxBottom, 30.0 * d);
+                float boxSpan = max(boxBottom - boxTop, 120.0 * d);
+                float fullPlumeSpan = max(origin.y - targetCrestY, 180.0 * d);
+                float hNorm = risePx / fullPlumeSpan;
                 float activeH = risePx / totalSpan;
+                float aboveBoxDp = (boxTop - fragCoord.y) / d;
 
-                if (risePx < -minDim * 0.16 || activeH > 1.24) {
+                if (risePx < -30.0 * d || activeH > 1.22 || aboveBoxDp > 170.0) {
                     return half4(0.0);
                 }
 
-                // Organic meandering centerline rising from orb through the box and up over widgets.
+                // Organic meandering centerline rising from the orb stem into the upper billows.
                 float hClamped = max(hNorm, 0.0);
-                float anchorBlend = smoothstep(0.0, 0.34, hClamped);
+                float anchorBlend = smoothstep(0.0, 0.30, hClamped);
                 float baseAxisX = mix(origin.x, boxCenter.x, anchorBlend);
-                float sway = (
-                    sin(time * 0.31 + hClamped * 3.1) * 0.58 +
-                    sin(time * 0.17 - hClamped * 1.85 + 1.35) * 0.42
-                ) * minDim * (0.035 + 0.085 * smoothstep(0.0, 0.85, hClamped));
-                float axisX = baseAxisX + sway;
-
-                // Plume flares from narrow orb neck past box sides and billows freely across upper screen.
-                float boxNorm = clamp((origin.y - boxTop) / max(origin.y, 1.0), 0.18, 0.78);
-                float neckW = minDim * (0.12 + 0.05 * (1.0 - prog));
-                float boxFlareW = boxW * (0.68 + 0.18 * smoothstep(0.10, 0.75, prog));
-                float upperBillowW = res.x * 0.62;
-                float tToBox = smoothstep(0.0, boxNorm, clamp(hNorm, 0.0, 1.0));
-                float tAboveBox = smoothstep(boxNorm * 0.62, 1.02, clamp(hNorm, 0.0, 1.0));
-                float halfW = mix(neckW, boxFlareW, tToBox);
-                halfW = mix(halfW, upperBillowW, tAboveBox * 0.90);
-                // Funnel pinch smoothly back toward the orb while closing.
-                float closePinch = 0.38 + 0.62 * smoothstep(0.0, 0.85, prog);
-                halfW *= mix(1.0, closePinch, closing * smoothstep(0.05, 0.72, hClamped));
+                float stemSway = sin(time * 0.44 + risePx / (52.0 * d)) * 12.0 * d * (1.0 - smoothstep(0.28, 0.62, hClamped));
+                float upperSway = (
+                    sin(time * 0.29 + hClamped * 3.4) * 0.58 +
+                    sin(time * 0.17 - hClamped * 1.9 + 1.35) * 0.42
+                ) * (24.0 * d + 20.0 * d * smoothstep(0.35, 1.0, hClamped));
+                float axisX = baseAxisX + stemSway + upperSway * smoothstep(0.08, 0.85, hClamped);
 
                 // Continuous upward-flowing, domain-warped FBM noise coordinates (zero modulo restart).
-                float2 p = float2((uv.x - 0.5) * aspect, uv.y) * float2(3.6, 3.15);
-                float riseSlow = time * 0.16;
-                float riseMain = time * 0.29;
-                float morph = time * 0.062;
-                float sideCoord = (fragCoord.x - axisX) / max(res.x * 0.45, 1.0);
-                float outwardCurl = sideCoord * (0.045 * smoothstep(0.16, 0.92, hClamped)) * (1.0 - closing * 0.5);
+                float2 p = float2((uv.x - 0.5) * aspect, uv.y) * float2(3.75, 3.30);
+                float riseSlow = time * 0.15;
+                float riseMain = time * 0.28;
+                float morph = time * 0.068;
+                float sideCoord = (fragCoord.x - axisX) / max(boxHalfW + 84.0 * d, 1.0);
+                float outwardCurl = sideCoord * (0.055 * smoothstep(0.14, 0.90, hClamped)) * (1.0 - closing * 0.45);
 
                 float2 warp1 = float2(
-                    smoothFbm3(p * 0.82 + float2(morph * 0.65 - outwardCurl, riseSlow + 1.3)),
-                    smoothFbm3(p * 0.82 + float2(4.7 - morph * 0.55 + outwardCurl, riseSlow * 0.86 + 3.9))
+                    smoothFbm3(p * 0.86 + float2(morph * 0.68 - outwardCurl, riseSlow + 1.3)),
+                    smoothFbm3(p * 0.86 + float2(4.7 - morph * 0.56 + outwardCurl, riseSlow * 0.88 + 3.9))
                 );
-                float2 warpedP = p + (warp1 - 0.5) * 1.18;
+                float2 warpedP = p + (warp1 - 0.5) * 1.24;
                 float2 warp2 = float2(
-                    smoothFbm3(warpedP * 1.32 + float2(2.1 - morph * 0.48, riseMain * 0.66)),
-                    smoothFbm3(warpedP * 1.32 + float2(7.3 + morph * 0.42, riseMain * 0.56 + 5.1))
+                    smoothFbm3(warpedP * 1.40 + float2(2.1 - morph * 0.50, riseMain * 0.68)),
+                    smoothFbm3(warpedP * 1.40 + float2(7.3 + morph * 0.44, riseMain * 0.58 + 5.1))
                 );
-                float2 smokeP = warpedP + (warp2 - 0.5) * 0.74 + float2(-outwardCurl * 0.8, riseMain);
+                float2 smokeP = warpedP + (warp2 - 0.5) * 0.82 + float2(-outwardCurl * 0.85, riseMain);
 
                 float cMain = billowFbm5(smokeP);
-                float cFar = smoothFbm3(p * 0.58 + float2(9.2 - outwardCurl * 0.5, riseSlow * 0.70 + 2.4));
-                float cWisp = vnoise(smokeP * 3.4 + float2(0.0, riseMain * 0.52));
+                float cFar = smoothFbm3(p * 0.60 + float2(9.2 - outwardCurl * 0.5, riseSlow * 0.72 + 2.4));
+                float cWisp = vnoise(smokeP * 3.6 + float2(0.0, riseMain * 0.54));
                 float rawField = cMain * 0.58 + cFar * 0.26 + (cWisp - 0.5) * 0.16;
 
-                // Continuous asymmetric side erosion & wispy crest dissolution (no hard cone or circular blobs).
-                float sideErode = smoothFbm3(float2(sideCoord * 0.82 + 3.1, uv.y * 2.7 + riseSlow * 0.82));
-                float effHalfW = halfW * (0.70 + 0.62 * sideErode);
-                float horizDist = abs(fragCoord.x - axisX);
-                float sideMask = 1.0 - smoothstep(effHalfW * 0.24, effHalfW * 1.16, horizDist);
+                // Asymmetric FBM modulation carving rich curling cauliflower silhouettes.
+                float sideSign = (fragCoord.x >= axisX) ? 1.0 : -1.0;
+                float sideErode = smoothFbm3(float2(sideSign * 1.7 + sideCoord * 0.95 + 2.8, uv.y * 3.1 + riseSlow * 0.85));
 
-                float bottomFade = smoothstep(-minDim * 0.08, minDim * 0.06, risePx);
-                float topFadeEnd = mix(0.96, 1.18, smoothstep(0.55, 1.0, prog));
-                float topFade = 1.0 - smoothstep(0.42, topFadeEnd, max(activeH, 0.0));
+                // Stem wraps tightly around orb top and widens into wide box-hugging billows.
+                float stemHalfW = mix(30.0 * d, 62.0 * d, clamp(risePx / stemSpan, 0.0, 1.0)) * (0.86 + 0.34 * sideErode);
+                float sideExtraDp = mix(48.0, 82.0, sideErode) + 8.0 * sin(uv.y * 11.0 - time * 0.34 + sideSign * 1.3);
+                float boxSideHalfW = boxHalfW + sideExtraDp * d;
+                float upperHalfW = mix(
+                    boxHalfW + 50.0 * d,
+                    boxHalfW * 0.78 + 38.0 * d,
+                    smoothstep(0.0, 130.0, max(aboveBoxDp, 0.0))
+                ) * (0.82 + 0.36 * sideErode);
+
+                float tToSideBillow = smoothstep(stemSpan * 0.32, stemSpan + boxSpan * 0.26, risePx);
+                float tToUpper = smoothstep(-28.0, 68.0, aboveBoxDp);
+                float halfW = mix(stemHalfW, boxSideHalfW, tToSideBillow);
+                halfW = mix(halfW, upperHalfW, tToUpper);
+
+                // Smoothly pinch the wide plume inward toward the orb while closing.
+                float closePinch = 0.34 + 0.66 * smoothstep(0.0, 0.85, prog);
+                halfW *= mix(1.0, closePinch, closing * smoothstep(0.04, 0.72, hClamped));
+
+                float horizDist = abs(fragCoord.x - axisX);
+                float sideMask = 1.0 - smoothstep(halfW * 0.56, halfW * 1.14, horizDist);
+
+                float bottomFade = smoothstep(-26.0 * d, 10.0 * d, risePx);
+                float crestFade = 1.0 - smoothstep(0.76, 1.14, max(activeH, 0.0));
+                float aboveFade = 1.0 - smoothstep(68.0, 152.0, max(aboveBoxDp, 0.0));
+                float topFade = min(crestFade, aboveFade);
                 float env = sideMask * bottomFade * topFade;
 
-                float coreAnchor = (1.0 - smoothstep(0.0, 0.22, hClamped)) * sideMask * 0.20;
-                float erode = (1.0 - env) * 0.54;
-                float field = rawField + coreAnchor - erode;
+                // Continuous lush wispy stem core anchor from orb top through bottom of the box.
+                float stemZone = (1.0 - smoothstep(stemSpan * 0.85, stemSpan + 48.0 * d, risePx)) * bottomFade;
+                float stemCore = (1.0 - smoothstep(stemHalfW * 0.12, stemHalfW * 0.96, horizDist)) * stemZone * 0.28;
+                float erode = (1.0 - env) * 0.36;
+                float field = rawField + stemCore - erode;
 
-                float loThresh = mix(0.30, 0.45, smoothstep(0.52, 1.05, hClamped));
-                float hiThresh = 0.80;
-                float upperThinning = (1.0 - smoothstep(0.36, 1.10, hClamped)) * 0.34 + 0.66;
-                float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.24, env) * upperThinning;
+                float loThresh = mix(0.26, 0.39, smoothstep(0.0, 128.0, max(aboveBoxDp, 0.0)));
+                float hiThresh = 0.76;
+                float upperThinning = (1.0 - smoothstep(52.0, 148.0, max(aboveBoxDp, 0.0))) * 0.38 + 0.62;
+                float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.22, env) * upperThinning;
 
-                // Directional self-shadowing gives sculpted 3D overcast-grade billowing ridges.
-                float2 lightStep = float2(0.056, -0.070);
+                // Directional self-shadowing yields sculpted sunlit golden curls and deep bronze creases.
+                float2 lightStep = float2(0.054, -0.068);
                 float cLight1 = billowFbm3(smokeP + lightStep);
                 float cLight2 = billowFbm3(smokeP + lightStep * 2.15);
-                float slope = (cMain - cLight1) * 2.85 + (cMain - cLight2) * 1.25;
+                float slope = (cMain - cLight1) * 3.1 + (cMain - cLight2) * 1.35;
 
-                float2 dOrb = (fragCoord - origin) / (minDim * 0.46);
-                float orbGlow = exp(-dot(dOrb, dOrb) * 1.35);
+                float2 dOrb = (fragCoord - origin) / (minDim * 0.40);
+                float orbGlow = exp(-dot(dOrb, dOrb) * 1.45);
 
-                float lit = clamp(0.42 + slope + orbGlow * 0.48 + (0.42 - uv.y) * 0.18, 0.0, 1.0);
-                float bellyShadow = smoothstep(0.32, 0.88, density) * (1.0 - smoothstep(0.24, 0.72, lit));
-                float rimGleam = smoothstep(0.50, 0.90, lit) * smoothstep(0.08, 0.60, density);
-                float riftEdge = smoothstep(0.16, 0.52, density) * (1.0 - smoothstep(0.50, 0.86, density)) * smoothstep(0.34, 0.82, lit);
+                float lit = clamp(0.45 + slope + orbGlow * 0.44 + (0.48 - uv.y) * 0.16, 0.0, 1.0);
+                float bellyShadow = smoothstep(0.30, 0.86, density) * (1.0 - smoothstep(0.26, 0.74, lit));
+                float rimGleam = smoothstep(0.48, 0.88, lit) * smoothstep(0.08, 0.60, density);
+                float riftEdge = smoothstep(0.14, 0.50, density) * (1.0 - smoothstep(0.48, 0.86, density)) * smoothstep(0.30, 0.82, lit);
 
-                float3 rgb = mix(shadowColor, deepColor, smoothstep(0.06, 0.42, lit));
-                rgb = mix(rgb, coreColor, smoothstep(0.34, 0.72, lit));
-                rgb = mix(rgb, highlightColor, clamp(rimGleam * 0.74 + riftEdge * 0.48 + orbGlow * 0.34, 0.0, 0.92));
-                rgb = mix(rgb, shadowColor * 0.82, bellyShadow * 0.34);
+                float3 rgb = mix(shadowColor, deepColor, smoothstep(0.05, 0.40, lit));
+                rgb = mix(rgb, coreColor, smoothstep(0.30, 0.70, lit));
+                rgb = mix(rgb, highlightColor, clamp(rimGleam * 0.78 + riftEdge * 0.56 + orbGlow * 0.32, 0.0, 0.94));
+                rgb = mix(rgb, shadowColor * 0.84, bellyShadow * 0.32);
 
-                float heightAlphaFade = 1.0 - smoothstep(0.68, 1.08, hClamped) * 0.48;
-                float backingMist = 0.15 * env * smoothstep(0.24, 0.80, cFar) * heightAlphaFade;
-                float plumeAlpha = clamp((density * 0.78 + backingMist * (1.0 - density * 0.52)) * heightAlphaFade, 0.0, 0.88);
-                float outAlpha = clamp((plumeAlpha + orbGlow * 0.18 * (1.0 - closing * 0.3)) * visibility, 0.0, 0.94);
+                float heightAlphaFade = 1.0 - smoothstep(78.0, 150.0, max(aboveBoxDp, 0.0)) * 0.52;
+                float backingMist = 0.18 * env * smoothstep(0.22, 0.78, cFar) * heightAlphaFade;
+                float plumeAlpha = clamp((density * 0.86 + backingMist * (1.0 - density * 0.48)) * heightAlphaFade, 0.0, 0.92);
+                float outAlpha = clamp((plumeAlpha + orbGlow * 0.22 * (1.0 - closing * 0.3)) * visibility, 0.0, 0.95);
 
                 return half4(half3(clamp(rgb, 0.0, 1.0) * outAlpha), half(outAlpha));
             }
@@ -1958,34 +1989,19 @@ fun computeGenieTransform(
     val deltaX = orbOriginPx.x - boxBoundsPx.center.x
     val deltaY = orbOriginPx.y - boxBoundsPx.bottom
     val inv = 1f - p
-    val swirlDecay = inv * inv
-    return if (isClosing) {
-        // Swirling funnel retraction: narrows, tilts, and arcs smoothly back down into the orb.
-        val pinch = (p * p).coerceIn(0f, 1f)
-        val spiralX = -sin(inv * PI.toFloat() * 1.45f) * 30f * (inv * (0.40f + 0.60f * p))
-        GenieTransformState(
-            scaleX = 0.10f + 0.90f * pinch,
-            scaleY = 0.08f + 0.92f * p,
-            translationX = deltaX * swirlDecay + spiralX,
-            translationY = deltaY * (0.35f * inv + 0.65f * swirlDecay),
-            rotationZ = 10.5f * swirlDecay,
-            alpha = (p * 1.28f).coerceIn(0f, 1f),
-        )
+    val ease = if (isClosing) {
+        (p * p).coerceIn(0f, 1f)
     } else {
-        // Smooth swirling emergence: unwinds vertically upward out of the rising plume and blooms open.
-        val bloom = (1f - inv * inv * inv).coerceIn(0f, 1f)
-        val rise = (1f - inv * inv).coerceIn(0f, 1f)
-        val spiralX = sin(inv * PI.toFloat() * 1.35f) * 34f * swirlDecay
-        val rotationZ = (-9.5f + sin(inv * PI.toFloat() * 1.6f) * 3.5f) * swirlDecay
-        GenieTransformState(
-            scaleX = 0.14f + 0.86f * bloom,
-            scaleY = 0.10f + 0.90f * (0.35f * p + 0.65f * rise),
-            translationX = deltaX * (swirlDecay * 0.92f) + spiralX,
-            translationY = deltaY * (inv * 1.02f),
-            rotationZ = rotationZ,
-            alpha = ((p - 0.04f) / 0.62f).coerceIn(0f, 1f),
-        )
+        (1f - inv * inv * inv).coerceIn(0f, 1f)
     }
+    return GenieTransformState(
+        scaleX = 0.90f + 0.10f * ease,
+        scaleY = 0.90f + 0.10f * ease,
+        translationX = deltaX * (1f - ease) * 0.22f,
+        translationY = deltaY * (1f - ease) * 0.16f,
+        rotationZ = 0f,
+        alpha = if (isClosing) (p * 1.25f).coerceIn(0f, 1f) else (p * 1.40f).coerceIn(0f, 1f),
+    )
 }
 
 /**
