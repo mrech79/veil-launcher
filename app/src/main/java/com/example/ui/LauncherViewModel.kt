@@ -4843,6 +4843,22 @@ class LauncherViewModel(
         }
     }
 
+    fun toggleMediaZenExcludedBluetoothDevice(address: String, displayName: String) {
+        val normalized = com.example.service.MediaZenModeManager.normalizeMacAddress(address) ?: return
+        viewModelScope.launch {
+            val current = uiState.value.preferences.mediaZenExcludedBluetoothDevices
+            val updated = if (normalized in current) {
+                current - normalized
+            } else {
+                current + (normalized to displayName.trim().ifEmpty { normalized })
+            }
+            prefsRepository.setMediaZenExcludedBluetoothDevices(updated)
+            if (uiState.value.preferences.mediaZenEnabled) {
+                com.example.service.VeilNotificationListener.ensureBoundAndSynced(appContext)
+            }
+        }
+    }
+
     fun ensureMediaZenRuleRegistered() {
         if (!com.example.service.MediaZenModeManager.isNotificationPolicyAccessGranted(appContext)) return
         val preferredId = uiState.value.preferences.mediaZenRuleId

@@ -1,31 +1,43 @@
 package com.example.service
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AutomaticZenRule
 import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.service.notification.Condition
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.MediaZenDefaults
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+data class BluetoothDeviceEntry(
+    val address: String,
+    val name: String,
+)
+
 data class MediaZenSettings(
     val enabled: Boolean = MediaZenDefaults.DEFAULT_ENABLED,
     val triggerOnBluetooth: Boolean = MediaZenDefaults.DEFAULT_TRIGGER_ON_BLUETOOTH,
     val packages: Set<String> = MediaZenDefaults.DEFAULT_PACKAGES,
+    val excludedBluetoothDevices: Map<String, String> = MediaZenDefaults.DEFAULT_EXCLUDED_BT_DEVICES,
     val ruleId: String? = null,
 )
 
@@ -47,6 +59,12 @@ class MediaZenModeManager(
     private var lastActivePlayingPackages: Set<String> = emptySet()
 
     @Volatile
+    private var lastProfileConnectedMediaAddresses: Set<String>? = null
+
+    @Volatile
+    private var bluetoothForcedOff: Boolean = false
+
+    @Volatile
     private var resolvedRuleId: String? = null
 
     @Volatile
@@ -55,17 +73,45 @@ class MediaZenModeManager(
     private var offDebounceJob: Job? = null
 
     fun updateSettings(newSettings: MediaZenSettings) {
+        val shouldTurnOffImmediately: Boolean
+        val activePackages: Set<String>
         synchronized(stateLock) {
+            val previous = settings
             settings = newSettings
             if (!newSettings.ruleId.isNullOrBlank()) {
                 resolvedRuleId = newSettings.ruleId
             }
+            val btTriggerDisabled = previous.triggerOnBluetooth && !newSettings.triggerOnBluetooth
+            val exclusionsAdded = newSettings.excludedBluetoothDevices.keys.any {
+                it !in previous.excludedBluetoothDevices.keys
+            }
+            shouldTurnOffImmediately = btTriggerDisabled || exclusionsAdded
+            activePackages = lastActivePlayingPackages
         }
-        evaluateMediaState(lastActivePlayingPackages)
+        evaluateMediaState(
+            activePlayingPackages = activePackages,
+            immediateOff = shouldTurnOffImmediately,
+        )
     }
 
-    fun reevaluate() {
-        evaluateMediaState(lastActivePlayingPackages)
+    fun onBluetoothPowerStateChanged(isEnabled: Boolean) {
+        val activePackages: Set<String>
+        synchronized(stateLock) {
+            bluetoothForcedOff = !isEnabled
+            if (!isEnabled) {
+                lastProfileConnectedMediaAddresses = emptySet()
+            }
+            activePackages = lastActivePlayingPackages
+        }
+        evaluateMediaState(
+            activePlayingPackages = activePackages,
+            immediateOff = !isEnabled,
+            profileConnectedMediaAddresses = if (!isEnabled) emptySet() else null,
+        )
+    }
+
+    fun reevaluate(immediateOff: Boolean = false) {
+        evaluateMediaState(lastActivePlayingPackages, immediateOff = immediateOff)
     }
 
     fun shutdown() {
@@ -107,18 +153,27 @@ class MediaZenModeManager(
         return createdId
     }
 
-    fun evaluateMediaState(activePlayingPackages: Set<String>) {
+    fun evaluateMediaState(
+        activePlayingPackages: Set<String>,
+        immediateOff: Boolean = false,
+        profileConnectedMediaAddresses: Set<String>? = null,
+    ) {
         val currentSettings: MediaZenSettings
+        val effectiveProfileAddresses: Set<String>?
         synchronized(stateLock) {
             lastActivePlayingPackages = activePlayingPackages
+            if (profileConnectedMediaAddresses != null) {
+                lastProfileConnectedMediaAddresses = profileConnectedMediaAddresses
+            }
             currentSettings = settings
+            effectiveProfileAddresses = lastProfileConnectedMediaAddresses
         }
 
         if (!currentSettings.enabled || !isNotificationPolicyAccessGranted(appContext)) {
             cancelOffDebounce()
             if (isNotificationPolicyAccessGranted(appContext)) {
                 findExistingOwnedRuleId()?.let { ruleId ->
-                    setRuleState(ruleId, active = false)
+                    setRuleState(ruleId, active = false, force = true)
                 }
             }
             synchronized(stateLock) {
@@ -127,11 +182,23 @@ class MediaZenModeManager(
             return
         }
 
-        val isActive = isConditionActive(activePlayingPackages, currentSettings)
+        val isActive = isConditionActive(
+            activePlayingPackages = activePlayingPackages,
+            currentSettings = currentSettings,
+            profileConnectedMediaAddresses = effectiveProfileAddresses,
+        )
         if (isActive) {
             cancelOffDebounce()
             val ruleId = ensureRuleExists() ?: return
             setRuleState(ruleId, active = true)
+        } else if (immediateOff) {
+            cancelOffDebounce()
+            findExistingOwnedRuleId()?.let { ruleId ->
+                setRuleState(ruleId, active = false, force = true)
+            }
+            synchronized(stateLock) {
+                lastAppliedState = false
+            }
         } else {
             val shouldScheduleOff = synchronized(stateLock) {
                 offDebounceJob?.isActive != true && lastAppliedState != false
@@ -141,14 +208,16 @@ class MediaZenModeManager(
                     delay(OFF_DEBOUNCE_MS)
                     val latestSettings: MediaZenSettings
                     val latestPackages: Set<String>
+                    val latestProfileAddresses: Set<String>?
                     synchronized(stateLock) {
                         latestSettings = settings
                         latestPackages = lastActivePlayingPackages
+                        latestProfileAddresses = lastProfileConnectedMediaAddresses
                     }
                     if (!latestSettings.enabled || !isNotificationPolicyAccessGranted(appContext)) {
                         if (isNotificationPolicyAccessGranted(appContext)) {
                             findExistingOwnedRuleId()?.let { ruleId ->
-                                setRuleState(ruleId, active = false)
+                                setRuleState(ruleId, active = false, force = true)
                             }
                         }
                         synchronized(stateLock) {
@@ -156,7 +225,7 @@ class MediaZenModeManager(
                         }
                         return@launch
                     }
-                    if (!isConditionActive(latestPackages, latestSettings)) {
+                    if (!isConditionActive(latestPackages, latestSettings, latestProfileAddresses)) {
                         findExistingOwnedRuleId()?.let { ruleId ->
                             setRuleState(ruleId, active = false)
                         }
@@ -176,9 +245,16 @@ class MediaZenModeManager(
     private fun isConditionActive(
         activePlayingPackages: Set<String>,
         currentSettings: MediaZenSettings,
+        profileConnectedMediaAddresses: Set<String>?,
     ): Boolean {
         val matchingMediaPlaying = activePlayingPackages.any { it in currentSettings.packages }
-        val bluetoothTriggered = currentSettings.triggerOnBluetooth && isBluetoothAudioConnected(appContext)
+        val bluetoothTriggered = currentSettings.triggerOnBluetooth &&
+            !bluetoothForcedOff &&
+            isBluetoothMediaAudioConnected(
+                context = appContext,
+                excludedDevices = currentSettings.excludedBluetoothDevices,
+                profileConnectedMediaAddresses = profileConnectedMediaAddresses,
+            )
         return matchingMediaPlaying || bluetoothTriggered
     }
 
@@ -215,7 +291,7 @@ class MediaZenModeManager(
         val keptEntry = when {
             !preferredId.isNullOrBlank() -> {
                 val direct = runCatching { nm.getAutomaticZenRule(preferredId) }.getOrNull()
-                if (direct != null && isOwnedByApp(direct)) {
+                if (direct != null && isOwnedByApp(direct) && direct.name == ruleName) {
                     preferredId to direct
                 } else {
                     ownedRules.firstOrNull()?.let { it.key to it.value }
@@ -268,7 +344,7 @@ class MediaZenModeManager(
         }
     }
 
-    private fun setRuleState(ruleId: String, active: Boolean) {
+    private fun setRuleState(ruleId: String, active: Boolean, force: Boolean = false) {
         val nm = notificationManager ?: return
         if (!nm.isNotificationPolicyAccessGranted) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
@@ -276,7 +352,7 @@ class MediaZenModeManager(
         val alreadyApplied = synchronized(stateLock) {
             lastAppliedState == active && resolvedRuleId == ruleId
         }
-        if (alreadyApplied) return
+        if (!force && alreadyApplied) return
 
         val summary = appContext.getString(
             if (active) R.string.media_zen_condition_active else R.string.media_zen_condition_inactive,
@@ -360,17 +436,102 @@ class MediaZenModeManager(
             }
         }
 
-        fun isBluetoothAudioConnected(context: Context): Boolean {
+        fun normalizeMacAddress(raw: String?): String? {
+            val cleaned = raw?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
+            if (cleaned == "00:00:00:00:00:00" || cleaned == "02:00:00:00:00:00") return null
+            return cleaned
+        }
+
+        fun hasBluetoothConnectPermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        }
+
+        fun isBluetoothAdapterEnabled(context: Context): Boolean {
+            val btManager = context.applicationContext.getSystemService(Context.BLUETOOTH_SERVICE)
+                as? BluetoothManager ?: return false
+            return runCatching { btManager.adapter?.isEnabled == true }.getOrDefault(false)
+        }
+
+        @SuppressLint("MissingPermission")
+        fun getPairedBluetoothDevices(context: Context): List<BluetoothDeviceEntry> {
+            if (!hasBluetoothConnectPermission(context)) return emptyList()
+            val btManager = context.applicationContext.getSystemService(Context.BLUETOOTH_SERVICE)
+                as? BluetoothManager ?: return emptyList()
+            val adapter = btManager.adapter ?: return emptyList()
+            if (!runCatching { adapter.isEnabled }.getOrDefault(false)) return emptyList()
+            val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
+            return bonded.mapNotNull { device ->
+                val address = normalizeMacAddress(runCatching { device.address }.getOrNull())
+                    ?: return@mapNotNull null
+                val name = runCatching { device.name }.getOrNull()?.trim().takeUnless { it.isNullOrEmpty() }
+                    ?: address
+                BluetoothDeviceEntry(address = address, name = name)
+            }
+                .distinctBy { it.address }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
+
+        fun isBluetoothMediaAudioConnected(
+            context: Context,
+            excludedDevices: Map<String, String> = emptyMap(),
+            profileConnectedMediaAddresses: Set<String>? = null,
+        ): Boolean {
+            if (!isBluetoothAdapterEnabled(context)) return false
             val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE)
                 as? AudioManager ?: return false
             val outputs = runCatching {
                 audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             }.getOrNull() ?: return false
-            return outputs.any { device ->
+
+            val mediaBtOutputs = outputs.filter { device ->
                 device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        device.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            }
+            if (mediaBtOutputs.isEmpty()) return false
+
+            val excludedMacs = excludedDevices.keys.mapNotNull(::normalizeMacAddress).toSet()
+            if (excludedMacs.isEmpty()) return true
+
+            var sawUnidentifiedOutput = false
+            for (device in mediaBtOutputs) {
+                val address = normalizeMacAddress(runCatching { device.address }.getOrNull())
+                if (address != null) {
+                    if (address !in excludedMacs) return true
+                } else {
+                    sawUnidentifiedOutput = true
+                }
+            }
+            if (!sawUnidentifiedOutput) return false
+
+            if (profileConnectedMediaAddresses != null) {
+                return profileConnectedMediaAddresses.any { rawAddress ->
+                    val normalized = normalizeMacAddress(rawAddress)
+                    normalized != null && normalized !in excludedMacs
+                }
+            }
+
+            val excludedNames = excludedDevices.values
+                .map { it.trim().lowercase(Locale.US) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            return mediaBtOutputs.any { device ->
+                val address = normalizeMacAddress(runCatching { device.address }.getOrNull())
+                if (address != null) return@any false
+                val productName = runCatching { device.productName?.toString() }
+                    .getOrNull()
+                    ?.trim()
+                    ?.lowercase(Locale.US)
+                    .orEmpty()
+                productName.isNotEmpty() && productName !in excludedNames
             }
         }
     }

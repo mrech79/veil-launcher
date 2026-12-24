@@ -254,6 +254,7 @@ class LauncherPreferencesRepository(
         val MEDIA_ZEN_ENABLED = booleanPreferencesKey("media_zen_enabled")
         val MEDIA_ZEN_TRIGGER_ON_BLUETOOTH = booleanPreferencesKey("media_zen_trigger_on_bluetooth")
         val MEDIA_ZEN_PACKAGES = stringSetPreferencesKey("media_zen_packages")
+        val MEDIA_ZEN_EXCLUDED_BT_DEVICES_JSON = stringPreferencesKey("media_zen_excluded_bt_devices_json")
         val MEDIA_ZEN_RULE_ID = stringPreferencesKey("media_zen_rule_id")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
@@ -606,6 +607,16 @@ class LauncherPreferencesRepository(
             mediaZenTriggerOnBluetooth = prefs[Keys.MEDIA_ZEN_TRIGGER_ON_BLUETOOTH]
                 ?: MediaZenDefaults.DEFAULT_TRIGGER_ON_BLUETOOTH,
             mediaZenPackages = prefs[Keys.MEDIA_ZEN_PACKAGES] ?: MediaZenDefaults.DEFAULT_PACKAGES,
+            mediaZenExcludedBluetoothDevices = prefs[Keys.MEDIA_ZEN_EXCLUDED_BT_DEVICES_JSON]?.let { json ->
+                runCatching { stringMapAdapter.fromJson(json) }.getOrNull()
+            }?.entries
+                ?.mapNotNull { (mac, name) ->
+                    val normalizedMac = mac.trim().uppercase(java.util.Locale.US)
+                    if (normalizedMac.isEmpty()) null
+                    else normalizedMac to name.trim().ifEmpty { normalizedMac }
+                }
+                ?.toMap()
+                ?: MediaZenDefaults.DEFAULT_EXCLUDED_BT_DEVICES,
             mediaZenRuleId = prefs[Keys.MEDIA_ZEN_RULE_ID]?.takeIf { it.isNotBlank() },
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -2806,6 +2817,23 @@ class LauncherPreferencesRepository(
     suspend fun setMediaZenPackages(packages: Set<String>) {
         val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         context.launcherDataStore.edit { it[Keys.MEDIA_ZEN_PACKAGES] = cleaned }
+    }
+
+    suspend fun setMediaZenExcludedBluetoothDevices(devices: Map<String, String>) {
+        val cleaned = linkedMapOf<String, String>()
+        devices.forEach { (mac, name) ->
+            val normalizedMac = mac.trim().uppercase(java.util.Locale.US)
+            if (normalizedMac.isNotEmpty()) {
+                cleaned[normalizedMac] = name.trim().ifEmpty { normalizedMac }
+            }
+        }
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.MEDIA_ZEN_EXCLUDED_BT_DEVICES_JSON)
+            } else {
+                prefs[Keys.MEDIA_ZEN_EXCLUDED_BT_DEVICES_JSON] = stringMapAdapter.toJson(cleaned)
+            }
+        }
     }
 
     suspend fun setMediaZenRuleId(ruleId: String?) {

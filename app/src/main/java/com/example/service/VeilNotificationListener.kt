@@ -7,6 +7,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothLeAudio
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -1420,6 +1425,81 @@ class VeilNotificationListener : NotificationListenerService() {
     private var audioManager: AudioManager? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var isAudioDeviceCallbackRegistered: Boolean = false
+    private var bluetoothAdapter: BluetoothAdapter? = null
+    private var bluetoothA2dpProxy: BluetoothProfile? = null
+    private var bluetoothLeAudioProxy: BluetoothProfile? = null
+    private var isBluetoothReceiverRegistered: Boolean = false
+    private var isBluetoothMonitoringActive: Boolean = false
+
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                        BluetoothAdapter.STATE_TURNING_OFF,
+                        BluetoothAdapter.STATE_OFF -> {
+                            closeBluetoothProfileProxies()
+                            mediaZenManager?.onBluetoothPowerStateChanged(isEnabled = false)
+                        }
+                        BluetoothAdapter.STATE_TURNING_ON -> {
+                            mediaZenManager?.onBluetoothPowerStateChanged(isEnabled = false)
+                        }
+                        BluetoothAdapter.STATE_ON -> {
+                            ensureBluetoothProfileProxies()
+                            mediaZenManager?.onBluetoothPowerStateChanged(isEnabled = true)
+                            evaluateCurrentMediaZenState()
+                        }
+                    }
+                }
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
+                    evaluateCurrentMediaZenState(
+                        immediateOff = state == BluetoothProfile.STATE_DISCONNECTED ||
+                            state == BluetoothProfile.STATE_DISCONNECTING,
+                    )
+                }
+                BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val state = intent.getIntExtra(
+                            BluetoothProfile.EXTRA_STATE,
+                            BluetoothProfile.STATE_DISCONNECTED,
+                        )
+                        evaluateCurrentMediaZenState(
+                            immediateOff = state == BluetoothProfile.STATE_DISCONNECTED ||
+                                state == BluetoothProfile.STATE_DISCONNECTING,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private val bluetoothProfileServiceListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            if (!isBluetoothMonitoringActive) {
+                runCatching { bluetoothAdapter?.closeProfileProxy(profile, proxy) }
+                return
+            }
+            when (profile) {
+                BluetoothProfile.A2DP -> bluetoothA2dpProxy = proxy
+                BluetoothProfile.LE_AUDIO -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        bluetoothLeAudioProxy = proxy
+                    }
+                }
+            }
+            evaluateCurrentMediaZenState()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            when (profile) {
+                BluetoothProfile.A2DP -> bluetoothA2dpProxy = null
+                BluetoothProfile.LE_AUDIO -> bluetoothLeAudioProxy = null
+            }
+            evaluateCurrentMediaZenState(immediateOff = true)
+        }
+    }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -1639,13 +1719,19 @@ class VeilNotificationListener : NotificationListenerService() {
     }
 
     private fun startMediaZenMonitoring() {
-        if (mediaZenManager != null && mediaZenPrefsJob?.isActive == true && isAudioDeviceCallbackRegistered) {
+        if (mediaZenManager != null &&
+            mediaZenPrefsJob?.isActive == true &&
+            isAudioDeviceCallbackRegistered &&
+            isBluetoothReceiverRegistered
+        ) {
+            ensureBluetoothProfileProxies()
             syncActiveMediaSessionsForZen()
             return
         }
 
         stopMediaZenMonitoring()
 
+        isBluetoothMonitoringActive = true
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         mediaZenScope = scope
 
@@ -1660,6 +1746,7 @@ class VeilNotificationListener : NotificationListenerService() {
                         enabled = prefs.mediaZenEnabled,
                         triggerOnBluetooth = prefs.mediaZenTriggerOnBluetooth,
                         packages = prefs.mediaZenPackages,
+                        excludedBluetoothDevices = prefs.mediaZenExcludedBluetoothDevices,
                         ruleId = prefs.mediaZenRuleId,
                     )
                 }
@@ -1678,7 +1765,14 @@ class VeilNotificationListener : NotificationListenerService() {
                 }
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                    evaluateCurrentMediaZenState()
+                    val btOff = !MediaZenModeManager.isBluetoothAdapterEnabled(applicationContext)
+                    val removedMediaBt = removedDevices?.any { device ->
+                        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                                    device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                    } == true
+                    evaluateCurrentMediaZenState(immediateOff = btOff || removedMediaBt)
                 }
             }
             val registered = runCatching {
@@ -1689,6 +1783,31 @@ class VeilNotificationListener : NotificationListenerService() {
                 audioDeviceCallback = callback
                 isAudioDeviceCallbackRegistered = true
             }
+        }
+
+        val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        bluetoothAdapter = btManager?.adapter
+        if (!isBluetoothReceiverRegistered) {
+            val btFilter = IntentFilter().apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    addAction(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+                }
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    bluetoothStateReceiver,
+                    btFilter,
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+                isBluetoothReceiverRegistered = true
+            }
+        }
+        ensureBluetoothProfileProxies()
+        if (!MediaZenModeManager.isBluetoothAdapterEnabled(applicationContext)) {
+            manager.onBluetoothPowerStateChanged(isEnabled = false)
         }
 
         val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
@@ -1713,7 +1832,74 @@ class VeilNotificationListener : NotificationListenerService() {
         syncActiveMediaSessionsForZen()
     }
 
+    private fun ensureBluetoothProfileProxies() {
+        val adapter = bluetoothAdapter ?: return
+        if (!MediaZenModeManager.hasBluetoothConnectPermission(applicationContext)) return
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) return
+        if (bluetoothA2dpProxy == null) {
+            runCatching {
+                adapter.getProfileProxy(
+                    applicationContext,
+                    bluetoothProfileServiceListener,
+                    BluetoothProfile.A2DP,
+                )
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bluetoothLeAudioProxy == null) {
+            runCatching {
+                adapter.getProfileProxy(
+                    applicationContext,
+                    bluetoothProfileServiceListener,
+                    BluetoothProfile.LE_AUDIO,
+                )
+            }
+        }
+    }
+
+    private fun closeBluetoothProfileProxies() {
+        val adapter = bluetoothAdapter
+        bluetoothA2dpProxy?.let { proxy ->
+            runCatching { adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy) }
+        }
+        bluetoothA2dpProxy = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            bluetoothLeAudioProxy?.let { proxy ->
+                runCatching { adapter?.closeProfileProxy(BluetoothProfile.LE_AUDIO, proxy) }
+            }
+        }
+        bluetoothLeAudioProxy = null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun getConnectedProfileMediaAddresses(): Set<String>? {
+        if (!MediaZenModeManager.hasBluetoothConnectPermission(applicationContext)) return null
+        val a2dp = bluetoothA2dpProxy
+        val leAudio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            bluetoothLeAudioProxy
+        } else {
+            null
+        }
+        if (a2dp == null && leAudio == null) return null
+
+        val addresses = linkedSetOf<String>()
+        if (a2dp != null) {
+            runCatching { a2dp.connectedDevices }.getOrNull().orEmpty().forEach { device ->
+                MediaZenModeManager.normalizeMacAddress(runCatching { device.address }.getOrNull())
+                    ?.let(addresses::add)
+            }
+        }
+        if (leAudio != null) {
+            runCatching { leAudio.connectedDevices }.getOrNull().orEmpty().forEach { device ->
+                MediaZenModeManager.normalizeMacAddress(runCatching { device.address }.getOrNull())
+                    ?.let(addresses::add)
+            }
+        }
+        return addresses
+    }
+
     private fun stopMediaZenMonitoring() {
+        isBluetoothMonitoringActive = false
+
         mediaZenPrefsJob?.cancel()
         mediaZenPrefsJob = null
 
@@ -1733,6 +1919,13 @@ class VeilNotificationListener : NotificationListenerService() {
             runCatching { controller.unregisterCallback(callback) }
         }
         registeredMediaControllers.clear()
+
+        if (isBluetoothReceiverRegistered) {
+            runCatching { unregisterReceiver(bluetoothStateReceiver) }
+            isBluetoothReceiverRegistered = false
+        }
+        closeBluetoothProfileProxies()
+        bluetoothAdapter = null
 
         if (isAudioDeviceCallbackRegistered) {
             audioDeviceCallback?.let { callback ->
@@ -1786,7 +1979,10 @@ class VeilNotificationListener : NotificationListenerService() {
         evaluateCurrentMediaZenState(controllers)
     }
 
-    private fun evaluateCurrentMediaZenState(controllersOverride: List<MediaController>? = null) {
+    private fun evaluateCurrentMediaZenState(
+        controllersOverride: List<MediaController>? = null,
+        immediateOff: Boolean = false,
+    ) {
         val manager = mediaZenManager ?: return
         val controllers = controllersOverride ?: runCatching {
             mediaSessionManager?.getActiveSessions(componentName(applicationContext))
@@ -1798,7 +1994,11 @@ class VeilNotificationListener : NotificationListenerService() {
             .mapNotNull { it.packageName?.takeIf(String::isNotBlank) }
             .toSet()
 
-        manager.evaluateMediaState(activePlayingPackages)
+        manager.evaluateMediaState(
+            activePlayingPackages = activePlayingPackages,
+            immediateOff = immediateOff,
+            profileConnectedMediaAddresses = getConnectedProfileMediaAddresses(),
+        )
     }
 
     private fun syncBackTapDetectorState() {

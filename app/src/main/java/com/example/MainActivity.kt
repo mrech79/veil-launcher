@@ -1467,6 +1467,7 @@ class MainActivity : ComponentActivity() {
                             onSetMediaZenEnabled = viewModel::setMediaZenEnabled,
                             onSetMediaZenTriggerOnBluetooth = viewModel::setMediaZenTriggerOnBluetooth,
                             onToggleMediaZenPackage = viewModel::toggleMediaZenPackage,
+                            onToggleMediaZenExcludedBluetoothDevice = viewModel::toggleMediaZenExcludedBluetoothDevice,
                             onEnsureMediaZenRuleRegistered = viewModel::ensureMediaZenRuleRegistered,
                             onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
                             onToggleHealthMetric = viewModel::toggleHealthMetric,

@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,9 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -40,12 +47,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.service.BluetoothDeviceEntry
 import com.example.service.MediaZenModeManager
+import com.example.service.VeilNotificationListener
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCard
@@ -59,9 +69,11 @@ fun MediaZenSettingsContent(
     enabled: Boolean,
     triggerOnBluetooth: Boolean,
     selectedPackages: Set<String>,
+    excludedBluetoothDevices: Map<String, String>,
     onSetEnabled: (Boolean) -> Unit,
     onSetTriggerOnBluetooth: (Boolean) -> Unit,
     onTogglePackage: (String) -> Unit,
+    onToggleExcludedBluetoothDevice: (String, String) -> Unit,
     onEnsureRuleRegistered: () -> Unit,
     hasDndAccess: Boolean,
     onDndAccessChanged: (Boolean) -> Unit,
@@ -77,6 +89,38 @@ fun MediaZenSettingsContent(
     val hairlineColor = contentColor.copy(alpha = 0.14f)
 
     var pendingEnableAfterGrant by remember { mutableStateOf(false) }
+    var hasBluetoothPermission by remember(context) {
+        mutableStateOf(MediaZenModeManager.hasBluetoothConnectPermission(context))
+    }
+    var isBluetoothEnabled by remember(context) {
+        mutableStateOf(MediaZenModeManager.isBluetoothAdapterEnabled(context))
+    }
+    var pairedBluetoothDevices by remember(context) {
+        mutableStateOf(MediaZenModeManager.getPairedBluetoothDevices(context))
+    }
+
+    val refreshBluetoothState: () -> Unit = remember(context) {
+        {
+            val granted = MediaZenModeManager.hasBluetoothConnectPermission(context)
+            hasBluetoothPermission = granted
+            isBluetoothEnabled = MediaZenModeManager.isBluetoothAdapterEnabled(context)
+            pairedBluetoothDevices = if (granted) {
+                MediaZenModeManager.getPairedBluetoothDevices(context)
+            } else {
+                emptyList()
+            }
+        }
+    }
+
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasBluetoothPermission = granted
+        refreshBluetoothState()
+        if (granted && enabled) {
+            VeilNotificationListener.ensureBoundAndSynced(context)
+        }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -92,6 +136,7 @@ fun MediaZenSettingsContent(
                         onEnsureRuleRegistered()
                     }
                 }
+                refreshBluetoothState()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -184,9 +229,29 @@ fun MediaZenSettingsContent(
         subtitle = stringResource(R.string.settings_media_zen_bluetooth_desc),
         checked = triggerOnBluetooth,
         enabled = enabled,
-        onCheckedChange = onSetTriggerOnBluetooth,
+        onCheckedChange = { shouldTrigger ->
+            onSetTriggerOnBluetooth(shouldTrigger)
+            if (shouldTrigger) refreshBluetoothState()
+        },
         testTag = "setting_media_zen_bluetooth",
     )
+
+    if (triggerOnBluetooth) {
+        Spacer(modifier = Modifier.height(6.dp))
+        ExcludedBluetoothDevicesSection(
+            enabled = enabled,
+            hasBluetoothPermission = hasBluetoothPermission,
+            isBluetoothEnabled = isBluetoothEnabled,
+            pairedDevices = pairedBluetoothDevices,
+            excludedDevices = excludedBluetoothDevices,
+            onRequestPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }
+            },
+            onToggleExcludedDevice = onToggleExcludedBluetoothDevice,
+        )
+    }
 
     HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
 
@@ -360,5 +425,178 @@ private fun MediaZenSwitchRow(
             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
+    }
+}
+
+@Composable
+private fun ExcludedBluetoothDevicesSection(
+    enabled: Boolean,
+    hasBluetoothPermission: Boolean,
+    isBluetoothEnabled: Boolean,
+    pairedDevices: List<BluetoothDeviceEntry>,
+    excludedDevices: Map<String, String>,
+    onRequestPermission: () -> Unit,
+    onToggleExcludedDevice: (String, String) -> Unit,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+
+    val pairedAddresses = remember(pairedDevices) { pairedDevices.map { it.address }.toSet() }
+    val savedUnpairedEntries = remember(excludedDevices, pairedAddresses) {
+        excludedDevices.entries
+            .filter { (address, _) -> address !in pairedAddresses }
+            .map { (address, name) -> BluetoothDeviceEntry(address = address, name = name) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
+    val allDevices = remember(pairedDevices, savedUnpairedEntries) {
+        pairedDevices + savedUnpairedEntries
+    }
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        shape = RoundedCornerShape(14.dp),
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.56f)
+            .testTag("setting_media_zen_excluded_bt_section"),
+    ) {
+        val cardContentColor = LocalContentColor.current
+        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Bluetooth,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.settings_media_zen_excluded_bt_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = cardContentColor,
+                modifier = Modifier.weight(1f),
+            )
+            if (excludedDevices.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.settings_media_zen_excluded_bt_count,
+                        excludedDevices.size,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.settings_media_zen_excluded_bt_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = cardMutedColor,
+        )
+
+        if (!hasBluetoothPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.settings_media_zen_bt_permission_needed),
+                style = MaterialTheme.typography.bodySmall,
+                color = cardContentColor,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            VeilPillButton(
+                onClick = onRequestPermission,
+                selected = true,
+                enabled = enabled,
+                tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("setting_media_zen_bt_permission_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_media_zen_bt_permission_cta),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+
+        if (allDevices.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            allDevices.forEach { device ->
+                val isExcluded = device.address in excludedDevices
+                val isSavedUnpaired = device.address !in pairedAddresses
+                val sanitizedTag = remember(device.address) {
+                    device.address.lowercase().replace(":", "_")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = enabled) {
+                            onToggleExcludedDevice(device.address, device.name)
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("setting_media_zen_exclude_bt_$sanitizedTag"),
+                ) {
+                    Checkbox(
+                        checked = isExcluded,
+                        onCheckedChange = null,
+                        enabled = enabled,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = accentColor,
+                            uncheckedColor = cardMutedColor,
+                            checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledCheckedColor = accentColor.copy(alpha = 0.5f),
+                            disabledUncheckedColor = cardMutedColor.copy(alpha = 0.4f),
+                        ),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = device.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cardContentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val detail = if (isSavedUnpaired) {
+                            "${device.address} · ${stringResource(R.string.settings_media_zen_bt_unpaired_suffix)}"
+                        } else {
+                            device.address
+                        }
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isSavedUnpaired) mutedColor else cardMutedColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        } else if (hasBluetoothPermission) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    if (isBluetoothEnabled) {
+                        R.string.settings_media_zen_bt_empty
+                    } else {
+                        R.string.settings_media_zen_bt_off_hint
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor.copy(alpha = 0.72f),
+            )
+        }
     }
 }

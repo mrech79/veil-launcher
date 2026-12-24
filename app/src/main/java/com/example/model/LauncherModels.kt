@@ -1520,6 +1520,7 @@ data class LauncherPreferences(
     val mediaZenEnabled: Boolean = MediaZenDefaults.DEFAULT_ENABLED,
     val mediaZenTriggerOnBluetooth: Boolean = MediaZenDefaults.DEFAULT_TRIGGER_ON_BLUETOOTH,
     val mediaZenPackages: Set<String> = MediaZenDefaults.DEFAULT_PACKAGES,
+    val mediaZenExcludedBluetoothDevices: Map<String, String> = MediaZenDefaults.DEFAULT_EXCLUDED_BT_DEVICES,
     val mediaZenRuleId: String? = null,
 )
 
@@ -1527,6 +1528,7 @@ object MediaZenDefaults {
     const val DEFAULT_ENABLED: Boolean = false
     const val DEFAULT_TRIGGER_ON_BLUETOOTH: Boolean = true
     val DEFAULT_PACKAGES: Set<String> = setOf("com.spotify.music", "com.audible.application")
+    val DEFAULT_EXCLUDED_BT_DEVICES: Map<String, String> = emptyMap()
 }
 
 @JsonClass(generateAdapter = true)
