@@ -210,6 +210,8 @@ class LauncherViewModel(
         private const val STATUS_BAR_ICON_BLACKLIST =
             "clock,wifi,mobile,battery,bluetooth,alarm_clock,volume,cast,hotspot,location,zen,nfc,rotate,vpn,data_saver,headset,ethernet"
         private const val WEATHER_REFRESH_INTERVAL_MS = 30L * 60L * 1000L
+        private const val HEALTH_OPEN_REFRESH_INTERVAL_MS = 60_000L
+        private const val HEALTH_MIN_REFRESH_COOLDOWN_MS = 5_000L
         private val KNOWN_WEATHER_PACKAGES = listOf(
             "com.google.android.apps.weather",
             "com.sec.android.daemonapp",
@@ -231,6 +233,10 @@ class LauncherViewModel(
     @Volatile
     private var lastWeatherFetchElapsedMs = 0L
     private var weatherRefreshJob: Job? = null
+
+    @Volatile
+    private var lastHealthFetchElapsedMs = 0L
+    private var healthRefreshJob: Job? = null
     private val isLauncherForegroundFlow = MutableStateFlow(true)
 
     private val appContext = application.applicationContext
@@ -1623,6 +1629,7 @@ class LauncherViewModel(
                 ui
             }
         }
+        refreshHealthMetricsIfStale()
     }
 
     private fun resolveOrbActionItem(
@@ -4832,25 +4839,39 @@ class LauncherViewModel(
         }
     }
 
-    fun refreshHealthMetrics() {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun refreshHealthMetrics(silentIfLoaded: Boolean = false) {
+        if (healthRefreshJob?.isActive == true) return
+        healthRefreshJob = viewModelScope.launch(Dispatchers.IO) {
             val availability = healthConnectRepository.getAvailability()
-            healthMetricsFlow.update { current ->
-                current.copy(
-                    availability = availability,
-                    isLoading = true,
-                )
+            val shouldShowLoading = !(silentIfLoaded && lastHealthFetchElapsedMs > 0L)
+            if (shouldShowLoading) {
+                healthMetricsFlow.update { current ->
+                    current.copy(
+                        availability = availability,
+                        isLoading = true,
+                    )
+                }
             }
             val snapshot = runCatching {
                 healthConnectRepository.readTodayMetrics()
-            }.getOrElse {
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 HealthMetricsSnapshot(
                     availability = availability,
                     lastUpdatedMs = System.currentTimeMillis(),
                 )
             }
+            lastHealthFetchElapsedMs = SystemClock.elapsedRealtime()
             healthMetricsFlow.value = snapshot
         }
+    }
+
+    fun refreshHealthMetricsIfStale(minAgeMs: Long = HEALTH_MIN_REFRESH_COOLDOWN_MS) {
+        if (!uiState.value.preferences.healthEdgePillEnabled) return
+        if (healthRefreshJob?.isActive == true) return
+        val elapsedSinceFetch = SystemClock.elapsedRealtime() - lastHealthFetchElapsedMs
+        if (lastHealthFetchElapsedMs > 0L && elapsedSinceFetch < minAgeMs) return
+        refreshHealthMetrics(silentIfLoaded = true)
     }
 
     fun onHealthPermissionsResult(grantedPermissions: Set<String>) {

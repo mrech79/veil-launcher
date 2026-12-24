@@ -363,7 +363,8 @@ fun HomeScreen(
     onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
     onOpenContactBubbleConversation: (ContactBubbleThread) -> Unit = {},
     onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
-    onRefreshHealthMetrics: () -> Unit = {},
+    onRefreshHealthMetrics: (Boolean) -> Unit = {},
+    onRefreshHealthMetricsIfStale: () -> Unit = {},
     onConnectHealthConnect: () -> Unit = {},
     onQuickTapBedtimeSpotify: () -> Unit = {},
     onPlayBedtimeSpotifyPlaylist: (SpotifySleepPlaylist) -> Unit = {},
@@ -3144,7 +3145,6 @@ fun HomeScreen(
                 val nextExpanded = !isHealthPillExpanded
                 if (nextExpanded) {
                     emptySpaceMenuExpanded = false
-                    onRefreshHealthMetrics()
                 }
                 isHealthPillExpanded = nextExpanded
             },
@@ -3152,6 +3152,8 @@ fun HomeScreen(
             onPersistPosition = onPersistHealthEdgePillPosition,
             onConnectHealthConnect = onConnectHealthConnect,
             onOverlayBoundsChanged = { bounds -> healthEdgePillBoundsInRoot = bounds },
+            onRefreshHealthMetrics = onRefreshHealthMetrics,
+            onRefreshHealthMetricsIfStale = onRefreshHealthMetricsIfStale,
         )
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&

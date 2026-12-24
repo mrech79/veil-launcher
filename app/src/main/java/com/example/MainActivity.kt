@@ -244,7 +244,6 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshNotificationListenerStatus()
                 viewModel.refreshContactsPermission()
                 viewModel.refreshLocationPermission()
-                viewModel.refreshHealthMetrics()
                 viewModel.refreshAdaptiveContrast()
                 viewModel.onLauncherResumed()
                 viewModel.syncSystemWideStatusBarPolicy()
@@ -1157,6 +1156,7 @@ class MainActivity : ComponentActivity() {
                             onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
                             onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
                             onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
+                            onRefreshHealthMetricsIfStale = viewModel::refreshHealthMetricsIfStale,
                             onConnectHealthConnect = launchHealthConnectFlow,
                             onQuickTapBedtimeSpotify = {
                                 val defaultPlaylist = viewModel.resolveDefaultSpotifySleepPlaylist()

@@ -90,6 +90,7 @@ import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthEdgeSide
 import com.example.model.HealthMetricType
 import com.example.model.HealthMetricsSnapshot
+import com.example.ui.rememberIsForegroundInteractive
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -103,6 +104,9 @@ import com.example.ui.theme.veilSurface
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+private const val HEALTH_OPEN_REFRESH_INTERVAL_MS = 60_000L
 
 private val StepsEmerald = Color(0xFF22C55E)
 private val HeartRed = Color(0xFFEF4444)
@@ -234,6 +238,8 @@ fun HealthEdgePillOverlay(
     onPersistPosition: (side: String, offsetYFraction: Float) -> Unit,
     onConnectHealthConnect: () -> Unit,
     onOverlayBoundsChanged: (List<Rect>) -> Unit,
+    onRefreshHealthMetrics: (Boolean) -> Unit = {},
+    onRefreshHealthMetricsIfStale: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!visible) {
@@ -241,6 +247,20 @@ fun HealthEdgePillOverlay(
             onOverlayBoundsChanged(emptyList())
         }
         return
+    }
+
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    val latestOnRefreshHealthMetrics by rememberUpdatedState(onRefreshHealthMetrics)
+    val latestOnRefreshHealthMetricsIfStale by rememberUpdatedState(onRefreshHealthMetricsIfStale)
+
+    LaunchedEffect(visible, isExpanded, isForegroundInteractive) {
+        if (visible && isExpanded && isForegroundInteractive) {
+            latestOnRefreshHealthMetricsIfStale()
+            while (true) {
+                delay(HEALTH_OPEN_REFRESH_INTERVAL_MS)
+                latestOnRefreshHealthMetrics(true)
+            }
+        }
     }
 
     BackHandler(enabled = isExpanded) {
