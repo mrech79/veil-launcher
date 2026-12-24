@@ -36,10 +36,10 @@ object AdaptiveNightDimming {
     private const val MS_PER_DAY = 86_400_000L
 
     // Natural moonlit midnight-navy ceiling alphas (mid-lower foreground stays lightest so details stay crisp)
-    private const val MAX_ALPHA_TOP = 0.52f
-    private const val MAX_ALPHA_UPPER_MID = 0.42f
-    private const val MAX_ALPHA_LOWER_MID = 0.34f
-    private const val MAX_ALPHA_BOTTOM = 0.44f
+    private const val MAX_ALPHA_TOP = 0.42f
+    private const val MAX_ALPHA_UPPER_MID = 0.32f
+    private const val MAX_ALPHA_LOWER_MID = 0.24f
+    private const val MAX_ALPHA_BOTTOM = 0.34f
 
     val GRADIENT_STOPS = floatArrayOf(0f, 0.38f, 0.72f, 1f)
 
