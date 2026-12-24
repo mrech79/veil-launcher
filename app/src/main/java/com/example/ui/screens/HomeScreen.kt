@@ -180,6 +180,7 @@ import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.MiniGlassSmokeOrb
 import com.example.ui.components.MonochromeAppIcon
 import com.example.service.VeilNotificationListener
+import com.example.service.VeilWallpaperService
 import com.example.ui.components.NotificationBoxSelection
 import com.example.ui.components.OrbNotificationBoxOverlay
 import com.example.ui.components.QuickReplyContactBubblesOverlay
@@ -228,6 +229,7 @@ import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilAmbientBackdropWispsLayer
 import com.example.ui.theme.VeilOvercastBackdropTint
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
@@ -647,7 +649,19 @@ fun HomeScreen(
         !hasExpandedFolder &&
         state.shadeStage == 0 &&
         !state.isEdgePanelOpen
-    val isSmokeBoxOpen = isOrbNotificationBoxVisible || isMessageBubbleBoxVisible
+    val isAnyNotificationBoxOpen = isOrbNotificationBoxVisible ||
+        (isRadialMenuOpen && radialGestureState.isNotificationBoxOpen)
+    val isSmokeBoxOpen = isAnyNotificationBoxOpen || isMessageBubbleBoxVisible
+
+    DisposableEffect(isSmokeBoxOpen, state.isVeilLiveWallpaperActive) {
+        val shouldSuspendService = isSmokeBoxOpen && state.isVeilLiveWallpaperActive
+        VeilWallpaperService.setOverlaySuspended(shouldSuspendService)
+        onDispose {
+            if (shouldSuspendService) {
+                VeilWallpaperService.setOverlaySuspended(false)
+            }
+        }
+    }
 
     val radialBgBlurDp by animateFloatAsState(
         targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen || isSmokeBoxOpen) {
@@ -669,15 +683,7 @@ fun HomeScreen(
     )
 
     val smokeBoxOvercastScrimAlpha by animateFloatAsState(
-        targetValue = if (isSmokeBoxOpen) {
-            if (adaptiveContrast.isOverrideActive) {
-                0.58f
-            } else {
-                0.48f + adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f) * 0.14f
-            }
-        } else {
-            0f
-        },
+        targetValue = if (isSmokeBoxOpen) 0.75f else 0f,
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "smoke_box_overcast_scrim_alpha",
     )
@@ -2468,17 +2474,13 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 0.92f),
-                                    0.48f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 1.04f),
-                                    1.00f to VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha * 0.96f),
-                                ),
-                            ),
-                        )
+                        .background(VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha))
                         .testTag("smoke_box_overcast_scrim"),
-                )
+                ) {
+                    VeilAmbientBackdropWispsLayer(
+                        alpha = (smokeBoxOvercastScrimAlpha / 0.75f).coerceIn(0f, 1f),
+                    )
+                }
             }
 
             // Veil Orb circular floating control unlocked for full-screen 2D positioning within safe bounds
@@ -3215,8 +3217,6 @@ fun HomeScreen(
         } else {
             heldQuickReplyBubblesForExit
         }
-        val isAnyNotificationBoxOpen = isOrbNotificationBoxVisible ||
-            (isRadialMenuOpen && radialGestureState.isNotificationBoxOpen)
         val showQuickReplyBubbles = (
             state.preferences.quickReplyBubblesEnabled ||
                 state.expandedContactBubbleId != null ||

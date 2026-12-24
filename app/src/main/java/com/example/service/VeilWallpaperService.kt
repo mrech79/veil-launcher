@@ -267,6 +267,7 @@ class VeilWallpaperService : WallpaperService() {
             renderThread = thread
             renderHandler = Handler(thread.looper)
             registerReceivers()
+            overlaySuspendListeners.add(overlaySuspendListener)
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
@@ -351,6 +352,7 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             super.onDestroy()
+            overlaySuspendListeners.remove(overlaySuspendListener)
             activeEngines.remove(this)
             visible = false
             screenInteractive = false
@@ -410,7 +412,19 @@ class VeilWallpaperService : WallpaperService() {
             return interactive
         }
 
-        private fun canRenderActively(): Boolean = visible && isScreenCurrentlyInteractive()
+        private val overlaySuspendListener: (Boolean) -> Unit = { suspended ->
+            if (suspended) {
+                hardStopRendering()
+            } else if (canRenderActively()) {
+                resumeRenderingIfActive(
+                    forceSpecReload = false,
+                    weatherSyncCooldownMs = null,
+                )
+            }
+        }
+
+        private fun canRenderActively(): Boolean =
+            visible && isScreenCurrentlyInteractive() && !isOverlaySuspended
 
         private fun hardStopRendering() {
             stopLiveSeasonalLoop()
@@ -1120,6 +1134,16 @@ class VeilWallpaperService : WallpaperService() {
         internal const val UNLOCK_WEATHER_SYNC_COOLDOWN_MS = 5L * 60L * 1000L
         internal const val PERIODIC_WEATHER_SYNC_COOLDOWN_MS = 15L * 60L * 1000L
         internal const val STATIC_NIGHT_DIMMING_REFRESH_MS = 30_000L
+
+        @Volatile
+        private var isOverlaySuspended: Boolean = false
+        private val overlaySuspendListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+        fun setOverlaySuspended(suspended: Boolean) {
+            if (isOverlaySuspended == suspended) return
+            isOverlaySuspended = suspended
+            overlaySuspendListeners.forEach { listener -> listener(suspended) }
+        }
 
         fun computeFrameDeltaSec(
             previousFrameNanos: Long,

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -24,11 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +49,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -75,27 +73,22 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
-import com.example.ui.theme.UnreadFolderOrange
-import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilGenieTransitionContainer
-import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilNotificationAmberHighlight
+import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.drawRadialSmokeRingBurst
 import com.example.ui.theme.resolveVeilGlassSmokePalette
-import com.example.ui.theme.veilGlassSmokeSurface
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Standalone Veil Orb Notification Box overlay using Part 2's orange glassy mystic-smoke
- * surface and genie open/close animations.
+ * Frameless standalone Veil Orb notification stack overlay floating individual 3D frosted amber
+ * glass pills directly inside the billowing orange mystic-smoke plume emerging from the orb.
  *
- * Mirrors the App Bubble Notification Box behavior:
- * - Groups notifications by app (or by conversation when a single app has alerts).
- * - Swiping an individual row clears only that notification/group.
- * - Includes a Dismiss All button at the bottom.
- * - Closes with the genie-back-in-the-bottle animation on:
- *   (1) opening a notification, (2) tapping Dismiss All, (3) swiping up from the bottom
- *   of the box, or (4) tapping outside the box (plus system back / clearing the last alert).
+ * - No outer bounding container, header, handle, border, or instructional text.
+ * - Swiping an individual notification away keeps the remaining cards open, auto-closing only
+ *   when zero notifications remain.
+ * - Includes a highly transparent frosted amber glass Dismiss All pill at the bottom.
  */
 @Composable
 fun OrbNotificationBoxOverlay(
@@ -137,7 +130,7 @@ fun OrbNotificationBoxOverlay(
     var tapBurstCenterLocalPx by remember { mutableStateOf<Offset?>(null) }
     val tapBurstProgress = remember { Animatable(0f) }
 
-    // Absorb all unconsumed vertical scroll/fling deltas inside the box so scrolling never
+    // Absorb all unconsumed vertical scroll/fling deltas inside the stack so scrolling never
     // bubbles out to the launcher's All Apps swipe-up or shade swipe-down gestures.
     val consumeVerticalScrollConnection = remember {
         object : NestedScrollConnection {
@@ -154,11 +147,10 @@ fun OrbNotificationBoxOverlay(
         }
     }
 
-    val boxTitle = stringResource(R.string.orb_notif_box_title)
-    val currentModel = remember(notifications, boxTitle) {
+    val currentModel = remember(notifications) {
         buildExpandedNotificationBoxModel(
             sourceSlotId = "orb_notification_box",
-            headerTitle = boxTitle,
+            headerTitle = "",
             notifications = notifications,
         )
     }
@@ -222,7 +214,7 @@ fun OrbNotificationBoxOverlay(
             density = density.density,
             safeInsets = safeInsets,
             anchorRadiusDp = 30f,
-            clearanceAboveTopDp = 64f,
+            clearanceAboveTopDp = 62f,
         )
     }
     if (visible) {
@@ -230,12 +222,12 @@ fun OrbNotificationBoxOverlay(
     }
     val boxBounds = (if (visible) computedBounds else heldBounds) ?: computedBounds
     val topSafeYPx = maxOf(with(density) { 16.dp.toPx() }, safeInsets.topPx + with(density) { 12.dp.toPx() })
-    val maxBoxHeightDp = with(density) {
-        val minBoxHeightPx = 160.dp.toPx()
-        (boxBounds.bottom - topSafeYPx).coerceAtLeast(minBoxHeightPx).toDp()
-    }.coerceAtMost(356.dp)
-    val maxListHeightDp = (maxBoxHeightDp - 124.dp).coerceIn(96.dp, 224.dp)
-    var measuredBoxHeightPx by remember { mutableIntStateOf(0) }
+    val maxStackHeightDp = with(density) {
+        val minHeightPx = 140.dp.toPx()
+        (boxBounds.bottom - topSafeYPx).coerceAtLeast(minHeightPx).toDp()
+    }.coerceAtMost(420.dp)
+    val maxListHeightDp = (maxStackHeightDp - 68.dp).coerceIn(96.dp, 340.dp)
+    var measuredStackHeightPx by remember { mutableIntStateOf(0) }
 
     Box(
         modifier = modifier
@@ -248,7 +240,7 @@ fun OrbNotificationBoxOverlay(
             }
             .testTag("orb_notification_box_overlay"),
     ) {
-        // Close trigger (4): tapping outside the box closes it with genie exit animation
+        // Tapping outside the floating pills closes the stack with the genie exit animation
         if (visible) {
             Box(
                 modifier = Modifier
@@ -276,20 +268,42 @@ fun OrbNotificationBoxOverlay(
             },
         ) { genieModifier ->
             val widthDp = with(density) { boxBounds.width.toDp() }
-            val boxShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
             val primaryInk = Color(0xFFFFF8F0)
-            val mutedInk = primaryInk.copy(alpha = 0.76f)
             val swipeUpCloseThresholdPx = with(density) { 54.dp.toPx() }
             var dragUpOffsetPx by remember(visible) { mutableFloatStateOf(0f) }
 
-            val dismissAllBg = UnreadFolderOrange.copy(alpha = 0.34f)
-            val dismissAllBorder = Color(0xFFFFC86E).copy(alpha = 0.58f)
-            val dismissAllSheen = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFFFDFA0).copy(alpha = 0.14f),
-                    Color.Transparent,
+            val dismissAllShape = RoundedCornerShape(22.dp)
+            val dismissAllFillBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to VeilNotificationAmberHighlight.copy(alpha = 0.28f),
+                    0.50f to VeilNotificationOrangeCore.copy(alpha = 0.24f),
+                    1.00f to Color(0xFF3A1B06).copy(alpha = 0.34f),
                 ),
             )
+            val dismissAllSheenBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFFFF0D2).copy(alpha = 0.22f),
+                    0.45f to Color(0xFFFFD898).copy(alpha = 0.06f),
+                    1.00f to Color.Transparent,
+                ),
+            )
+            val dismissAllBorder = BorderStroke(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFFFE4A8).copy(alpha = 0.72f),
+                        VeilNotificationAmberHighlight.copy(alpha = 0.56f),
+                        Color(0xFFFFB452).copy(alpha = 0.42f),
+                    ),
+                ),
+            )
+            val tightTextShadow = remember {
+                Shadow(
+                    color = Color.Black.copy(alpha = 0.62f),
+                    offset = Offset(0f, 1f),
+                    blurRadius = 4f,
+                )
+            }
             val totalCount = activeModel.allAlertsToClear.size
             val dismissAllLabel = if (totalCount > 1) {
                 stringResource(R.string.orb_notif_dismiss_all_count, totalCount)
@@ -297,7 +311,7 @@ fun OrbNotificationBoxOverlay(
                 stringResource(R.string.orb_notif_dismiss_all)
             }
 
-            // Close trigger (3): swipe up from the bottom handle / Dismiss All region closes box
+            // Invisible upward drag close support anchored to the bottom button region
             val swipeUpToCloseModifier = Modifier.pointerInput(visible) {
                 if (!visible) return@pointerInput
                 detectVerticalDragGestures(
@@ -323,15 +337,14 @@ fun OrbNotificationBoxOverlay(
                 )
             }
 
-            Surface(
-                shape = boxShape,
-                color = Color.Transparent,
-                border = null,
-                shadowElevation = 0.dp,
+            // Frameless floating stack directly over the billowing amber smoke column
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = genieModifier
                     .offset {
-                        val effectiveHeightPx = if (measuredBoxHeightPx > 0) {
-                            measuredBoxHeightPx.toFloat()
+                        val effectiveHeightPx = if (measuredStackHeightPx > 0) {
+                            measuredStackHeightPx.toFloat()
                         } else {
                             boxBounds.height
                         }
@@ -346,204 +359,117 @@ fun OrbNotificationBoxOverlay(
                         alpha = 1f - dragProgress * 0.22f
                     }
                     .width(widthDp)
-                    .heightIn(max = maxBoxHeightDp)
+                    .heightIn(max = maxStackHeightDp)
                     .onSizeChanged { size ->
-                        if (size.height > 0 && size.height != measuredBoxHeightPx) {
-                            measuredBoxHeightPx = size.height
+                        if (size.height > 0 && size.height != measuredStackHeightPx) {
+                            measuredStackHeightPx = size.height
                         }
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
                     .nestedScroll(consumeVerticalScrollConnection)
-                    .pointerInput(visible) {
-                        if (!visible) return@pointerInput
-                        detectVerticalDragGestures(
-                            onVerticalDrag = { change, _ -> change.consume() },
-                        )
-                    }
-                    .veilGlassSmokeSurface(
-                        tier = VeilSurfaceTier.OVERLAY,
-                        isNotificationOrange = true,
-                        componentKey = VeilComponentKeys.NOTIFICATIONS,
-                        shape = boxShape,
-                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
-                    )
                     .testTag("orb_notification_box"),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(UnreadFolderOrange),
-                        )
-                        Text(
-                            text = activeModel.headerTitle.uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 11.5.sp,
-                                letterSpacing = 0.9.sp,
-                            ),
-                            color = primaryInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    if (activeModel.displayedNotifications.isEmpty()) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 22.dp)
-                                .then(swipeUpToCloseModifier)
-                                .testTag("orb_notification_box_empty"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsNone,
-                                contentDescription = null,
-                                tint = mutedInk,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.orb_notif_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = mutedInk,
-                                maxLines = 1,
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .heightIn(max = maxListHeightDp)
-                                .testTag("orb_notification_box_list"),
-                        ) {
-                            items(
-                                items = activeModel.displayedNotifications,
-                                key = { it.sbnKey },
-                            ) { item ->
-                                val groupedForRow = activeModel.groupedAlertsBySbnKey[item.sbnKey]
-                                    .orEmpty()
-                                    .ifEmpty { listOf(item) }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onGloballyPositioned { coords ->
-                                            if (coords.isAttached) {
-                                                rowCenterInRootByKey[item.sbnKey] = coords.boundsInRoot().center
-                                            }
-                                        },
-                                ) {
-                                    SwipeableRadialNotificationRow(
-                                        item = item,
-                                        isSelected = false,
-                                        isSwipeEnabled = visible,
-                                        groupedCount = groupedForRow.size,
-                                        primaryInkColor = primaryInk,
-                                        accentColor = accentColor,
-                                        notificationPreviewPrivacy = notificationPreviewPrivacy,
-                                        appPackIcon = appPackIcons[item.app.componentKey],
-                                        useMonochromeIcons = useMonochromeIcons,
-                                        onOpen = {
-                                            val rowCenterRoot = rowCenterInRootByKey[item.sbnKey] ?: boxBounds.center
-                                            tapBurstCenterLocalPx = rowCenterRoot - overlayRootOriginPx
-                                            scope.launch {
-                                                tapBurstProgress.snapTo(0f)
-                                                tapBurstProgress.animateTo(
-                                                    targetValue = 1f,
-                                                    animationSpec = tween(durationMillis = 340),
-                                                )
-                                                tapBurstCenterLocalPx = null
-                                            }
-                                            onOpenNotification(item, groupedForRow)
-                                        },
-                                        onDismiss = { onDismissNotificationItems(groupedForRow) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Bottom area: Dismiss All button + subtle drag handle pill for swipe-up-to-close
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                if (activeModel.displayedNotifications.isNotEmpty()) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(swipeUpToCloseModifier)
-                            .testTag("orb_notification_box_bottom_handle"),
+                            .weight(1f, fill = false)
+                            .heightIn(max = maxListHeightDp)
+                            .testTag("orb_notification_box_list"),
                     ) {
-                        if (activeModel.displayedNotifications.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = dismissAllBg,
-                                border = BorderStroke(1.dp, dismissAllBorder),
-                                shadowElevation = 0.dp,
+                        items(
+                            items = activeModel.displayedNotifications,
+                            key = { it.sbnKey },
+                        ) { item ->
+                            val groupedForRow = activeModel.groupedAlertsBySbnKey[item.sbnKey]
+                                .orEmpty()
+                                .ifEmpty { listOf(item) }
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .clickable { onDismissAll() }
-                                    .testTag("orb_notification_box_dismiss_all_button"),
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.isAttached) {
+                                            rowCenterInRootByKey[item.sbnKey] = coords.boundsInRoot().center
+                                        }
+                                    },
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(dismissAllSheen)
-                                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ClearAll,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = dismissAllLabel,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                SwipeableRadialNotificationRow(
+                                    item = item,
+                                    isSelected = false,
+                                    isSwipeEnabled = visible,
+                                    groupedCount = groupedForRow.size,
+                                    primaryInkColor = primaryInk,
+                                    accentColor = accentColor,
+                                    notificationPreviewPrivacy = notificationPreviewPrivacy,
+                                    appPackIcon = appPackIcons[item.app.componentKey],
+                                    useMonochromeIcons = useMonochromeIcons,
+                                    isFreestanding = true,
+                                    onOpen = {
+                                        val rowCenterRoot = rowCenterInRootByKey[item.sbnKey] ?: boxBounds.center
+                                        tapBurstCenterLocalPx = rowCenterRoot - overlayRootOriginPx
+                                        scope.launch {
+                                            tapBurstProgress.snapTo(0f)
+                                            tapBurstProgress.animateTo(
+                                                targetValue = 1f,
+                                                animationSpec = tween(durationMillis = 340),
+                                            )
+                                            tapBurstCenterLocalPx = null
+                                        }
+                                        onOpenNotification(item, groupedForRow)
+                                    },
+                                    onDismiss = { onDismissNotificationItems(groupedForRow) },
+                                )
                             }
                         }
+                    }
 
-                        // Subtle bottom drag bar visual cue for swipe-up close gesture
-                        Box(
+                    // Highly transparent frosted amber glass Dismiss All pill floating at stack base
+                    Surface(
+                        shape = dismissAllShape,
+                        color = Color.Transparent,
+                        border = dismissAllBorder,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .minimumInteractiveComponentSize()
+                            .then(swipeUpToCloseModifier)
+                            .clip(dismissAllShape)
+                            .background(dismissAllFillBrush)
+                            .background(dismissAllSheenBrush)
+                            .clickable { onDismissAll() }
+                            .testTag("orb_notification_box_dismiss_all_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .padding(top = 2.dp, bottom = 1.dp)
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.42f)),
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ClearAll,
+                                contentDescription = null,
+                                tint = Color(0xFFFFF8EC),
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = dismissAllLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 12.5.sp,
+                                    shadow = tightTextShadow,
+                                ),
+                                color = Color(0xFFFFF8EC),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Outward radial smoke-ring burst centered on the tapped notification row (frame 00:05)
+        // Outward radial smoke-ring burst centered on the tapped notification pill
         val activeBurstCenter = tapBurstCenterLocalPx
         if (activeBurstCenter != null && tapBurstProgress.value > 0.005f && tapBurstProgress.value < 0.995f) {
             Canvas(

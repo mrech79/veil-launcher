@@ -914,7 +914,6 @@
     <string name="radial_notif_clear_app_cd">Clear alerts for %1$s</string>
     <string name="radial_notif_dismiss_label">Dismiss</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
-    <string name="orb_notif_box_title">Notifications</string>
     <string name="orb_notif_dismiss_all">Dismiss All</string>
     <string name="orb_notif_dismiss_all_count">Dismiss All (%1$d)</string>
     <string name="orb_notif_empty">No active notifications</string>

@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -3336,6 +3337,7 @@ private fun RadialNotificationStackRow(
     groupedCount: Int = 1,
     showPerAppClearAction: Boolean = false,
     onClearRow: (() -> Unit)? = null,
+    isFreestanding: Boolean = false,
 ) {
     val rowScale by animateFloatAsState(
         targetValue = if (isSelected) 1.03f else 1.0f,
@@ -3361,7 +3363,18 @@ private fun RadialNotificationStackRow(
         ),
         label = "radial_notif_row_pop_${item.sbnKey}",
     )
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = RoundedCornerShape(if (isFreestanding) 18.dp else 14.dp)
+    val tightTextShadow = remember(isFreestanding) {
+        if (isFreestanding) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.62f),
+                offset = Offset(0f, 1f),
+                blurRadius = 4f,
+            )
+        } else {
+            null
+        }
+    }
     val displayTitle = when (notificationPreviewPrivacy) {
         NotificationPreviewPrivacy.DOT_ONLY -> item.app.label
         NotificationPreviewPrivacy.APP_NAME_ONLY -> item.app.label
@@ -3390,6 +3403,7 @@ private fun RadialNotificationStackRow(
                 shape = rowShape,
                 isNotificationOrange = true,
                 isHighlighted = isSelected,
+                isFreestanding = isFreestanding,
             )
             .clickable(onClick = onClick)
             .testTag("radial_notification_item_${item.sbnKey}"),
@@ -3446,6 +3460,7 @@ private fun RadialNotificationStackRow(
                         text = displayTitle,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 12.5.sp,
+                            shadow = tightTextShadow,
                         ),
                         color = primaryInkColor,
                         maxLines = 1,
@@ -3477,8 +3492,9 @@ private fun RadialNotificationStackRow(
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
+                        shadow = tightTextShadow,
                     ),
-                    color = primaryInkColor.copy(alpha = if (isSelected) 0.94f else 0.74f),
+                    color = primaryInkColor.copy(alpha = if (isSelected) 0.94f else if (isFreestanding) 0.84f else 0.74f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -4092,6 +4108,7 @@ internal fun SwipeableRadialNotificationRow(
     useMonochromeIcons: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    isFreestanding: Boolean = false,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -4207,7 +4224,7 @@ internal fun SwipeableRadialNotificationRow(
                         translationX = offsetX.value
                         alpha = rowAlpha
                         clip = dragProgress > 0.02f || isDismissing
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(if (isFreestanding) 18.dp else 14.dp)
                     },
             ) {
                 RadialNotificationStackRow(
@@ -4222,6 +4239,7 @@ internal fun SwipeableRadialNotificationRow(
                     groupedCount = groupedCount,
                     showPerAppClearAction = isSwipeEnabled,
                     onClearRow = if (isSwipeEnabled) onDismiss else null,
+                    isFreestanding = isFreestanding,
                 )
             }
         }
