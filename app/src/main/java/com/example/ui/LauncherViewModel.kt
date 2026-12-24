@@ -927,6 +927,7 @@ class LauncherViewModel(
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
             hasLocationPermission = hasLocationPermission,
+            bedtimeSpotifySlots = com.example.model.BedtimeSpotifyDefaults.toFixedSlots(prefs.spotifySleepPlaylists),
             isBedtimeSpotifyDismissedForSession = ui.isBedtimeSpotifyDismissedForSession,
             isBedtimeSpotifySettingsOpen = ui.isBedtimeSpotifySettingsOpen,
             statusMessage = ui.statusMessage,
@@ -5610,6 +5611,36 @@ class LauncherViewModel(
         }
     }
 
+    fun setBedtimeSpotifyPlaylistSlot(
+        slotIndex: Int,
+        name: String,
+        rawUrlOrUri: String,
+        setAsDefault: Boolean = false,
+        onComplete: (com.example.model.SpotifySleepPlaylist?) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val saved = prefsRepository.setBedtimeSpotifyPlaylistSlot(
+                slotIndex = slotIndex,
+                name = name,
+                rawUrlOrUri = rawUrlOrUri,
+                setAsDefault = setAsDefault,
+            )
+            onComplete(saved)
+        }
+    }
+
+    fun clearBedtimeSpotifyPlaylistSlot(slotIndex: Int) {
+        viewModelScope.launch {
+            prefsRepository.clearBedtimeSpotifyPlaylistSlot(slotIndex)
+        }
+    }
+
+    fun swapBedtimeSpotifyPlaylistSlots(fromSlotIndex: Int, toSlotIndex: Int) {
+        viewModelScope.launch {
+            prefsRepository.swapBedtimeSpotifyPlaylistSlots(fromSlotIndex, toSlotIndex)
+        }
+    }
+
     fun setBedtimeSpotifyManualOverrideEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepository.setBedtimeSpotifyManualOverrideEnabled(enabled)
@@ -5622,6 +5653,18 @@ class LauncherViewModel(
                     }
                 }
             }
+        }
+    }
+
+    fun setBedtimeSpotifyOrbPosition(horizontalBias: Float, verticalBias: Float) {
+        viewModelScope.launch {
+            prefsRepository.setBedtimeSpotifyOrbPosition(horizontalBias, verticalBias)
+        }
+    }
+
+    fun resetBedtimeSpotifyOrbPosition() {
+        viewModelScope.launch {
+            prefsRepository.setBedtimeSpotifyOrbPosition(null, null)
         }
     }
 

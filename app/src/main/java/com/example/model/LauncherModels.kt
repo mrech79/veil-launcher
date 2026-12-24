@@ -1245,11 +1245,34 @@ object QuickReplyBubbleDefaults {
     const val DEFAULT_ANCHOR_Y_FRACTION = 0.57f
 }
 
+enum class BedtimeSpotifySwipeSlot(
+    val index: Int,
+    val key: String,
+) {
+    TAP(0, "tap"),
+    DOUBLE_TAP(1, "double_tap"),
+    SWIPE_UP(2, "swipe_up"),
+    SWIPE_LEFT(3, "swipe_left"),
+    SWIPE_DOWN(4, "swipe_down"),
+    SWIPE_RIGHT(5, "swipe_right");
+
+    companion object {
+        val orderedSlots: List<BedtimeSpotifySwipeSlot> = entries.sortedBy { it.index }
+
+        fun fromIndex(index: Int): BedtimeSpotifySwipeSlot? =
+            entries.firstOrNull { it.index == index }
+
+        fun fromKey(key: String): BedtimeSpotifySwipeSlot? =
+            entries.firstOrNull { it.key == key }
+    }
+}
+
 object BedtimeSpotifyDefaults {
     const val SPOTIFY_PACKAGE_NAME = "com.spotify.music"
     const val CLIENT_ID = "00986aa9b63b4ca5bdda53331c065bbc"
     const val REDIRECT_URI = "veillauncher://callback"
-    const val MAX_PLAYLISTS = 4
+    const val SLOT_COUNT = 6
+    const val MAX_PLAYLISTS = SLOT_COUNT
 
     private val playlistIdRegex = Regex("^[A-Za-z0-9]{10,40}$")
     private val openSpotifyPlaylistRegex = Regex(
@@ -1282,6 +1305,60 @@ object BedtimeSpotifyDefaults {
 
         return null
     }
+
+    /**
+     * Migrates legacy (unslotted) playlist lists into slots 0..3 (leaving 4..5 empty) and
+     * preserves explicitly assigned unique slot indices in 0 until SLOT_COUNT.
+     */
+    fun normalizePlaylistSlots(rawPlaylists: List<SpotifySleepPlaylist>): List<SpotifySleepPlaylist> {
+        if (rawPlaylists.isEmpty()) return emptyList()
+
+        val occupied = arrayOfNulls<SpotifySleepPlaylist>(SLOT_COUNT)
+        val unslotted = mutableListOf<SpotifySleepPlaylist>()
+        val seenIds = mutableSetOf<String>()
+
+        for (item in rawPlaylists) {
+            val cleanName = item.name.trim()
+            val normalizedUri = parsePlaylistUri(item.spotifyUri) ?: continue
+            if (cleanName.isEmpty() || !seenIds.add(item.id)) continue
+            val sanitized = item.copy(
+                name = cleanName,
+                spotifyUri = normalizedUri,
+            )
+            val rawSlot = sanitized.slotIndex
+            if (rawSlot != null && rawSlot in 0 until SLOT_COUNT && occupied[rawSlot] == null) {
+                occupied[rawSlot] = sanitized.copy(slotIndex = rawSlot)
+            } else {
+                unslotted.add(sanitized.copy(slotIndex = null))
+            }
+        }
+
+        var nextFree = 0
+        for (item in unslotted) {
+            while (nextFree < SLOT_COUNT && occupied[nextFree] != null) {
+                nextFree++
+            }
+            if (nextFree >= SLOT_COUNT) break
+            occupied[nextFree] = item.copy(slotIndex = nextFree)
+            nextFree++
+        }
+
+        return occupied.filterNotNull()
+    }
+
+    /**
+     * Expands saved playlists into a fixed 6-element list aligned with [BedtimeSpotifySwipeSlot].
+     */
+    fun toFixedSlots(rawPlaylists: List<SpotifySleepPlaylist>): List<SpotifySleepPlaylist?> {
+        val slots = MutableList<SpotifySleepPlaylist?>(SLOT_COUNT) { null }
+        normalizePlaylistSlots(rawPlaylists).forEach { playlist ->
+            val idx = playlist.slotIndex ?: return@forEach
+            if (idx in 0 until SLOT_COUNT) {
+                slots[idx] = playlist
+            }
+        }
+        return slots
+    }
 }
 
 @Immutable
@@ -1290,6 +1367,7 @@ data class SpotifySleepPlaylist(
     val id: String,
     val name: String,
     val spotifyUri: String,
+    val slotIndex: Int? = null,
 )
 
 object HealthEdgeSide {
@@ -1513,6 +1591,8 @@ data class LauncherPreferences(
     val defaultSpotifySleepPlaylistId: String? = null,
     val bedtimeSpotifyEnabled: Boolean = true,
     val isBedtimeSpotifyManualOverrideEnabled: Boolean = false,
+    val bedtimeSpotifyOrbHorizontalBias: Float? = null,
+    val bedtimeSpotifyOrbVerticalBias: Float? = null,
     val wakeUpAlarmEnabled: Boolean = false,
     val wakeUpAlarmHour: Int = 7,
     val wakeUpAlarmMinute: Int = 0,
@@ -1658,6 +1738,8 @@ data class LauncherBackupSnapshot(
     val defaultSpotifySleepPlaylistId: String? = null,
     val bedtimeSpotifyEnabled: Boolean = true,
     val isBedtimeSpotifyManualOverrideEnabled: Boolean = false,
+    val bedtimeSpotifyOrbHorizontalBias: Float? = null,
+    val bedtimeSpotifyOrbVerticalBias: Float? = null,
     val wakeUpAlarmEnabled: Boolean = false,
     val wakeUpAlarmHour: Int = 7,
     val wakeUpAlarmMinute: Int = 0,
@@ -1851,6 +1933,7 @@ data class LauncherUiState(
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val placePredictions: List<PlacePredictionItem> = emptyList(),
     val hasLocationPermission: Boolean = false,
+    val bedtimeSpotifySlots: List<SpotifySleepPlaylist?> = List(BedtimeSpotifyDefaults.SLOT_COUNT) { null },
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
     val statusMessage: String? = null,

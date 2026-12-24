@@ -247,6 +247,8 @@ class LauncherPreferencesRepository(
         val DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID = stringPreferencesKey("default_spotify_sleep_playlist_id")
         val BEDTIME_SPOTIFY_ENABLED = booleanPreferencesKey("bedtime_spotify_enabled")
         val BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED = booleanPreferencesKey("bedtime_spotify_manual_override_enabled")
+        val BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS = floatPreferencesKey("bedtime_spotify_orb_horizontal_bias")
+        val BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS = floatPreferencesKey("bedtime_spotify_orb_vertical_bias")
         val WAKE_UP_ALARM_ENABLED = booleanPreferencesKey("wake_up_alarm_enabled")
         val WAKE_UP_ALARM_HOUR = intPreferencesKey("wake_up_alarm_hour")
         val WAKE_UP_ALARM_MINUTE = intPreferencesKey("wake_up_alarm_minute")
@@ -581,13 +583,17 @@ class LauncherPreferencesRepository(
             ),
             googlePlacesApiKey = prefs[Keys.GOOGLE_PLACES_API_KEY]?.trim().orEmpty(),
             placesUseLocationBias = prefs[Keys.PLACES_USE_LOCATION_BIAS] ?: true,
-            spotifySleepPlaylists = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
-                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty().take(com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS),
+            spotifySleepPlaylists = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(
+                prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+                    runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+                }.orEmpty(),
+            ),
             defaultSpotifySleepPlaylistId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
                 ?.takeIf { it.isNotBlank() },
             bedtimeSpotifyEnabled = prefs[Keys.BEDTIME_SPOTIFY_ENABLED] ?: true,
             isBedtimeSpotifyManualOverrideEnabled = prefs[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] ?: false,
+            bedtimeSpotifyOrbHorizontalBias = prefs[Keys.BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS]?.coerceIn(0f, 1f),
+            bedtimeSpotifyOrbVerticalBias = prefs[Keys.BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS]?.coerceIn(0f, 1f),
             wakeUpAlarmEnabled = prefs[Keys.WAKE_UP_ALARM_ENABLED] ?: false,
             wakeUpAlarmHour = (prefs[Keys.WAKE_UP_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             wakeUpAlarmMinute = (prefs[Keys.WAKE_UP_ALARM_MINUTE] ?: 0).coerceIn(0, 59),
@@ -877,6 +883,8 @@ class LauncherPreferencesRepository(
             defaultSpotifySleepPlaylistId = current.defaultSpotifySleepPlaylistId,
             bedtimeSpotifyEnabled = current.bedtimeSpotifyEnabled,
             isBedtimeSpotifyManualOverrideEnabled = current.isBedtimeSpotifyManualOverrideEnabled,
+            bedtimeSpotifyOrbHorizontalBias = current.bedtimeSpotifyOrbHorizontalBias,
+            bedtimeSpotifyOrbVerticalBias = current.bedtimeSpotifyOrbVerticalBias,
             wakeUpAlarmEnabled = current.wakeUpAlarmEnabled,
             wakeUpAlarmHour = current.wakeUpAlarmHour,
             wakeUpAlarmMinute = current.wakeUpAlarmMinute,
@@ -1147,15 +1155,9 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             )
             prefs[Keys.PLACES_USE_LOCATION_BIAS] = parsed.placesUseLocationBias
-            val sanitizedPlaylists = parsed.spotifySleepPlaylists
-                .mapNotNull { item ->
-                    val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(item.spotifyUri)
-                        ?: return@mapNotNull null
-                    val cleanName = item.name.trim().ifEmpty { return@mapNotNull null }
-                    item.copy(name = cleanName, spotifyUri = normalizedUri)
-                }
-                .distinctBy { it.id }
-                .take(com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS)
+            val sanitizedPlaylists = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(
+                parsed.spotifySleepPlaylists,
+            )
             prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(sanitizedPlaylists)
             val validDefaultId = parsed.defaultSpotifySleepPlaylistId
                 ?.takeIf { defId -> sanitizedPlaylists.any { it.id == defId } }
@@ -1167,6 +1169,10 @@ class LauncherPreferencesRepository(
             }
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = parsed.bedtimeSpotifyEnabled
             prefs[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] = parsed.isBedtimeSpotifyManualOverrideEnabled
+            if (parsed.bedtimeSpotifyOrbHorizontalBias == null) prefs.remove(Keys.BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS)
+            else prefs[Keys.BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS] = parsed.bedtimeSpotifyOrbHorizontalBias.coerceIn(0f, 1f)
+            if (parsed.bedtimeSpotifyOrbVerticalBias == null) prefs.remove(Keys.BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS)
+            else prefs[Keys.BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS] = parsed.bedtimeSpotifyOrbVerticalBias.coerceIn(0f, 1f)
             prefs[Keys.WAKE_UP_ALARM_ENABLED] = parsed.wakeUpAlarmEnabled
             prefs[Keys.WAKE_UP_ALARM_HOUR] = parsed.wakeUpAlarmHour.coerceIn(0, 23)
             prefs[Keys.WAKE_UP_ALARM_MINUTE] = parsed.wakeUpAlarmMinute.coerceIn(0, 59)
@@ -2641,6 +2647,13 @@ class LauncherPreferencesRepository(
         }
     }
 
+    private fun readNormalizedSpotifyPlaylists(prefs: Preferences): MutableList<SpotifySleepPlaylist> {
+        val raw = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+            runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+        return com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(raw).toMutableList()
+    }
+
     suspend fun addSpotifySleepPlaylist(
         name: String,
         rawUrlOrUri: String,
@@ -2653,9 +2666,7 @@ class LauncherPreferencesRepository(
 
         var addedOrUpdated: SpotifySleepPlaylist? = null
         context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
-                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty().toMutableList()
+            val current = readNormalizedSpotifyPlaylists(prefs)
 
             val existingIdx = current.indexOfFirst {
                 it.spotifyUri.equals(normalizedUri, ignoreCase = true)
@@ -2668,22 +2679,25 @@ class LauncherPreferencesRepository(
                 current[existingIdx] = updated
                 addedOrUpdated = updated
             } else {
-                if (current.size >= com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS) {
-                    return@edit
-                }
+                val usedSlots = current.mapNotNull { it.slotIndex }.toSet()
+                val freeSlot = (0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT)
+                    .firstOrNull { it !in usedSlots }
+                    ?: return@edit
                 val created = SpotifySleepPlaylist(
                     id = "sp_${UUID.randomUUID()}",
                     name = cleanName,
                     spotifyUri = normalizedUri,
+                    slotIndex = freeSlot,
                 )
                 current.add(created)
                 addedOrUpdated = created
             }
 
             val saved = addedOrUpdated ?: return@edit
-            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(current)
+            val normalized = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(current)
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(normalized)
             val currentDefaultId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
-            val hasValidDefault = currentDefaultId != null && current.any { it.id == currentDefaultId }
+            val hasValidDefault = currentDefaultId != null && normalized.any { it.id == currentDefaultId }
             if (setAsDefault || !hasValidDefault) {
                 prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = saved.id
             }
@@ -2691,11 +2705,97 @@ class LauncherPreferencesRepository(
         return addedOrUpdated
     }
 
+    suspend fun setBedtimeSpotifyPlaylistSlot(
+        slotIndex: Int,
+        name: String,
+        rawUrlOrUri: String,
+        setAsDefault: Boolean = false,
+    ): SpotifySleepPlaylist? {
+        if (slotIndex !in 0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT) return null
+        val cleanName = name.trim()
+        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(rawUrlOrUri)
+            ?: return null
+        if (cleanName.isEmpty()) return null
+
+        var savedPlaylist: SpotifySleepPlaylist? = null
+        context.launcherDataStore.edit { prefs ->
+            val current = readNormalizedSpotifyPlaylists(prefs)
+            val existingIdx = current.indexOfFirst { it.slotIndex == slotIndex }
+            val updatedItem = if (existingIdx >= 0) {
+                current[existingIdx].copy(
+                    name = cleanName,
+                    spotifyUri = normalizedUri,
+                    slotIndex = slotIndex,
+                ).also { current[existingIdx] = it }
+            } else {
+                SpotifySleepPlaylist(
+                    id = "sp_${UUID.randomUUID()}",
+                    name = cleanName,
+                    spotifyUri = normalizedUri,
+                    slotIndex = slotIndex,
+                ).also { current.add(it) }
+            }
+            savedPlaylist = updatedItem
+            val normalized = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(current)
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(normalized)
+            val currentDefaultId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
+            val hasValidDefault = currentDefaultId != null && normalized.any { it.id == currentDefaultId }
+            if (setAsDefault || !hasValidDefault) {
+                prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = updatedItem.id
+            }
+        }
+        return savedPlaylist
+    }
+
+    suspend fun clearBedtimeSpotifyPlaylistSlot(slotIndex: Int) {
+        if (slotIndex !in 0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT) return
+        context.launcherDataStore.edit { prefs ->
+            val current = readNormalizedSpotifyPlaylists(prefs)
+            val remaining = current.filterNot { it.slotIndex == slotIndex }
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(remaining)
+            val currentDefault = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
+            if (remaining.none { it.id == currentDefault }) {
+                val nextDefault = remaining.firstOrNull()?.id
+                if (nextDefault == null) {
+                    prefs.remove(Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID)
+                } else {
+                    prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = nextDefault
+                }
+            }
+        }
+    }
+
+    suspend fun swapBedtimeSpotifyPlaylistSlots(
+        fromSlotIndex: Int,
+        toSlotIndex: Int,
+    ) {
+        val validRange = 0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT
+        if (fromSlotIndex !in validRange || toSlotIndex !in validRange || fromSlotIndex == toSlotIndex) {
+            return
+        }
+        context.launcherDataStore.edit { prefs ->
+            val current = readNormalizedSpotifyPlaylists(prefs)
+            val fromIdx = current.indexOfFirst { it.slotIndex == fromSlotIndex }
+            val toIdx = current.indexOfFirst { it.slotIndex == toSlotIndex }
+            if (fromIdx < 0 && toIdx < 0) return@edit
+            if (fromIdx >= 0 && toIdx >= 0) {
+                val fromItem = current[fromIdx]
+                val toItem = current[toIdx]
+                current[fromIdx] = fromItem.copy(slotIndex = toSlotIndex)
+                current[toIdx] = toItem.copy(slotIndex = fromSlotIndex)
+            } else if (fromIdx >= 0) {
+                current[fromIdx] = current[fromIdx].copy(slotIndex = toSlotIndex)
+            } else {
+                current[toIdx] = current[toIdx].copy(slotIndex = fromSlotIndex)
+            }
+            val normalized = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(current)
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(normalized)
+        }
+    }
+
     suspend fun removeSpotifySleepPlaylist(playlistId: String) {
         context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
-                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty()
+            val current = readNormalizedSpotifyPlaylists(prefs)
             val remaining = current.filterNot { it.id == playlistId }
             prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(remaining)
             val currentDefault = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
@@ -2712,9 +2812,7 @@ class LauncherPreferencesRepository(
 
     suspend fun setDefaultSpotifySleepPlaylist(playlistId: String?) {
         context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
-                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty()
+            val current = readNormalizedSpotifyPlaylists(prefs)
             val validId = playlistId?.takeIf { target -> current.any { it.id == target } }
             if (validId == null) {
                 prefs.remove(Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID)
@@ -2730,6 +2828,18 @@ class LauncherPreferencesRepository(
 
     suspend fun setBedtimeSpotifyManualOverrideEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] = enabled }
+    }
+
+    suspend fun setBedtimeSpotifyOrbPosition(horizontalBias: Float?, verticalBias: Float?) {
+        context.launcherDataStore.edit {
+            if (horizontalBias == null || verticalBias == null) {
+                it.remove(Keys.BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS)
+                it.remove(Keys.BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS)
+            } else {
+                it[Keys.BEDTIME_SPOTIFY_ORB_HORIZONTAL_BIAS] = horizontalBias.coerceIn(0f, 1f)
+                it[Keys.BEDTIME_SPOTIFY_ORB_VERTICAL_BIAS] = verticalBias.coerceIn(0f, 1f)
+            }
+        }
     }
 
     suspend fun setWakeUpAlarmEnabled(enabled: Boolean) {

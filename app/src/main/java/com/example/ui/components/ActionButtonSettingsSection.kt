@@ -30,10 +30,16 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,25 +75,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.SpotifyConnectionState
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.BedtimeSpotifyDefaults
+import com.example.model.BedtimeSpotifySwipeSlot
 import com.example.model.HomeFolderUi
 import com.example.model.RadialFanDefaults
+import com.example.model.SpotifySleepPlaylist
 import com.example.model.VeilOrbSpecialActions
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.ui.theme.resolveBedtimeSleepTintPalette
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -111,6 +123,11 @@ fun ActionButtonSettingsContent(
     miniSearchOrbEnabled: Boolean = true,
     bedtimeSpotifyEnabled: Boolean = true,
     bedtimeSpotifyManualOverrideEnabled: Boolean = false,
+    bedtimeSpotifySlots: List<SpotifySleepPlaylist?> = List(BedtimeSpotifyDefaults.SLOT_COUNT) { null },
+    defaultSpotifySleepPlaylistId: String? = null,
+    bedtimeSpotifyOrbHorizontalBias: Float? = null,
+    bedtimeSpotifyOrbVerticalBias: Float? = null,
+    spotifyConnectionState: SpotifyConnectionState = SpotifyConnectionState.NOT_AUTHORIZED,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
@@ -130,6 +147,10 @@ fun ActionButtonSettingsContent(
     onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
+    onEditBedtimeSpotifySlot: (Int) -> Unit = {},
+    onSwapBedtimeSpotifySlots: (Int, Int) -> Unit = { _, _ -> },
+    onResetBedtimeSpotifyOrbPosition: () -> Unit = {},
+    onAuthorizeSpotify: () -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
@@ -495,6 +516,384 @@ fun ActionButtonSettingsContent(
             isAdaptiveNightActive = isAdaptiveNightActive,
             modifier = Modifier.testTag("setting_bedtime_spotify_manual_override_switch"),
         )
+    }
+
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
+    val sleepPalette = remember(wallpaperPrimaryColor) {
+        resolveBedtimeSleepTintPalette(wallpaperPrimaryColor)
+    }
+    val paddedSpotifySlots = remember(bedtimeSpotifySlots) {
+        List(BedtimeSpotifyDefaults.SLOT_COUNT) { idx -> bedtimeSpotifySlots.getOrNull(idx) }
+    }
+    val assignedSpotifyCount = remember(paddedSpotifySlots) {
+        paddedSpotifySlots.count { it != null }
+    }
+    val effectiveDefaultSpotifyId = remember(paddedSpotifySlots, defaultSpotifySleepPlaylistId) {
+        defaultSpotifySleepPlaylistId?.takeIf { targetId ->
+            paddedSpotifySlots.any { it?.id == targetId }
+        } ?: paddedSpotifySlots.firstOrNull { it != null }?.id
+    }
+    val isSpotifyOrbAtDefaultPos =
+        bedtimeSpotifyOrbHorizontalBias == null || bedtimeSpotifyOrbVerticalBias == null
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Spotify orb position (defaults symmetrically opposite the blue Quick Search orb)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .testTag("setting_bedtime_spotify_position_row"),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_position_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+            )
+            Text(
+                text = if (isSpotifyOrbAtDefaultPos) {
+                    stringResource(R.string.settings_bedtime_spotify_position_default_desc)
+                } else {
+                    stringResource(
+                        R.string.settings_bedtime_spotify_position_custom_desc,
+                        (bedtimeSpotifyOrbHorizontalBias!!.coerceIn(0f, 1f) * 100f).roundToInt(),
+                        (bedtimeSpotifyOrbVerticalBias!!.coerceIn(0f, 1f) * 100f).roundToInt(),
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+        }
+        if (!isSpotifyOrbAtDefaultPos) {
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(
+                onClick = onResetBedtimeSpotifyOrbPosition,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("setting_bedtime_spotify_reset_position"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_action_button_reset_pos_btn),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = sleepPalette.iconColor,
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 6-slot Bedtime Spotify playlist cross-pad mirroring the orange Veil Orb
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.settings_bedtime_spotify_slots_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.settings_bedtime_spotify_slots_desc, assignedSpotifyCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = mutedColor,
+            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // Top: Swipe Up (slot index 2)
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val upSlot = BedtimeSpotifySwipeSlot.SWIPE_UP
+                val upPlaylist = paddedSpotifySlots[upSlot.index]
+                CrossPadPlaylistNode(
+                    directionLabel = stringResource(bedtimeSpotifySlotLabelRes(upSlot)),
+                    playlist = upPlaylist,
+                    isDefault = upPlaylist != null && upPlaylist.id == effectiveDefaultSpotifyId,
+                    accentColor = sleepPalette.iconColor,
+                    isCenter = false,
+                    onClick = { onEditBedtimeSpotifySlot(upSlot.index) },
+                    modifier = Modifier
+                        .fillMaxWidth(0.36f)
+                        .testTag("setting_spotify_slot_${upSlot.key}"),
+                )
+            }
+
+            // Middle: Swipe Left (3) | Center 1-Tap (0) & 2-Tap (1) | Swipe Right (5)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val leftSlot = BedtimeSpotifySwipeSlot.SWIPE_LEFT
+                val leftPlaylist = paddedSpotifySlots[leftSlot.index]
+                CrossPadPlaylistNode(
+                    directionLabel = stringResource(bedtimeSpotifySlotLabelRes(leftSlot)),
+                    playlist = leftPlaylist,
+                    isDefault = leftPlaylist != null && leftPlaylist.id == effectiveDefaultSpotifyId,
+                    accentColor = sleepPalette.iconColor,
+                    isCenter = false,
+                    onClick = { onEditBedtimeSpotifySlot(leftSlot.index) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("setting_spotify_slot_${leftSlot.key}"),
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1.12f),
+                ) {
+                    val tapSlot = BedtimeSpotifySwipeSlot.TAP
+                    val tapPlaylist = paddedSpotifySlots[tapSlot.index]
+                    CrossPadPlaylistNode(
+                        directionLabel = stringResource(bedtimeSpotifySlotLabelRes(tapSlot)),
+                        playlist = tapPlaylist,
+                        isDefault = tapPlaylist != null && tapPlaylist.id == effectiveDefaultSpotifyId,
+                        accentColor = sleepPalette.iconColor,
+                        isCenter = true,
+                        minHeight = 64.dp,
+                        onClick = { onEditBedtimeSpotifySlot(tapSlot.index) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setting_spotify_slot_${tapSlot.key}"),
+                    )
+                    val doubleTapSlot = BedtimeSpotifySwipeSlot.DOUBLE_TAP
+                    val doubleTapPlaylist = paddedSpotifySlots[doubleTapSlot.index]
+                    CrossPadPlaylistNode(
+                        directionLabel = stringResource(bedtimeSpotifySlotLabelRes(doubleTapSlot)),
+                        playlist = doubleTapPlaylist,
+                        isDefault = doubleTapPlaylist != null && doubleTapPlaylist.id == effectiveDefaultSpotifyId,
+                        accentColor = sleepPalette.iconColor,
+                        isCenter = true,
+                        minHeight = 64.dp,
+                        onClick = { onEditBedtimeSpotifySlot(doubleTapSlot.index) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setting_spotify_slot_${doubleTapSlot.key}"),
+                    )
+                }
+
+                val rightSlot = BedtimeSpotifySwipeSlot.SWIPE_RIGHT
+                val rightPlaylist = paddedSpotifySlots[rightSlot.index]
+                CrossPadPlaylistNode(
+                    directionLabel = stringResource(bedtimeSpotifySlotLabelRes(rightSlot)),
+                    playlist = rightPlaylist,
+                    isDefault = rightPlaylist != null && rightPlaylist.id == effectiveDefaultSpotifyId,
+                    accentColor = sleepPalette.iconColor,
+                    isCenter = false,
+                    onClick = { onEditBedtimeSpotifySlot(rightSlot.index) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("setting_spotify_slot_${rightSlot.key}"),
+                )
+            }
+
+            // Bottom: Swipe Down (slot index 4)
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val downSlot = BedtimeSpotifySwipeSlot.SWIPE_DOWN
+                val downPlaylist = paddedSpotifySlots[downSlot.index]
+                CrossPadPlaylistNode(
+                    directionLabel = stringResource(bedtimeSpotifySlotLabelRes(downSlot)),
+                    playlist = downPlaylist,
+                    isDefault = downPlaylist != null && downPlaylist.id == effectiveDefaultSpotifyId,
+                    accentColor = sleepPalette.iconColor,
+                    isCenter = false,
+                    onClick = { onEditBedtimeSpotifySlot(downSlot.index) },
+                    modifier = Modifier
+                        .fillMaxWidth(0.36f)
+                        .testTag("setting_spotify_slot_${downSlot.key}"),
+                )
+            }
+        }
+
+        if (assignedSpotifyCount > 0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("setting_spotify_slots_reorder_list"),
+            ) {
+                BedtimeSpotifySwipeSlot.orderedSlots.forEach { slot ->
+                    val playlist = paddedSpotifySlots[slot.index] ?: return@forEach
+                    val slotLabel = stringResource(bedtimeSpotifySlotLabelRes(slot))
+                    val isDefault = playlist.id == effectiveDefaultSpotifyId
+                    val canMoveUp = slot.index > 0
+                    val canMoveDown = slot.index < BedtimeSpotifyDefaults.SLOT_COUNT - 1
+                    VeilCard(
+                        tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        contentPadding = PaddingValues(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        onClick = { onEditBedtimeSpotifySlot(slot.index) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setting_spotify_slot_row_${slot.key}"),
+                    ) {
+                        val rowContentColor = LocalContentColor.current
+                        val rowMutedColor = rowContentColor.copy(alpha = 0.72f)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = sleepPalette.iconColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_bedtime_spotify_slot_row_label,
+                                        slotLabel,
+                                        playlist.name,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = rowContentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = playlist.spotifyUri,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = rowMutedColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onSwapBedtimeSpotifySlots(slot.index, slot.index - 1) },
+                                enabled = canMoveUp,
+                                modifier = Modifier.testTag("setting_spotify_slot_move_up_${slot.key}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = stringResource(
+                                        R.string.settings_bedtime_spotify_reorder_up_cd,
+                                        playlist.name,
+                                    ),
+                                    tint = if (canMoveUp) sleepPalette.iconColor else rowMutedColor.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onSwapBedtimeSpotifySlots(slot.index, slot.index + 1) },
+                                enabled = canMoveDown,
+                                modifier = Modifier.testTag("setting_spotify_slot_move_down_${slot.key}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = stringResource(
+                                        R.string.settings_bedtime_spotify_reorder_down_cd,
+                                        playlist.name,
+                                    ),
+                                    tint = if (canMoveDown) sleepPalette.iconColor else rowMutedColor.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val isSpotifyConnected = spotifyConnectionState == SpotifyConnectionState.CONNECTED
+        val isSpotifyConnecting = spotifyConnectionState == SpotifyConnectionState.CONNECTING
+        val spotifyStatusText = when (spotifyConnectionState) {
+            SpotifyConnectionState.CONNECTED -> stringResource(R.string.bedtime_spotify_status_connected)
+            SpotifyConnectionState.CONNECTING -> stringResource(R.string.bedtime_spotify_status_connecting)
+            SpotifyConnectionState.NOT_AUTHORIZED -> stringResource(R.string.bedtime_spotify_status_not_authorized)
+        }
+        val spotifyStatusColor = when (spotifyConnectionState) {
+            SpotifyConnectionState.CONNECTED -> Color(0xFF7BE8A6)
+            SpotifyConnectionState.CONNECTING -> sleepPalette.iconColor
+            SpotifyConnectionState.NOT_AUTHORIZED -> VeilErrorSoft
+        }
+        VeilCard(
+            tier = VeilSurfaceTier.SUBTLE,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("setting_bedtime_spotify_auth_card"),
+        ) {
+            val cardContentColor = LocalContentColor.current
+            val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_auth_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cardMutedColor,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isSpotifyConnecting) {
+                            CircularProgressIndicator(
+                                color = spotifyStatusColor,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(10.dp),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(spotifyStatusColor),
+                            )
+                        }
+                        Text(
+                            text = spotifyStatusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSpotifyConnected || isSpotifyConnecting) spotifyStatusColor else cardContentColor,
+                        )
+                    }
+                }
+                VeilPillButton(
+                    onClick = onAuthorizeSpotify,
+                    enabled = !isSpotifyConnecting,
+                    tier = VeilSurfaceTier.ELEVATED,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isAdaptiveNightActive,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setting_bedtime_spotify_authorize_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_authorize_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = sleepPalette.iconColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 
     HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
@@ -1249,6 +1648,104 @@ private fun CrossPadActionNode(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.settings_button_not_assigned),
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CrossPadPlaylistNode(
+    directionLabel: String,
+    playlist: SpotifySleepPlaylist?,
+    isDefault: Boolean,
+    accentColor: Color,
+    isCenter: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 74.dp,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val isAssigned = playlist != null
+    val nodeShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val accentBorderColor = when {
+        isAssigned -> accentColor.copy(alpha = 0.62f)
+        isCenter -> hairlineStrongColor
+        else -> Color.Transparent
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = minHeight)
+            .veilSurface(
+                tier = if (isCenter || isAssigned) VeilSurfaceTier.ELEVATED else VeilSurfaceTier.SUBTLE,
+                shape = nodeShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
+            .then(
+                if (isAssigned || isCenter) {
+                    Modifier.border(
+                        width = if (isCenter) 1.25.dp else 1.dp,
+                        color = accentBorderColor,
+                        shape = nodeShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (isCenter && isAssigned) {
+                    Modifier.background(accentColor.copy(alpha = 0.14f), nodeShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = if (minHeight < 70.dp) 7.dp else 10.dp),
+    ) {
+        Text(
+            text = directionLabel.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isAssigned || isCenter) accentColor else mutedColor,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(if (minHeight < 70.dp) 4.dp else 6.dp))
+        if (playlist != null) {
+            Icon(
+                imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(if (minHeight < 70.dp) 18.dp else 22.dp),
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Icon(
+                imageVector = if (isCenter) Icons.Outlined.TouchApp else Icons.Outlined.Add,
+                contentDescription = null,
+                tint = mutedColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_slot_empty),
                 style = MaterialTheme.typography.labelSmall,
                 color = mutedColor,
                 maxLines = 1,

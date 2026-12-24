@@ -615,6 +615,24 @@ class MainActivity : ComponentActivity() {
             var showAddAppToHomePicker by remember { mutableStateOf(false) }
             var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
             var showAddFanFolderDialog by remember { mutableStateOf(false) }
+            var pendingSpotifyAuthorize by remember { mutableStateOf(false) }
+            val spotifyConnectionState = if (
+                state.isSettingsOpen ||
+                state.isBedtimeSpotifySettingsOpen ||
+                spotifyAppRemoteControllerLazy.isInitialized()
+            ) {
+                spotifyAppRemoteController.connectionState.collectAsStateWithLifecycle().value
+            } else {
+                com.example.data.SpotifyConnectionState.NOT_AUTHORIZED
+            }
+
+            LaunchedEffect(pendingSpotifyAuthorize) {
+                if (pendingSpotifyAuthorize) {
+                    delay(180L)
+                    pendingSpotifyAuthorize = false
+                    spotifyAppRemoteController.launchInteractiveAuth(this@MainActivity)
+                }
+            }
 
             LaunchedEffect(menuDismissController) {
                 menuDismissController.dismissAllEvents.collect {
@@ -1361,6 +1379,21 @@ class MainActivity : ComponentActivity() {
                             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
                             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
                             onSetBedtimeSpotifyManualOverrideEnabled = viewModel::setBedtimeSpotifyManualOverrideEnabled,
+                            spotifyConnectionState = spotifyConnectionState,
+                            onSetBedtimeSpotifyPlaylistSlot = { slotIndex, name, urlOrUri, setAsDefault ->
+                                viewModel.setBedtimeSpotifyPlaylistSlot(
+                                    slotIndex = slotIndex,
+                                    name = name,
+                                    rawUrlOrUri = urlOrUri,
+                                    setAsDefault = setAsDefault,
+                                )
+                            },
+                            onClearBedtimeSpotifyPlaylistSlot = viewModel::clearBedtimeSpotifyPlaylistSlot,
+                            onSwapBedtimeSpotifyPlaylistSlots = viewModel::swapBedtimeSpotifyPlaylistSlots,
+                            onResetBedtimeSpotifyOrbPosition = viewModel::resetBedtimeSpotifyOrbPosition,
+                            onAuthorizeSpotify = {
+                                pendingSpotifyAuthorize = true
+                            },
                             onToggleWakeUpAlarm = { enabled ->
                                 if (!enabled) {
                                     pendingEnableWakeUpAlarmAfterPermission = false
@@ -2294,17 +2327,7 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        var pendingSpotifyAuthorize by remember { mutableStateOf(false) }
-        LaunchedEffect(pendingSpotifyAuthorize) {
-            if (pendingSpotifyAuthorize) {
-                delay(180L)
-                pendingSpotifyAuthorize = false
-                spotifyAppRemoteController.launchInteractiveAuth(this@MainActivity)
-            }
-        }
-
         if (state.isBedtimeSpotifySettingsOpen) {
-            val spotifyConnectionState by spotifyAppRemoteController.connectionState.collectAsStateWithLifecycle()
             BedtimeSpotifySettingsDialog(
                 playlists = state.preferences.spotifySleepPlaylists,
                 defaultPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,

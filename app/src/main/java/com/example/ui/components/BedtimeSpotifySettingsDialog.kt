@@ -45,12 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SpotifyConnectionState
 import com.example.model.BedtimeSpotifyDefaults
+import com.example.model.BedtimeSpotifySwipeSlot
 import com.example.model.SpotifySleepPlaylist
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalWallpaperPrimaryColor
@@ -59,10 +61,20 @@ import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
 
+internal fun bedtimeSpotifySlotLabelRes(slot: BedtimeSpotifySwipeSlot): Int = when (slot) {
+    BedtimeSpotifySwipeSlot.TAP -> R.string.settings_cross_pad_tap
+    BedtimeSpotifySwipeSlot.DOUBLE_TAP -> R.string.settings_cross_pad_double_tap
+    BedtimeSpotifySwipeSlot.SWIPE_UP -> R.string.settings_cross_pad_up
+    BedtimeSpotifySwipeSlot.SWIPE_LEFT -> R.string.settings_cross_pad_left
+    BedtimeSpotifySwipeSlot.SWIPE_DOWN -> R.string.settings_cross_pad_down
+    BedtimeSpotifySwipeSlot.SWIPE_RIGHT -> R.string.settings_cross_pad_right
+}
+
 /**
- * Settings dialog for managing up to 4 Bedtime Spotify playlists:
+ * Settings dialog for managing up to 6 Bedtime Spotify playlists:
  * add a playlist (auto-converting share URLs to `spotify:playlist:<id>`), set Default for quick
  * tap, or remove playlists.
  */
@@ -494,6 +506,303 @@ fun BedtimeSpotifySettingsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.bedtime_spotify_settings_done),
+                        color = sleepPalette.iconColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Slot editor dialog for one of the 6 Bedtime Spotify Orb directional slots.
+ * Mirrors the Veil Orb cross-pad slot UX, letting the user add, edit, set as default,
+ * swap/reorder to another slot, or clear the slot.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BedtimeSpotifySlotEditorDialog(
+    slotIndex: Int,
+    existingPlaylist: SpotifySleepPlaylist?,
+    allSlots: List<SpotifySleepPlaylist?>,
+    isDefault: Boolean,
+    onSave: (name: String, urlOrUri: String, setAsDefault: Boolean, targetSlotIndex: Int) -> Unit,
+    onClear: (slotIndex: Int) -> Unit,
+    onSwapSlot: (fromSlotIndex: Int, toSlotIndex: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val slot = BedtimeSpotifySwipeSlot.fromIndex(slotIndex) ?: BedtimeSpotifySwipeSlot.TAP
+    val slotLabel = stringResource(bedtimeSpotifySlotLabelRes(slot))
+
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
+    val sleepPalette = remember(wallpaperPrimaryColor) {
+        resolveBedtimeSleepTintPalette(wallpaperPrimaryColor)
+    }
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+
+    var nameInput by remember(slotIndex, existingPlaylist?.id) {
+        mutableStateOf(existingPlaylist?.name.orEmpty())
+    }
+    var urlInput by remember(slotIndex, existingPlaylist?.id) {
+        mutableStateOf(existingPlaylist?.spotifyUri.orEmpty())
+    }
+    var setAsDefault by remember(slotIndex, existingPlaylist?.id, isDefault) {
+        mutableStateOf(isDefault || allSlots.none { it != null })
+    }
+    var showValidationError by remember { mutableStateOf(false) }
+
+    val parsedUri = remember(urlInput) {
+        BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+    }
+    val hasValidName = nameInput.trim().isNotEmpty()
+
+    VeilDialog(
+        onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .testTag("bedtime_spotify_slot_editor_dialog"),
+    ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = sleepPalette.iconColor,
+            unfocusedBorderColor = hairlineStrongColor,
+            focusedLabelColor = sleepPalette.iconColor,
+            unfocusedLabelColor = mutedColor,
+            focusedTextColor = contentColor,
+            unfocusedTextColor = contentColor,
+            cursorColor = sleepPalette.iconColor,
+        )
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = sleepPalette.containerFillColor,
+                    border = BorderStroke(1.dp, sleepPalette.ringBorderColor),
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        BedtimeSleepMoonMusicIcon(
+                            tint = sleepPalette.iconColor,
+                            size = 20.dp,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_bedtime_spotify_slot_editor_title, slotLabel),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_settings_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = hairlineColor)
+
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = {
+                    nameInput = it
+                    showValidationError = false
+                },
+                singleLine = true,
+                label = { Text(stringResource(R.string.bedtime_spotify_name_label)) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.bedtime_spotify_name_placeholder),
+                        color = mutedColor.copy(alpha = 0.65f),
+                    )
+                },
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bedtime_spotify_slot_name_input"),
+            )
+
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = {
+                    urlInput = it
+                    showValidationError = false
+                },
+                singleLine = true,
+                label = { Text(stringResource(R.string.bedtime_spotify_url_label)) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.bedtime_spotify_url_placeholder),
+                        color = mutedColor.copy(alpha = 0.65f),
+                    )
+                },
+                isError = showValidationError && parsedUri == null,
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bedtime_spotify_slot_url_input"),
+            )
+
+            when {
+                parsedUri != null -> {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_converted_preview, parsedUri),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sleepPalette.iconColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                showValidationError -> {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_invalid_url),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VeilErrorSoft,
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("bedtime_spotify_slot_default_row"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_bedtime_spotify_slot_set_default),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f),
+                )
+                VeilSwitch(
+                    checked = setAsDefault,
+                    onCheckedChange = { setAsDefault = it },
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
+                    modifier = Modifier.testTag("bedtime_spotify_slot_default_switch"),
+                )
+            }
+
+            if (existingPlaylist != null) {
+                HorizontalDivider(color = hairlineColor)
+                Text(
+                    text = stringResource(R.string.settings_bedtime_spotify_slot_move_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = mutedColor,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    BedtimeSpotifySwipeSlot.orderedSlots.forEach { targetSlot ->
+                        val isCurrent = targetSlot.index == slot.index
+                        val targetLabel = stringResource(bedtimeSpotifySlotLabelRes(targetSlot))
+                        VeilPillButton(
+                            onClick = {
+                                if (!isCurrent) {
+                                    onSwapSlot(slot.index, targetSlot.index)
+                                    onDismiss()
+                                }
+                            },
+                            enabled = !isCurrent,
+                            selected = isCurrent,
+                            tier = VeilSurfaceTier.SUBTLE,
+                            wallpaperLuminance = wallpaperLuminance,
+                            isAdaptiveNightActive = isNightActive,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("bedtime_spotify_slot_move_to_${targetSlot.key}"),
+                        ) {
+                            Text(
+                                text = targetLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isCurrent) sleepPalette.iconColor else contentColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = hairlineColor)
+
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (existingPlaylist != null) {
+                    TextButton(
+                        onClick = {
+                            onClear(slot.index)
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bedtime_spotify_slot_clear_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_bedtime_spotify_slot_clear),
+                            color = VeilErrorSoft,
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bedtime_spotify_slot_cancel_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.picker_cancel),
+                            color = mutedColor,
+                        )
+                    }
+                }
+
+                VeilPillButton(
+                    onClick = {
+                        val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+                        val cleanName = nameInput.trim()
+                        if (cleanUri != null && cleanName.isNotEmpty()) {
+                            onSave(cleanName, cleanUri, setAsDefault, slot.index)
+                            onDismiss()
+                        } else {
+                            showValidationError = true
+                        }
+                    },
+                    enabled = hasValidName && urlInput.isNotBlank(),
+                    selected = true,
+                    tier = VeilSurfaceTier.ELEVATED,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("bedtime_spotify_slot_save_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_bedtime_spotify_slot_save),
                         color = sleepPalette.iconColor,
                     )
                 }

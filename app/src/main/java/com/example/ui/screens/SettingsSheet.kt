@@ -171,6 +171,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.SpotifyConnectionState
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
@@ -178,6 +179,7 @@ import com.example.model.AppsLoadState
 import com.example.model.BackTapAction
 import com.example.model.BackTapCalibrationProfile
 import com.example.model.BackTapTolerance
+import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
@@ -196,6 +198,7 @@ import com.example.service.MediaZenModeManager
 import com.example.ui.components.ActionButtonSettingsContent
 import com.example.ui.components.BackTapCalibrationDialog
 import com.example.ui.components.BackTapSettingsContent
+import com.example.ui.components.BedtimeSpotifySlotEditorDialog
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.MediaZenSettingsContent
 import com.example.ui.components.MonochromeAppIcon
@@ -237,6 +240,7 @@ private sealed interface SettingsSubDialog {
     data object PickBackTapTripleApp : SettingsSubDialog
     data object RegisterBackTapDouble : SettingsSubDialog
     data object RegisterBackTapTriple : SettingsSubDialog
+    data class EditBedtimeSpotifySlot(val slotIndex: Int) : SettingsSubDialog
 }
 
 data class PendingFolderWidgetReplace(
@@ -281,6 +285,12 @@ fun SettingsBottomSheet(
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
+    spotifyConnectionState: SpotifyConnectionState = SpotifyConnectionState.NOT_AUTHORIZED,
+    onSetBedtimeSpotifyPlaylistSlot: (slotIndex: Int, name: String, urlOrUri: String, setAsDefault: Boolean) -> Unit = { _, _, _, _ -> },
+    onClearBedtimeSpotifyPlaylistSlot: (Int) -> Unit = {},
+    onSwapBedtimeSpotifyPlaylistSlots: (Int, Int) -> Unit = { _, _ -> },
+    onResetBedtimeSpotifyOrbPosition: () -> Unit = {},
+    onAuthorizeSpotify: () -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetAppBubbleNotificationBoxEnabled: (Boolean) -> Unit = {},
@@ -737,6 +747,8 @@ fun SettingsBottomSheet(
     val miniSearchOrbTitle = stringResource(R.string.settings_mini_search_orb_title)
     val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
     val bedtimeSpotifyManualOverrideTitle = stringResource(R.string.settings_bedtime_spotify_manual_override_title)
+    val bedtimeSpotifySlotsTitle = stringResource(R.string.settings_bedtime_spotify_slots_title)
+    val bedtimeSpotifyPositionTitle = stringResource(R.string.settings_bedtime_spotify_position_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
@@ -746,15 +758,24 @@ fun SettingsBottomSheet(
         miniSearchOrbTitle,
         bedtimeSpotifyToggleTitle,
         bedtimeSpotifyManualOverrideTitle,
+        bedtimeSpotifySlotsTitle,
+        bedtimeSpotifyPositionTitle,
         radialTierSlideDistanceTitle,
         "veil orb",
         "orb",
         "mini orb",
         "blue orb",
+        "spotify orb",
+        "music orb",
         "bedtime",
         "spotify",
         "playlist",
         "playlists",
+        "slot",
+        "slots",
+        "reorder",
+        "position",
+        "reset",
         "sleep",
         "music",
         "music note",
@@ -1658,6 +1679,11 @@ fun SettingsBottomSheet(
                                 miniSearchOrbEnabled = state.preferences.miniSearchOrbEnabled,
                                 bedtimeSpotifyEnabled = state.preferences.bedtimeSpotifyEnabled,
                                 bedtimeSpotifyManualOverrideEnabled = state.preferences.isBedtimeSpotifyManualOverrideEnabled,
+                                bedtimeSpotifySlots = state.bedtimeSpotifySlots,
+                                defaultSpotifySleepPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,
+                                bedtimeSpotifyOrbHorizontalBias = state.preferences.bedtimeSpotifyOrbHorizontalBias,
+                                bedtimeSpotifyOrbVerticalBias = state.preferences.bedtimeSpotifyOrbVerticalBias,
+                                spotifyConnectionState = spotifyConnectionState,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
@@ -1677,6 +1703,12 @@ fun SettingsBottomSheet(
                                 onSetMiniSearchOrbEnabled = onSetMiniSearchOrbEnabled,
                                 onSetBedtimeSpotifyEnabled = onSetBedtimeSpotifyEnabled,
                                 onSetBedtimeSpotifyManualOverrideEnabled = onSetBedtimeSpotifyManualOverrideEnabled,
+                                onEditBedtimeSpotifySlot = { slotIdx ->
+                                    subDialog = SettingsSubDialog.EditBedtimeSpotifySlot(slotIdx)
+                                },
+                                onSwapBedtimeSpotifySlots = onSwapBedtimeSpotifyPlaylistSlots,
+                                onResetBedtimeSpotifyOrbPosition = onResetBedtimeSpotifyOrbPosition,
+                                onAuthorizeSpotify = onAuthorizeSpotify,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,
@@ -2814,6 +2846,25 @@ fun SettingsBottomSheet(
                     onSetButtonSwipeRightApp(key)
                     subDialog = null
                 },
+            )
+        }
+        is SettingsSubDialog.EditBedtimeSpotifySlot -> {
+            val slotIndex = current.slotIndex.coerceIn(0, BedtimeSpotifyDefaults.SLOT_COUNT - 1)
+            val existingPlaylist = state.bedtimeSpotifySlots.getOrNull(slotIndex)
+            val effectiveDefaultId = state.preferences.defaultSpotifySleepPlaylistId
+                ?.takeIf { defId -> state.bedtimeSpotifySlots.any { it?.id == defId } }
+                ?: state.bedtimeSpotifySlots.firstOrNull { it != null }?.id
+            BedtimeSpotifySlotEditorDialog(
+                slotIndex = slotIndex,
+                existingPlaylist = existingPlaylist,
+                allSlots = state.bedtimeSpotifySlots,
+                isDefault = existingPlaylist != null && existingPlaylist.id == effectiveDefaultId,
+                onSave = { name, urlOrUri, setAsDefault, targetSlotIndex ->
+                    onSetBedtimeSpotifyPlaylistSlot(targetSlotIndex, name, urlOrUri, setAsDefault)
+                },
+                onClear = onClearBedtimeSpotifyPlaylistSlot,
+                onSwapSlot = onSwapBedtimeSpotifyPlaylistSlots,
+                onDismiss = { subDialog = null },
             )
         }
         SettingsSubDialog.PickIconStyle -> {
