@@ -4087,7 +4087,7 @@ private fun SubArcOrangeCountBadge(
 }
 
 @Composable
-private fun SwipeableRadialNotificationRow(
+internal fun SwipeableRadialNotificationRow(
     item: RadialFanNotificationItem,
     isSelected: Boolean,
     isSwipeEnabled: Boolean,

@@ -1791,6 +1791,8 @@ data class LauncherUiState(
     val edgePanelApps: List<AppItem> = emptyList(),
     val homeFolders: List<HomeFolderUi> = emptyList(),
     val radialFanNotificationsByFolderId: Map<String, List<RadialFanNotificationItem>> = emptyMap(),
+    val orbNotifications: List<RadialFanNotificationItem> = emptyList(),
+    val isOrbNotificationBoxOpen: Boolean = false,
     val activeAlerts: List<FolderNotificationItem> = emptyList(),
     val unreadBadgeKeys: Set<String> = emptySet(),
     val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),

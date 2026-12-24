@@ -179,6 +179,7 @@ private data class InteractionState(
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
     val dismissedRadialFanNotificationTimestamps: Map<String, Long> = emptyMap(),
+    val isOrbNotificationBoxOpen: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -336,32 +337,7 @@ class LauncherViewModel(
                 }
             }
             grouped.map { (contactKey, pairs) ->
-                val ordered = pairs.sortedByDescending { it.second.timestampMs }
-                val latestPair = ordered.first()
-                val contact = latestPair.first
-                val latestMsg = latestPair.second
-                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
-                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
-                ContactBubbleThread(
-                    threadId = contactKey,
-                    contactKey = contactKey,
-                    senderName = displayName,
-                    initials = ContactsRepository.computeInitials(displayName),
-                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
-                    messageText = latestMsg.messageText,
-                    timestampMs = latestMsg.timestampMs,
-                    unreadCount = totalUnread,
-                    latestSbnKey = latestMsg.sbnKey,
-                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
-                    packageName = latestMsg.packageName,
-                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
-                    conversationIds = ordered.mapNotNull { (_, msg) ->
-                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
-                    }.toSet(),
-                    hasReplyAction = true,
-                    replyChannelName = latestMsg.replyChannelName,
-                )
+                buildContactBubbleThread(contactKey = contactKey, pairs = pairs)
             }.sortedByDescending { it.timestampMs }
         } else {
             emptyList()
@@ -389,32 +365,7 @@ class LauncherViewModel(
                 }
             }
             groupedPinned.mapValues { (contactKey, pairs) ->
-                val ordered = pairs.sortedByDescending { it.second.timestampMs }
-                val latestPair = ordered.first()
-                val contact = latestPair.first
-                val latestMsg = latestPair.second
-                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
-                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
-                ContactBubbleThread(
-                    threadId = contactKey,
-                    contactKey = contactKey,
-                    senderName = displayName,
-                    initials = ContactsRepository.computeInitials(displayName),
-                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
-                    messageText = latestMsg.messageText,
-                    timestampMs = latestMsg.timestampMs,
-                    unreadCount = totalUnread,
-                    latestSbnKey = latestMsg.sbnKey,
-                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
-                    packageName = latestMsg.packageName,
-                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
-                    conversationIds = ordered.mapNotNull { (_, msg) ->
-                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
-                    }.toSet(),
-                    hasReplyAction = true,
-                    replyChannelName = latestMsg.replyChannelName,
-                )
+                buildContactBubbleThread(contactKey = contactKey, pairs = pairs)
             }
         } else {
             emptyMap()
@@ -887,10 +838,23 @@ class LauncherViewModel(
             filteredEntries = filteredRadialEntries,
         )
 
+        val isOrbNotificationsActive =
+            prefs.notificationsEnabled && VeilOrbSpecialActions.isOrbNotificationShortcutAssigned(prefs)
+        val orbNotifications = if (isOrbNotificationsActive) {
+            buildOrbNotifications(
+                entries = notificationSnapshot.notifications,
+                dismissedTimestampsByKey = ui.dismissedRadialFanNotificationTimestamps,
+                labeledApps = labeledApps,
+            )
+        } else {
+            emptyList()
+        }
+
         val hasAnyActiveNotification =
-            notificationSnapshot.notifications.isNotEmpty() ||
-                notificationSnapshot.unreadBadgeKeys.isNotEmpty() ||
-                effectiveContactBubbles.any { it.hasActiveNotification() }
+            isOrbNotificationsActive && (
+                orbNotifications.isNotEmpty() ||
+                    effectiveContactBubbles.any { it.hasActiveNotification() }
+                )
 
         LauncherUiState(
             timeText = clock.timeText,
@@ -911,6 +875,8 @@ class LauncherViewModel(
             edgePanelApps = edgePanelApps,
             homeFolders = homeFolders,
             radialFanNotificationsByFolderId = radialFanNotificationsByFolderId,
+            orbNotifications = orbNotifications,
+            isOrbNotificationBoxOpen = ui.isOrbNotificationBoxOpen && isOrbNotificationsActive,
             activeAlerts = activeAlerts,
             unreadBadgeKeys = activeUnread,
             unreadCountsByBadgeKey = unreadCountsByBadgeKey,
@@ -1669,7 +1635,7 @@ class LauncherViewModel(
         } else if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
             openQuickSearchOverlay()
         } else if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(app.componentKey)) {
-            // Part 1 of 3: box opening behavior is wired in a subsequent step.
+            openOrbNotificationBox()
         } else {
             launchApp(app)
         }
@@ -1931,6 +1897,7 @@ class LauncherViewModel(
                 isBedtimeSpotifySettingsOpen = false,
                 expandedContactBubbleId = null,
                 adHocContactBubble = null,
+                isOrbNotificationBoxOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
                 reorderingFolderId = null,
@@ -4471,6 +4438,159 @@ class LauncherViewModel(
         }
     }
 
+    fun openOrbNotificationBox() {
+        val currentState = uiState.value
+        val shouldToggleClose = interactionStateFlow.value.isOrbNotificationBoxOpen
+        if (shouldToggleClose) {
+            closeOrbNotificationBox()
+            return
+        }
+        if (!currentState.preferences.notificationsEnabled ||
+            !VeilOrbSpecialActions.isOrbNotificationShortcutAssigned(currentState.preferences)
+        ) {
+            return
+        }
+        VeilNotificationListener.ensureBoundAndSynced(appContext)
+        interactionStateFlow.update {
+            it.copy(
+                isOrbNotificationBoxOpen = true,
+                isDrawerOpen = false,
+                isQuickSearchOpen = false,
+                isSettingsOpen = false,
+                isClockSettingsOpen = false,
+                editingWidgetSettingsTarget = null,
+                editingClockWidgetSlotId = null,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
+                isEdgePanelOpen = false,
+                isBedtimeSpotifySettingsOpen = false,
+                expandedContactBubbleId = null,
+                adHocContactBubble = null,
+                adHocContactPhoneNumber = null,
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun closeOrbNotificationBox() {
+        interactionStateFlow.update { current ->
+            if (current.isOrbNotificationBoxOpen) {
+                current.copy(isOrbNotificationBoxOpen = false)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun dismissOrbNotificationItems(items: List<RadialFanNotificationItem>) {
+        clearRadialFanAlertItems(items)
+    }
+
+    fun dismissAllOrbNotifications() {
+        closeOrbNotificationBox()
+        clearRadialFanNotifications()
+    }
+
+    /**
+     * Opens a notification tapped inside the Orb Notification Box and closes the box.
+     * Contact notifications are routed directly to Veil's Contact Bubble Message Box
+     * in the notification orange glassy mystic-smoke style.
+     */
+    fun openOrbNotification(
+        item: RadialFanNotificationItem,
+        groupedItems: List<RadialFanNotificationItem> = listOf(item),
+    ) {
+        val currentState = uiState.value
+        val targetKeys = buildSet {
+            add(item.sbnKey)
+            groupedItems.forEach { add(it.sbnKey) }
+        }.filter { it.isNotBlank() }.toSet()
+
+        // 1) Check existing active contact threads first
+        val existingBubble = currentState.contactBubbles.firstOrNull { thread ->
+            item.sbnKey == thread.latestSbnKey || item.sbnKey in thread.sbnKeys
+        } ?: currentState.pinnedContactThreadsByKey.values.firstOrNull { thread ->
+            item.sbnKey == thread.latestSbnKey || item.sbnKey in thread.sbnKeys
+        } ?: currentState.contactBubbles.firstOrNull { thread ->
+            thread.latestSbnKey in targetKeys || thread.sbnKeys.any { it in targetKeys }
+        }
+        if (existingBubble != null && existingBubble.hasActiveNotification()) {
+            val matchedPhone = currentState.deviceContacts
+                .firstOrNull { it.lookupKey == existingBubble.contactKey }
+                ?.phoneNumbers
+                ?.firstOrNull()
+            interactionStateFlow.update {
+                it.copy(
+                    isOrbNotificationBoxOpen = false,
+                    adHocContactBubble = existingBubble,
+                    adHocContactPhoneNumber = matchedPhone,
+                    expandedContactBubbleId = existingBubble.threadId,
+                )
+            }
+            return
+        }
+
+        // 2) Match replyable messaging notifications against all device contacts (even if not favorites/bubbles-enabled)
+        if (hasContactsPermissionFlow.value && deviceContactsFlow.value.isNotEmpty()) {
+            val replyables = VeilNotificationListener.replyableMessagesFlow.value
+            val normalizedConvId = item.conversationId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val candidateMsg = replyables.firstOrNull { it.sbnKey == item.sbnKey }
+                ?: if (normalizedConvId != null) {
+                    replyables.firstOrNull { msg ->
+                        msg.packageName == item.packageName &&
+                            msg.conversationId?.trim()?.lowercase() == normalizedConvId
+                    }
+                } else {
+                    null
+                }
+            if (candidateMsg != null) {
+                val matchedContact = ContactsRepository.matchAllowedContact(
+                    contacts = deviceContactsFlow.value,
+                    filterMode = ContactBubbleFilterMode.ALL,
+                    selectedKeys = emptySet(),
+                    senderName = candidateMsg.senderName,
+                    conversationTitle = candidateMsg.conversationTitle,
+                    senderPhoneHints = candidateMsg.senderPhoneHints,
+                    senderUriHints = candidateMsg.senderUriHints,
+                )
+                if (matchedContact != null) {
+                    val contactPairs = replyables.mapNotNull { msg ->
+                        val msgContact = ContactsRepository.matchAllowedContact(
+                            contacts = listOf(matchedContact),
+                            filterMode = ContactBubbleFilterMode.ALL,
+                            selectedKeys = emptySet(),
+                            senderName = msg.senderName,
+                            conversationTitle = msg.conversationTitle,
+                            senderPhoneHints = msg.senderPhoneHints,
+                            senderUriHints = msg.senderUriHints,
+                        )
+                        if (msgContact != null) msgContact to msg else null
+                    }.ifEmpty { listOf(matchedContact to candidateMsg) }
+                    val contactBubble = buildContactBubbleThread(
+                        contactKey = matchedContact.lookupKey,
+                        pairs = contactPairs,
+                    )
+                    interactionStateFlow.update {
+                        it.copy(
+                            isOrbNotificationBoxOpen = false,
+                            adHocContactBubble = contactBubble,
+                            adHocContactPhoneNumber = matchedContact.phoneNumbers.firstOrNull(),
+                            expandedContactBubbleId = contactBubble.threadId,
+                        )
+                    }
+                    return
+                }
+            }
+        }
+
+        // 3) Regular non-contact app notification: close box and launch notification intent / app
+        closeOrbNotificationBox()
+        openRadialFanNotification(item)
+    }
+
     fun toggleFavorite(componentKey: String) {
         viewModelScope.launch { prefsRepository.toggleFavorite(componentKey) }
     }
@@ -5669,3 +5789,74 @@ fun buildRadialFanNotificationsByFolderId(
     }
 }
 
+private fun buildContactBubbleThread(
+    contactKey: String,
+    pairs: List<Pair<DeviceContact, ReplyableMessagingNotification>>,
+): ContactBubbleThread {
+    val ordered = pairs.sortedByDescending { it.second.timestampMs }
+    val latestPair = ordered.first()
+    val contact = latestPair.first
+    val latestMsg = latestPair.second
+    val displayName = contact.displayName.ifBlank { latestMsg.senderName }
+    val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
+    return ContactBubbleThread(
+        threadId = contactKey,
+        contactKey = contactKey,
+        senderName = displayName,
+        initials = ContactsRepository.computeInitials(displayName),
+        photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
+        messageText = latestMsg.messageText,
+        timestampMs = latestMsg.timestampMs,
+        unreadCount = totalUnread,
+        latestSbnKey = latestMsg.sbnKey,
+        sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
+        packageName = latestMsg.packageName,
+        hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+        conversationIds = ordered.mapNotNull { (_, msg) ->
+            msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
+        }.toSet(),
+        hasReplyAction = true,
+        replyChannelName = latestMsg.replyChannelName,
+    )
+}
+
+fun buildOrbNotifications(
+    entries: List<ActiveNotificationEntry>,
+    dismissedTimestampsByKey: Map<String, Long>,
+    labeledApps: List<AppItem>,
+): List<RadialFanNotificationItem> {
+    if (entries.isEmpty()) return emptyList()
+    val appByBadgeKey = labeledApps.associateBy { it.badgeKey() }
+    val appByPackage = labeledApps.groupBy { it.packageName }
+    return entries.mapNotNull { entry ->
+        val dismissedTs = dismissedTimestampsByKey[entry.sbnKey]
+        if (dismissedTs != null && entry.timestampMs <= dismissedTs) {
+            return@mapNotNull null
+        }
+        val app = appByBadgeKey[entry.badgeKey]
+            ?: appByPackage[entry.packageName]?.firstOrNull()
+            ?: AppItem(
+                componentKey = entry.badgeKey,
+                packageName = entry.packageName,
+                className = "",
+                label = entry.title.ifBlank { entry.packageName.substringAfterLast('.') },
+                userHandle = android.os.Process.myUserHandle(),
+                userSerialNumber = entry.userSerial,
+                isWorkProfile = false,
+                iconBitmap = null,
+            )
+        RadialFanNotificationItem(
+            sbnKey = entry.sbnKey,
+            packageName = entry.packageName,
+            badgeKey = entry.badgeKey,
+            app = app,
+            title = entry.title.ifBlank { app.label },
+            message = entry.text.ifBlank { entry.previewText },
+            timestampMs = entry.timestampMs,
+            conversationId = entry.conversationId,
+            contentIntent = entry.contentIntent,
+            groupKey = entry.groupKey,
+        )
+    }.sortedByDescending { it.timestampMs }
+}

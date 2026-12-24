@@ -180,6 +180,7 @@ import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.MonochromeAppIcon
 import com.example.service.VeilNotificationListener
 import com.example.ui.components.NotificationBoxSelection
+import com.example.ui.components.OrbNotificationBoxOverlay
 import com.example.ui.components.QuickReplyContactBubblesOverlay
 import com.example.ui.components.RADIAL_ADAPTIVE_NOTIF_SLOT_ID
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
@@ -323,6 +324,12 @@ fun HomeScreen(
     onClearRadialFanNotifications: () -> Unit = {},
     onClearRadialFanAlertItems: (List<RadialFanNotificationItem>) -> Unit = {},
     onOpenRadialFanNotification: (RadialFanNotificationItem) -> Unit = {},
+    onCloseOrbNotificationBox: () -> Unit = {},
+    onOpenOrbNotification: (RadialFanNotificationItem, List<RadialFanNotificationItem>) -> Unit = { item, _ ->
+        onOpenRadialFanNotification(item)
+    },
+    onDismissOrbNotificationItems: (List<RadialFanNotificationItem>) -> Unit = onClearRadialFanAlertItems,
+    onDismissAllOrbNotifications: () -> Unit = onClearRadialFanNotifications,
     onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit = {},
     onSetFavoriteAppPosition: (String, Float, Float) -> Unit,
     onRemoveFavoriteApp: (AppItem) -> Unit,
@@ -2444,6 +2451,7 @@ fun HomeScreen(
                     onSwipeRightLaunch = onSwipeRightButton,
                     onRadialStart = { originPx ->
                         VeilNotificationListener.ensureBoundAndSynced(homeContext)
+                        onCloseOrbNotificationBox()
                         isButtonSettingsMenuExpanded = false
                         emptySpaceMenuExpanded = false
                         isBedtimeRadialMenuOpen = false
@@ -3055,8 +3063,23 @@ fun HomeScreen(
             )
         }
 
-        val showQuickReplyBubbles = (state.preferences.quickReplyBubblesEnabled || state.expandedContactBubbleId != null) &&
-            state.contactBubbles.isNotEmpty() &&
+        var heldQuickReplyBubblesForExit by remember { mutableStateOf<List<ContactBubbleThread>>(emptyList()) }
+        var isQuickReplyCardExiting by remember { mutableStateOf(false) }
+        if (state.expandedContactBubbleId != null && state.contactBubbles.isNotEmpty()) {
+            heldQuickReplyBubblesForExit = state.contactBubbles
+            isQuickReplyCardExiting = true
+        }
+        val activeQuickReplyBubbles = if (state.contactBubbles.isNotEmpty()) {
+            state.contactBubbles
+        } else {
+            heldQuickReplyBubblesForExit
+        }
+        val showQuickReplyBubbles = (
+            state.preferences.quickReplyBubblesEnabled ||
+                state.expandedContactBubbleId != null ||
+                isQuickReplyCardExiting
+            ) &&
+            activeQuickReplyBubbles.isNotEmpty() &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
@@ -3067,7 +3090,7 @@ fun HomeScreen(
             !state.isEdgePanelOpen
         if (showQuickReplyBubbles) {
             QuickReplyContactBubblesOverlay(
-                bubbles = state.contactBubbles,
+                bubbles = activeQuickReplyBubbles,
                 expandedBubbleId = state.expandedContactBubbleId,
                 draftsByThreadId = state.bubbleReplyDrafts,
                 attachmentsByThreadId = state.bubbleReplyAttachments,
@@ -3096,10 +3119,67 @@ fun HomeScreen(
                         orbSoundsEnabled = state.preferences.orbSoundsEnabled,
                     )
                 },
+                onCardExited = {
+                    if (state.expandedContactBubbleId == null) {
+                        isQuickReplyCardExiting = false
+                        heldQuickReplyBubblesForExit = emptyList()
+                    }
+                },
             )
         } else if (quickReplyBoundsInRoot.isNotEmpty()) {
             quickReplyBoundsInRoot = emptyList()
         }
+
+        val allowOrbNotificationBox = state.isOrbNotificationBoxOpen &&
+            !state.isDrawerOpen &&
+            !state.isSettingsOpen &&
+            !state.isClockSettingsOpen &&
+            !state.isWallpaperStyleOpen &&
+            !state.isSeasonalStudioOpen &&
+            !hasExpandedFolder &&
+            state.shadeStage == 0 &&
+            !state.isEdgePanelOpen &&
+            !isRadialMenuOpen
+        OrbNotificationBoxOverlay(
+            visible = allowOrbNotificationBox,
+            notifications = state.orbNotifications,
+            orbOriginInRootPx = dualButtonBoundsInRoot.center,
+            screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
+            safeInsets = radialSafeInsets,
+            notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
+            appPackIcons = state.appPackIcons,
+            useMonochromeIcons = state.preferences.useMonochromeIcons,
+            onOpenNotification = { item, groupedItems ->
+                radialHapticController.triggerLevel1ScrollSnap(
+                    enabled = state.preferences.actionButtonHapticEnabled,
+                )
+                onOpenOrbNotification(item, groupedItems)
+            },
+            onDismissNotificationItems = { items ->
+                radialHapticController.triggerLevel2ScrollTick(
+                    hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                    soundEnabled = false,
+                )
+                onDismissOrbNotificationItems(items)
+            },
+            onDismissAll = {
+                radialHapticController.triggerLevel1ScrollSnap(
+                    enabled = state.preferences.actionButtonHapticEnabled,
+                )
+                onDismissAllOrbNotifications()
+            },
+            onDismissBox = onCloseOrbNotificationBox,
+            onGenieOpenSound = {
+                radialHapticController.triggerGenieOpenWhoosh(
+                    orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                )
+            },
+            onGenieCloseSound = {
+                radialHapticController.triggerGenieCloseWhoosh(
+                    orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                )
+            },
+        )
 
         val showHealthEdgePill = state.preferences.healthEdgePillEnabled &&
             !state.isDrawerOpen &&

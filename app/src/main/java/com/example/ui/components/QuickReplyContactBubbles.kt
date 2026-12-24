@@ -151,6 +151,7 @@ fun QuickReplyContactBubblesOverlay(
     orbOriginInRootPx: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Zero,
     onGenieOpenSound: () -> Unit = {},
     onGenieCloseSound: () -> Unit = {},
+    onCardExited: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (bubbles.isEmpty()) {
@@ -525,6 +526,7 @@ fun QuickReplyContactBubblesOverlay(
                 onExited = {
                     if (!showExpandedCard) {
                         heldExpandedBubble = null
+                        onCardExited()
                     }
                 },
             ) { genieModifier ->

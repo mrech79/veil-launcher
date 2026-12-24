@@ -419,6 +419,7 @@ class MainActivity : ComponentActivity() {
                 snapshot.isEdgePanelOpen ||
                 snapshot.isBedtimeSpotifySettingsOpen ||
                 snapshot.expandedContactBubbleId != null ||
+                snapshot.isOrbNotificationBoxOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
                 snapshot.shadeStage > 0 ||
@@ -676,6 +677,17 @@ class MainActivity : ComponentActivity() {
             ) {
                 menuDismissController.markDismissInFlight()
                 viewModel.collapseContactBubble()
+            }
+            BackHandler(
+                enabled = state.isOrbNotificationBoxOpen &&
+                    !state.isDrawerOpen &&
+                    !state.isSettingsOpen &&
+                    state.editingWidgetKey == null &&
+                    state.homeFolders.none { it.isExpanded } &&
+                    !state.isEdgePanelOpen,
+            ) {
+                menuDismissController.markDismissInFlight()
+                viewModel.closeOrbNotificationBox()
             }
 
             val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -1046,6 +1058,10 @@ class MainActivity : ComponentActivity() {
                             onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,
                             onClearRadialFanAlertItems = viewModel::clearRadialFanAlertItems,
                             onOpenRadialFanNotification = viewModel::openRadialFanNotification,
+                            onCloseOrbNotificationBox = viewModel::closeOrbNotificationBox,
+                            onOpenOrbNotification = viewModel::openOrbNotification,
+                            onDismissOrbNotificationItems = viewModel::dismissOrbNotificationItems,
+                            onDismissAllOrbNotifications = viewModel::dismissAllOrbNotifications,
                             onOpenPinnedContactQuickReply = viewModel::openPinnedContactQuickReply,
                             onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
                             onRemoveFavoriteApp = { app ->
