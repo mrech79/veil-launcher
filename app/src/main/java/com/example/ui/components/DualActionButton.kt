@@ -716,6 +716,9 @@ fun DualActionButton(
                     }
 
                     val firedDirection = armedDirection
+                    val isShortReleaseTap = releasedByUser &&
+                        firedDirection == ActionButtonDirection.NONE &&
+                        hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
 
                     armedDirection = ActionButtonDirection.NONE
                     scope.launch {
