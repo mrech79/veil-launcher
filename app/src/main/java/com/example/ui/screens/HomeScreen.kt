@@ -237,14 +237,14 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilAmbientBackdropWispsLayer
-import com.example.ui.theme.VeilBackdropBlueWispAccent
-import com.example.ui.theme.VeilBackdropBlueWispSecondary
-import com.example.ui.theme.VeilBackdropWarmWispAccent
-import com.example.ui.theme.VeilBackdropWarmWispSecondary
+import com.example.ui.theme.VeilGenieAnimationSpecs
+import com.example.ui.theme.VeilGenieSmokeFunnelLayer
 import com.example.ui.theme.VeilOvercastBackdropTint
+import com.example.ui.theme.VeilQuickSearchBlueSmokePalette
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
+import com.example.ui.theme.rememberContinuousSmokeTimeSeconds
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveEffectiveSurfaceSpec
 import com.example.ui.theme.resolveSafeBlurRadiusDp
@@ -443,6 +443,7 @@ fun HomeScreen(
     }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var miniSearchOrbBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var lastMiniSearchOrbOriginPx by remember { mutableStateOf(Offset.Zero) }
     var bedtimeSpotifyBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var quickReplyBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
@@ -747,56 +748,25 @@ fun HomeScreen(
         label = "smoke_box_overcast_scrim_alpha",
     )
 
-    // Preserve the active wisp tint during fade-out while blending smoothly if transitioning directly
-    // between Notification/Message (warm amber) and Quick Search (soft blue) on the shared scrim.
-    var lastBackdropWasBlue by remember { mutableStateOf(false) }
-    LaunchedEffect(isSmokeBoxOpen, isQuickSearchBackdropVisible) {
-        if (isSmokeBoxOpen) {
-            lastBackdropWasBlue = false
-        } else if (isQuickSearchBackdropVisible) {
-            lastBackdropWasBlue = true
-        }
-    }
-    val activeBackdropIsBlue = when {
-        isSmokeBoxOpen -> false
-        isQuickSearchBackdropVisible -> true
-        else -> lastBackdropWasBlue
-    }
-    val backdropWispAccentAnim = remember {
-        androidx.compose.animation.Animatable(VeilBackdropWarmWispAccent)
-    }
-    val backdropWispSecondaryAnim = remember {
-        androidx.compose.animation.Animatable(VeilBackdropWarmWispSecondary)
-    }
-    LaunchedEffect(activeBackdropIsBlue) {
-        val targetAccent = if (activeBackdropIsBlue) {
-            VeilBackdropBlueWispAccent
+    // Drive Quick Search's shared ribbon-swirl plume with the exact same genie timing as Notifications.
+    val quickSearchPlumeProgressAnim = remember { Animatable(0f) }
+    LaunchedEffect(isQuickSearchBackdropVisible) {
+        if (isQuickSearchBackdropVisible) {
+            quickSearchPlumeProgressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = VeilGenieAnimationSpecs.OPEN_DURATION_MS,
+                    easing = VeilGenieAnimationSpecs.OpenEasing,
+                ),
+            )
         } else {
-            VeilBackdropWarmWispAccent
-        }
-        val targetSecondary = if (activeBackdropIsBlue) {
-            VeilBackdropBlueWispSecondary
-        } else {
-            VeilBackdropWarmWispSecondary
-        }
-        if (smokeBoxOvercastScrimAlpha <= 0.01f) {
-            backdropWispAccentAnim.snapTo(targetAccent)
-            backdropWispSecondaryAnim.snapTo(targetSecondary)
-        } else {
-            coroutineScope {
-                launch {
-                    backdropWispAccentAnim.animateTo(
-                        targetValue = targetAccent,
-                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                    )
-                }
-                launch {
-                    backdropWispSecondaryAnim.animateTo(
-                        targetValue = targetSecondary,
-                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                    )
-                }
-            }
+            quickSearchPlumeProgressAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = VeilGenieAnimationSpecs.CLOSE_DURATION_MS,
+                    easing = VeilGenieAnimationSpecs.CloseEasing,
+                ),
+            )
         }
     }
 
@@ -2508,15 +2478,17 @@ fun HomeScreen(
                         .background(VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha))
                         .testTag("smoke_box_overcast_scrim"),
                 ) {
-                    VeilAmbientBackdropWispsLayer(
-                        alpha = (smokeBoxOvercastScrimAlpha / 0.56f).coerceIn(0f, 1f),
-                        smokeAccentColor = backdropWispAccentAnim.value,
-                        smokeSecondaryColor = backdropWispSecondaryAnim.value,
-                    )
+                    if (isSmokeBoxOpen) {
+                        VeilAmbientBackdropWispsLayer(
+                            alpha = (smokeBoxOvercastScrimAlpha / 0.56f).coerceIn(0f, 1f),
+                        )
+                    }
                 }
             }
 
-            // Veil Orb circular floating control unlocked for full-screen 2D positioning within safe bounds
+            // Entire home orb cluster (orange DualActionButton, mini blue Quick Search orb,
+            // and amber-green Spotify orb) is hidden while Quick Search is open.
+            if (!state.isQuickSearchOpen) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -2902,7 +2874,11 @@ fun HomeScreen(
                             }
                             .size(miniWindowDp)
                             .onGloballyPositioned { coords ->
-                                miniSearchOrbBoundsInRoot = coords.boundsInRoot()
+                                val bounds = coords.boundsInRoot()
+                                miniSearchOrbBoundsInRoot = bounds
+                                if (!bounds.isEmpty) {
+                                    lastMiniSearchOrbOriginPx = bounds.center
+                                }
                             },
                     ) {
                         MiniGlassSmokeOrb(
@@ -3205,6 +3181,7 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
             }
 
             AnimatedVisibility(
@@ -3635,6 +3612,36 @@ fun HomeScreen(
             },
             onDismissBox = onCloseOrbNotificationBox,
         )
+
+        val quickSearchPlumeProgress = quickSearchPlumeProgressAnim.value
+        if (isQuickSearchBackdropVisible || quickSearchPlumeProgress > 0.005f) {
+            val quickSearchPlumeTimeSecState = rememberContinuousSmokeTimeSeconds()
+            val screenW = homeScreenSizePx.width.toFloat().coerceAtLeast(1f)
+            val screenH = homeScreenSizePx.height.toFloat().coerceAtLeast(1f)
+            val quickSearchOrbOriginPx = when {
+                lastMiniSearchOrbOriginPx != Offset.Zero -> lastMiniSearchOrbOriginPx
+                dualButtonBoundsInRoot != Rect.Zero && !dualButtonBoundsInRoot.isEmpty -> dualButtonBoundsInRoot.center
+                else -> Offset(screenW * 0.5f, screenH * 0.84f)
+            }
+            val quickSearchBoxBoundsPx = Rect(
+                left = screenW * 0.06f,
+                top = screenH * 0.18f,
+                right = screenW * 0.94f,
+                bottom = screenH * 0.72f,
+            )
+            VeilGenieSmokeFunnelLayer(
+                progress = quickSearchPlumeProgress,
+                isClosing = !isQuickSearchBackdropVisible,
+                orbOriginPx = quickSearchOrbOriginPx,
+                boxBoundsPx = quickSearchBoxBoundsPx,
+                palette = VeilQuickSearchBlueSmokePalette,
+                elapsedTimeSec = quickSearchPlumeTimeSecState.value,
+                isSettledOpen = isQuickSearchBackdropVisible && quickSearchPlumeProgress >= 0.99f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(28f),
+            )
+        }
 
         val showHealthEdgePill = state.preferences.healthEdgePillEnabled &&
             !state.isDrawerOpen &&

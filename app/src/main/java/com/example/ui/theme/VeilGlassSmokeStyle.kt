@@ -74,9 +74,22 @@ val VeilOvercastBackdropTint = Color(0xFF0E1013)
 val VeilBackdropWarmWispAccent = Color(0xFFD69E70)
 val VeilBackdropWarmWispSecondary = Color(0xFF384D6B)
 
-// Matching soft blue ambient backdrop wisp colors for the mini blue Quick Search orb
-val VeilBackdropBlueWispAccent = Color(0xFF6BB5FF)
-val VeilBackdropBlueWispSecondary = Color(0xFF1E3B68)
+// High-contrast luminous cyan-blue smoke palette for Quick Search via the shared VeilGenieSmokeFunnelLayer
+val VeilQuickSearchBlueSmokePalette = VeilGlassSmokePalette(
+    isNotificationOrange = false,
+    smokeHighlight = Color(0xFFB8EBFF),
+    smokeCore = Color(0xFF4EB4FF),
+    smokeDeep = Color(0xFF1C5AA8),
+    smokeShadow = Color(0xFF142642),
+    shellFill = Color(0xFF12325C).copy(alpha = 0.22f),
+    readingScrim = Color(0xFF06111F).copy(alpha = 0.24f),
+    rimBright = Color(0xFFB8EBFF).copy(alpha = 0.90f),
+    rimMid = Color(0xFF4BA3FF).copy(alpha = 0.62f),
+    rimShadow = Color(0xFF1554B8).copy(alpha = 0.44f),
+    outerGlow = Color(0xFF4BA3FF).copy(alpha = 0.30f),
+    bevelSpecular = Color(0xFFE6F7FF).copy(alpha = 0.34f),
+    effectiveContentColor = Color(0xFFF2F8FF),
+)
 
 // Neutral white mystic smoke tokens for the clear idle Veil Orb
 val VeilOrbWhiteSmokeHighlight = Color(0xFFFFFFFF)
@@ -1254,7 +1267,11 @@ fun VeilGenieSmokeFunnelLayer(
                         colors = listOf(
                             Color.Transparent,
                             palette.smokeHighlight.copy(alpha = 0.85f * lightningAlpha),
-                            Color(0xFFFFF4D1).copy(alpha = 0.90f * lightningAlpha),
+                            (if (palette.isNotificationOrange) {
+                                Color(0xFFFFF4D1)
+                            } else {
+                                lerp(palette.smokeHighlight, Color.White, 0.72f)
+                            }).copy(alpha = 0.90f * lightningAlpha),
                             Color.Transparent,
                         ),
                         startY = minOf(funnelTopCenter.y, plumeStart.y),
