@@ -177,6 +177,7 @@ import com.example.model.FolderQuickSlot
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.HealthEdgePillOverlay
+import com.example.ui.components.MiniGlassSmokeOrb
 import com.example.ui.components.MonochromeAppIcon
 import com.example.service.VeilNotificationListener
 import com.example.ui.components.NotificationBoxSelection
@@ -256,6 +257,7 @@ fun HomeScreen(
     onToggleFolder: (String) -> Unit,
     onCollapseAllFolders: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenQuickSearch: () -> Unit = {},
     onSwipeDown: () -> Unit,
     onDoubleTapEmptySpace: () -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -424,6 +426,7 @@ fun HomeScreen(
         wallpaperSampler?.refreshAsync()
     }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var miniSearchOrbBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var bedtimeSpotifyBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var quickReplyBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
@@ -494,6 +497,7 @@ fun HomeScreen(
     }
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
+    val latestMiniSearchOrbBounds by rememberUpdatedState(miniSearchOrbBoundsInRoot)
     val latestBedtimeSpotifyBounds by rememberUpdatedState(bedtimeSpotifyBoundsInRoot)
     val isPointerOverDualButton: (Offset) -> Boolean = remember(density) {
         { rootPos ->
@@ -738,6 +742,7 @@ fun HomeScreen(
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
                 state.expandedContactBubbleId,
+                state.isOrbNotificationBoxOpen,
                 state.isDrawerOpen,
                 state.isQuickSearchOpen,
                 state.isSettingsOpen,
@@ -754,7 +759,8 @@ fun HomeScreen(
                     state.reorderingFolderId != null ||
                     hasExpandedFolder ||
                     state.isEdgePanelOpen ||
-                    state.expandedContactBubbleId != null
+                    state.expandedContactBubbleId != null ||
+                    state.isOrbNotificationBoxOpen
                 ) {
                     return@pointerInput
                 }
@@ -765,6 +771,9 @@ fun HomeScreen(
                     val rootPos = latestHomeCoords?.localToRoot(offset) ?: offset
                     if (inEdgeZone) return false to rootPos
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
+                        return false to rootPos
+                    }
+                    if (latestMiniSearchOrbBounds != Rect.Zero && latestMiniSearchOrbBounds.contains(rootPos)) {
                         return false to rootPos
                     }
                     if (latestBedtimeSpotifyBounds != Rect.Zero && latestBedtimeSpotifyBounds.contains(rootPos)) {
@@ -848,11 +857,20 @@ fun HomeScreen(
                 isDraggingWidget,
                 state.shadeStage,
                 state.isDrawerOpen,
+                state.isQuickSearchOpen,
                 state.isSettingsOpen,
+                state.isClockSettingsOpen,
+                state.isWallpaperStyleOpen,
+                state.isSeasonalStudioOpen,
+                state.isBedtimeSpotifySettingsOpen,
+                state.editingWidgetSettingsTarget,
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
                 state.expandedContactBubbleId,
+                state.isOrbNotificationBoxOpen,
+                isRadialMenuOpen,
+                isBedtimeRadialMenuOpen,
                 emptySpaceMenuExpanded,
                 isHealthPillExpanded,
                 isButtonMoveMode,
@@ -861,11 +879,20 @@ fun HomeScreen(
                     isDraggingWidget ||
                     state.shadeStage > 0 ||
                     state.isDrawerOpen ||
+                    state.isQuickSearchOpen ||
                     state.isSettingsOpen ||
+                    state.isClockSettingsOpen ||
+                    state.isWallpaperStyleOpen ||
+                    state.isSeasonalStudioOpen ||
+                    state.isBedtimeSpotifySettingsOpen ||
+                    state.editingWidgetSettingsTarget != null ||
                     state.reorderingFolderId != null ||
                     hasExpandedFolder ||
                     state.isEdgePanelOpen ||
                     state.expandedContactBubbleId != null ||
+                    state.isOrbNotificationBoxOpen ||
+                    isRadialMenuOpen ||
+                    isBedtimeRadialMenuOpen ||
                     emptySpaceMenuExpanded ||
                     isHealthPillExpanded ||
                     isButtonMoveMode
@@ -888,6 +915,9 @@ fun HomeScreen(
                     }
                     edgeHandleActivityTick++
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
+                        return@awaitEachGesture
+                    }
+                    if (latestMiniSearchOrbBounds != Rect.Zero && latestMiniSearchOrbBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
                     if (latestBedtimeSpotifyBounds != Rect.Zero && latestBedtimeSpotifyBounds.contains(rootPos)) {
@@ -2724,6 +2754,76 @@ fun HomeScreen(
                             dualButtonBoundsInRoot = coords.boundsInRoot()
                         },
                 )
+
+                val showMiniBlueSearchOrb = state.preferences.miniSearchOrbEnabled &&
+                    !state.isDrawerOpen &&
+                    !state.isQuickSearchOpen &&
+                    !state.isSettingsOpen &&
+                    !state.isClockSettingsOpen &&
+                    !state.isWallpaperStyleOpen &&
+                    !state.isSeasonalStudioOpen &&
+                    !state.isBedtimeSpotifySettingsOpen &&
+                    state.editingWidgetSettingsTarget == null &&
+                    state.editingWidgetKey == null &&
+                    !hasExpandedFolder &&
+                    state.shadeStage == 0 &&
+                    !state.isEdgePanelOpen &&
+                    !isRadialMenuOpen &&
+                    !isBedtimeRadialMenuOpen &&
+                    !emptySpaceMenuExpanded &&
+                    !isButtonSettingsMenuExpanded &&
+                    !isButtonMoveMode &&
+                    !state.isOrbNotificationBoxOpen &&
+                    state.expandedContactBubbleId == null
+
+                LaunchedEffect(showMiniBlueSearchOrb) {
+                    if (!showMiniBlueSearchOrb) {
+                        miniSearchOrbBoundsInRoot = Rect.Zero
+                    }
+                }
+
+                if (showMiniBlueSearchOrb) {
+                    val miniWindowDp = 56.dp
+                    val miniWindowPx = with(density) { miniWindowDp.toPx() }
+                    val miniGapPx = with(density) { 8.dp.toPx() }
+                    val rawMiniX = if (liveHorizontalBias >= 0.5f) {
+                        buttonXPx - miniWindowPx - miniGapPx
+                    } else {
+                        buttonXPx + buttonSizePx + miniGapPx
+                    }
+                    val rawMiniY = buttonYPx + (buttonSizePx - miniWindowPx) * 0.5f
+                    val minMiniXPx = radialSafeInsets.leftPx
+                    val maxMiniXPx = (constraints.maxWidth.toFloat() - radialSafeInsets.rightPx - miniWindowPx)
+                        .coerceAtLeast(minMiniXPx)
+                    val minMiniYPx = radialSafeInsets.topPx
+                    val maxMiniYPx = (constraints.maxHeight.toFloat() - radialSafeInsets.bottomPx - miniWindowPx)
+                        .coerceAtLeast(minMiniYPx)
+                    val miniXPx = rawMiniX.coerceIn(minMiniXPx, maxMiniXPx)
+                    val miniYPx = rawMiniY.coerceIn(minMiniYPx, maxMiniYPx)
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = miniXPx.roundToInt(),
+                                    y = miniYPx.roundToInt(),
+                                )
+                            }
+                            .size(miniWindowDp)
+                            .onGloballyPositioned { coords ->
+                                miniSearchOrbBoundsInRoot = coords.boundsInRoot()
+                            },
+                    ) {
+                        MiniGlassSmokeOrb(
+                            contentDescription = stringResource(R.string.cd_mini_search_orb),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenQuickSearch()
+                            },
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(

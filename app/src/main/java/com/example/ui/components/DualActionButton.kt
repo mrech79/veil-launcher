@@ -901,7 +901,7 @@ fun DualActionButton(
                         )
                     }
 
-                    // 2a-bis) Continuously rotating volumetric mystic smoke (white when idle in clear glass, luminous pale-gold in light 16% orange glass on active notifications)
+                    // 2a-bis) Continuously rotating layered organic smoke (rich white in clear glass when idle; heavy billowing orange in transparent orange glass when notifications are active)
                     val orbSmokePalette = lerpOrbSmokePalette(
                         start = VeilOrbWhiteSmokePalette,
                         stop = VeilOrbNotificationOrangeSmokePalette,
@@ -912,8 +912,8 @@ fun DualActionButton(
                         radius = radius,
                         rotationPhase = orbSmokeRotationPhaseState.value,
                         palette = orbSmokePalette,
-                        intensity = 0.72f + 0.28f * activeNotificationSmokeIntensity,
-                        baseFillAlphaScale = activeNotificationSmokeIntensity * 0.16f,
+                        intensity = 0.78f + 0.22f * activeNotificationSmokeIntensity,
+                        baseFillAlphaScale = activeNotificationSmokeIntensity * 0.14f,
                     )
 
                     // 2b) Transparent optical glass body depth + Fresnel peripheral refraction
@@ -1313,14 +1313,14 @@ fun MiniGlassSmokeOrb(
                 )
             }
             clipPath(domePath) {
-                // 2a) Tinted translucent glass shell base (clear when glassTint is Transparent)
+                // 2a) Transparent sapphire-tinted crystal glass shell matching the orange orb's clarity
                 if (hasTint) {
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.00f to normalizedTint.copy(alpha = 0.22f),
-                                0.68f to smokePalette.deepColor.copy(alpha = 0.38f),
-                                1.00f to smokePalette.shadowColor.copy(alpha = 0.62f),
+                                0.00f to normalizedTint.copy(alpha = 0.08f),
+                                0.68f to smokePalette.deepColor.copy(alpha = 0.14f),
+                                1.00f to smokePalette.shadowColor.copy(alpha = 0.26f),
                             ),
                             center = domeCenter,
                             radius = radius,
@@ -1330,19 +1330,19 @@ fun MiniGlassSmokeOrb(
                     )
                 }
 
-                // 2b) Shared continuously rotating volumetric mystic smoke core
+                // 2b) Shared continuously rotating layered organic billowing smoke clouds
                 drawOrbRotatingSmoke(
                     domeCenter = domeCenter,
                     radius = radius,
                     rotationPhase = smokeRotationPhaseState.value,
                     palette = smokePalette,
                     intensity = smokeIntensity.coerceIn(0f, 1f),
-                    baseFillAlphaScale = if (hasTint) 0.72f else 0f,
+                    baseFillAlphaScale = if (hasTint) 0.16f else 0f,
                 )
 
-                // 2c) Fresnel peripheral glass depth
+                // 2c) Fresnel peripheral glass depth matching the main orb
                 val refractionTint = if (hasTint) {
-                    smokePalette.midColor.copy(alpha = 0.34f)
+                    smokePalette.coreColor.copy(alpha = 0.18f)
                 } else {
                     domePalette.innerRefractionTint
                 }
@@ -1350,9 +1350,9 @@ fun MiniGlassSmokeOrb(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to Color.Transparent,
-                            0.52f to Color.Transparent,
-                            0.80f to refractionTint.copy(alpha = refractionTint.alpha * 0.45f),
-                            0.94f to refractionTint.copy(alpha = (refractionTint.alpha * 1.15f).coerceAtMost(0.46f)),
+                            0.54f to Color.Transparent,
+                            0.78f to refractionTint.copy(alpha = refractionTint.alpha * 0.45f),
+                            0.93f to refractionTint.copy(alpha = (refractionTint.alpha * 1.15f).coerceAtMost(0.46f)),
                             1.00f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.72f),
                         ),
                         center = domeCenter,

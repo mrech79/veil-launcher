@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.theme.VeilOrbSmokeAnimationController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,14 +42,21 @@ object ScreenInteractiveMonitor {
             appContext.getSystemService(PowerManager::class.java)?.isInteractive ?: true
         }.getOrDefault(true)
         _isInteractive.value = currentInteractive
+        VeilOrbSmokeAnimationController.setRunning(currentInteractive)
 
         if (!initialized.compareAndSet(false, true)) return
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> _isInteractive.value = false
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> _isInteractive.value = true
+                    Intent.ACTION_SCREEN_OFF -> {
+                        _isInteractive.value = false
+                        VeilOrbSmokeAnimationController.pause()
+                    }
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                        _isInteractive.value = true
+                        VeilOrbSmokeAnimationController.resume()
+                    }
                 }
             }
         }

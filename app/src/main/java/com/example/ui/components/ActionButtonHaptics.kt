@@ -219,10 +219,12 @@ class AndroidActionButtonHapticPerformer(
     private val isAudioReleased = AtomicBoolean(false)
     private val isGenieOpenLoaded = AtomicBoolean(false)
     private val isGenieCloseLoaded = AtomicBoolean(false)
+    private val cachedCanPlayWhoosh = AtomicBoolean(true)
     private val pendingOpenPlayAtMs = AtomicLong(0L)
     private val pendingClosePlayAtMs = AtomicLong(0L)
     private val lastGenieOpenPlayMs = AtomicLong(0L)
     private val lastGenieClosePlayMs = AtomicLong(0L)
+    private val audioCheckScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var genieOpenSoundId: Int = 0
@@ -261,12 +263,22 @@ class AndroidActionButtonHapticPerformer(
     }.getOrNull()
 
     init {
+        refreshWhooshAudioEligibilityAsync()
         genieOpenSoundId = runCatching {
             whooshSoundPool?.load(appContext, genieOpenWhooshResId, 1) ?: 0
         }.getOrDefault(0)
         genieCloseSoundId = runCatching {
             whooshSoundPool?.load(appContext, genieCloseWhooshResId, 1) ?: 0
         }.getOrDefault(0)
+    }
+
+    private fun refreshWhooshAudioEligibilityAsync() {
+        val am = audioManager ?: return
+        audioCheckScope.launch {
+            if (isAudioReleased.get()) return@launch
+            val allowed = runCatching { canPlayScrollSound(am, notificationManager) }.getOrDefault(true)
+            cachedCanPlayWhoosh.set(allowed)
+        }
     }
 
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
@@ -511,18 +523,19 @@ class AndroidActionButtonHapticPerformer(
         nowMs: Long,
     ) {
         if (isAudioReleased.get()) return
-        val am = audioManager ?: return
         val lastPlayRef = if (isOpen) lastGenieOpenPlayMs else lastGenieClosePlayMs
         val prevMs = lastPlayRef.get()
         if (prevMs > 0L && nowMs - prevMs < GENIE_SFX_DEDUP_WINDOW_MS) {
             return
         }
-        runCatching {
-            if (!canPlayScrollSound(am, notificationManager)) return
-            if (lastPlayRef.compareAndSet(prevMs, nowMs)) {
+        val canPlayNow = cachedCanPlayWhoosh.get()
+        if (canPlayNow && lastPlayRef.compareAndSet(prevMs, nowMs)) {
+            runCatching {
                 pool.play(soundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
             }
         }
+        // Keep silent/DND state fresh for subsequent taps without adding Binder IPC latency before play().
+        refreshWhooshAudioEligibilityAsync()
     }
 
     override fun performChargePulse(sample: ChargeHapticSample) {
@@ -672,6 +685,7 @@ class AndroidActionButtonHapticPerformer(
         if (isAudioReleased.compareAndSet(false, true)) {
             pendingOpenPlayAtMs.set(0L)
             pendingClosePlayAtMs.set(0L)
+            audioCheckScope.cancel()
             runCatching { whooshSoundPool?.release() }
         }
     }

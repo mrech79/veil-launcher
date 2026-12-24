@@ -115,18 +115,23 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilGenieTransitionContainer
 import com.example.ui.theme.VeilNotificationAmberHighlight
 import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.drawSwipeDismissSmokeTrail
+import com.example.ui.theme.rememberOrbSmokeRotationPhase
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopTextShadow
+import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -4103,11 +4108,32 @@ internal fun SwipeableRadialNotificationRow(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val veilTheme = LocalVeilTheme.current
+    val wallpaperTint = LocalWallpaperTint.current
+    val adaptive = LocalAdaptiveContrast.current
+    val smokePalette = remember(veilTheme, wallpaperTint, adaptive.isOverrideActive) {
+        resolveVeilGlassSmokePalette(
+            isNotificationOrange = true,
+            theme = veilTheme,
+            wallpaperTint = wallpaperTint,
+            isAdaptiveNightActive = adaptive.isOverrideActive,
+        )
+    }
+    val smokePhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 5_400)
+
     val dismissThresholdPx = with(density) { 86.dp.toPx() }
     val offsetX = remember(item.sbnKey) { Animatable(0f) }
+    val dissipationAnim = remember(item.sbnKey) { Animatable(0f) }
+    var isDismissing by remember(item.sbnKey) { mutableStateOf(false) }
+    var dismissDirection by remember(item.sbnKey) { mutableStateOf(1f) }
 
     val dragProgress = (abs(offsetX.value) / dismissThresholdPx).coerceIn(0f, 1f)
-    val swipeModifier = if (isSwipeEnabled) {
+    val activeDirection = when {
+        isDismissing -> dismissDirection
+        offsetX.value >= 0f -> 1f
+        else -> -1f
+    }
+    val swipeModifier = if (isSwipeEnabled && !isDismissing) {
         Modifier.draggable(
             orientation = Orientation.Horizontal,
             state = rememberDraggableState { delta ->
@@ -4124,11 +4150,23 @@ internal fun SwipeableRadialNotificationRow(
                         velocity >= 0f -> 1f
                         else -> -1f
                     }
+                    dismissDirection = direction
+                    isDismissing = true
                     scope.launch {
-                        offsetX.animateTo(
-                            targetValue = direction * dismissThresholdPx * 2.4f,
-                            animationSpec = tween(durationMillis = 150),
-                        )
+                        coroutineScope {
+                            launch {
+                                offsetX.animateTo(
+                                    targetValue = direction * dismissThresholdPx * 2.5f,
+                                    animationSpec = tween(durationMillis = 155),
+                                )
+                            }
+                            launch {
+                                dissipationAnim.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 230),
+                                )
+                            }
+                        }
                         onDismiss()
                     }
                 } else {
@@ -4153,58 +4191,52 @@ internal fun SwipeableRadialNotificationRow(
             .fillMaxWidth()
             .then(swipeModifier),
     ) {
-        if (dragProgress > 0.02f) {
-            val alignEnd = offsetX.value < 0f
-            Box(
-                contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(UnreadFolderOrange.copy(alpha = (0.35f + 0.55f * dragProgress).coerceAtMost(0.90f)))
-                    .padding(horizontal = 14.dp),
+        if (dragProgress > 0.02f || isDismissing) {
+            // Amber-orange curling smoke wisps & tiny floating embers trailing along the swipe path
+            Canvas(
+                modifier = Modifier.matchParentSize(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ClearAll,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.radial_notif_dismiss_label),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                }
+                drawSwipeDismissSmokeTrail(
+                    dragFraction = if (isDismissing) 1f else dragProgress,
+                    direction = activeDirection,
+                    dissipationProgress = dissipationAnim.value,
+                    phase = smokePhaseState.value,
+                    palette = smokePalette,
+                )
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationX = offsetX.value
-                    alpha = (1f - dragProgress * 0.25f).coerceIn(0.65f, 1f)
-                },
-        ) {
-            RadialNotificationStackRow(
-                item = item,
-                isSelected = isSelected,
-                primaryInkColor = primaryInkColor,
-                accentColor = accentColor,
-                notificationPreviewPrivacy = notificationPreviewPrivacy,
-                appPackIcon = appPackIcon,
-                useMonochromeIcons = useMonochromeIcons,
-                onClick = onOpen,
-                groupedCount = groupedCount,
-                showPerAppClearAction = isSwipeEnabled,
-                onClearRow = if (isSwipeEnabled) onDismiss else null,
-            )
+        // Row body clips/dissolves smoothly into smoke along its receding edge as the user drags
+        val rowAlpha = if (isDismissing) {
+            (1f - dissipationAnim.value * 1.45f).coerceIn(0f, 1f)
+        } else {
+            (1f - dragProgress * 0.42f).coerceIn(0.45f, 1f)
+        }
+        if (rowAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationX = offsetX.value
+                        alpha = rowAlpha
+                        clip = dragProgress > 0.02f || isDismissing
+                        shape = RoundedCornerShape(14.dp)
+                    },
+            ) {
+                RadialNotificationStackRow(
+                    item = item,
+                    isSelected = isSelected,
+                    primaryInkColor = primaryInkColor,
+                    accentColor = accentColor,
+                    notificationPreviewPrivacy = notificationPreviewPrivacy,
+                    appPackIcon = appPackIcon,
+                    useMonochromeIcons = useMonochromeIcons,
+                    onClick = onOpen,
+                    groupedCount = groupedCount,
+                    showPerAppClearAction = isSwipeEnabled,
+                    onClearRow = if (isSwipeEnabled) onDismiss else null,
+                )
+            }
         }
     }
 }

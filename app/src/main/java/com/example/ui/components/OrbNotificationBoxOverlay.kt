@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -36,8 +39,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,13 +52,19 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -62,11 +73,15 @@ import com.example.model.RadialFanNotificationItem
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilGenieTransitionContainer
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.drawRadialSmokeRingBurst
+import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.veilGlassSmokeSurface
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -102,11 +117,43 @@ fun OrbNotificationBoxOverlay(
     val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val accentColor = LocalVeilAccent.current
+    val wallpaperTint = LocalWallpaperTint.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val smokePalette = remember(veilTheme, wallpaperTint, adaptiveContrast.isOverrideActive) {
+        resolveVeilGlassSmokePalette(
+            isNotificationOrange = true,
+            theme = veilTheme,
+            wallpaperTint = wallpaperTint,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
 
     var isMountedForExit by remember { mutableStateOf(visible) }
     var wasBoxShown by remember { mutableStateOf(false) }
     var hadNotificationsOnOpen by remember { mutableStateOf(false) }
+    var overlayRootOriginPx by remember { mutableStateOf(Offset.Zero) }
+    val rowCenterInRootByKey = remember { mutableStateMapOf<String, Offset>() }
+    var tapBurstCenterLocalPx by remember { mutableStateOf<Offset?>(null) }
+    val tapBurstProgress = remember { Animatable(0f) }
+
+    // Absorb all unconsumed vertical scroll/fling deltas inside the box so scrolling never
+    // bubbles out to the launcher's All Apps swipe-up or shade swipe-down gestures.
+    val consumeVerticalScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity = Velocity(0f, available.y)
+        }
+    }
 
     val boxTitle = stringResource(R.string.orb_notif_box_title)
     val currentModel = remember(notifications, boxTitle) {
@@ -198,6 +245,11 @@ fun OrbNotificationBoxOverlay(
         modifier = modifier
             .fillMaxSize()
             .zIndex(28f)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    overlayRootOriginPx = coords.boundsInRoot().topLeft
+                }
+            }
             .testTag("orb_notification_box_overlay"),
     ) {
         // Close trigger (4): tapping outside the box closes it with genie exit animation + SFX
@@ -307,6 +359,13 @@ fun OrbNotificationBoxOverlay(
                         indication = null,
                         onClick = {},
                     )
+                    .nestedScroll(consumeVerticalScrollConnection)
+                    .pointerInput(visible) {
+                        if (!visible) return@pointerInput
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, _ -> change.consume() },
+                        )
+                    }
                     .veilGlassSmokeSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         isNotificationOrange = true,
@@ -392,22 +451,42 @@ fun OrbNotificationBoxOverlay(
                                 val groupedForRow = activeModel.groupedAlertsBySbnKey[item.sbnKey]
                                     .orEmpty()
                                     .ifEmpty { listOf(item) }
-                                SwipeableRadialNotificationRow(
-                                    item = item,
-                                    isSelected = false,
-                                    isSwipeEnabled = visible,
-                                    groupedCount = groupedForRow.size,
-                                    primaryInkColor = primaryInk,
-                                    accentColor = accentColor,
-                                    notificationPreviewPrivacy = notificationPreviewPrivacy,
-                                    appPackIcon = appPackIcons[item.app.componentKey],
-                                    useMonochromeIcons = useMonochromeIcons,
-                                    onOpen = {
-                                        onGenieCloseSound()
-                                        onOpenNotification(item, groupedForRow)
-                                    },
-                                    onDismiss = { onDismissNotificationItems(groupedForRow) },
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { coords ->
+                                            if (coords.isAttached) {
+                                                rowCenterInRootByKey[item.sbnKey] = coords.boundsInRoot().center
+                                            }
+                                        },
+                                ) {
+                                    SwipeableRadialNotificationRow(
+                                        item = item,
+                                        isSelected = false,
+                                        isSwipeEnabled = visible,
+                                        groupedCount = groupedForRow.size,
+                                        primaryInkColor = primaryInk,
+                                        accentColor = accentColor,
+                                        notificationPreviewPrivacy = notificationPreviewPrivacy,
+                                        appPackIcon = appPackIcons[item.app.componentKey],
+                                        useMonochromeIcons = useMonochromeIcons,
+                                        onOpen = {
+                                            val rowCenterRoot = rowCenterInRootByKey[item.sbnKey] ?: boxBounds.center
+                                            tapBurstCenterLocalPx = rowCenterRoot - overlayRootOriginPx
+                                            scope.launch {
+                                                tapBurstProgress.snapTo(0f)
+                                                tapBurstProgress.animateTo(
+                                                    targetValue = 1f,
+                                                    animationSpec = tween(durationMillis = 340),
+                                                )
+                                                tapBurstCenterLocalPx = null
+                                            }
+                                            onGenieCloseSound()
+                                            onOpenNotification(item, groupedForRow)
+                                        },
+                                        onDismiss = { onDismissNotificationItems(groupedForRow) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -472,6 +551,23 @@ fun OrbNotificationBoxOverlay(
                         )
                     }
                 }
+            }
+        }
+
+        // Outward radial smoke-ring burst centered on the tapped notification row (frame 00:05)
+        val activeBurstCenter = tapBurstCenterLocalPx
+        if (activeBurstCenter != null && tapBurstProgress.value > 0.005f && tapBurstProgress.value < 0.995f) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(30f),
+            ) {
+                drawRadialSmokeRingBurst(
+                    centerPx = activeBurstCenter,
+                    maxRadiusPx = 156.dp.toPx(),
+                    progress = tapBurstProgress.value,
+                    palette = smokePalette,
+                )
             }
         }
     }

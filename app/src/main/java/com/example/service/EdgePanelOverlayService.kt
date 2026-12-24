@@ -77,7 +77,6 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.LauncherPreferences
 import com.example.ui.components.EdgePanelCard
 import com.example.ui.components.EdgePanelTriggerPillBox
-import com.example.ui.components.MiniGlassSmokeOrb
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
@@ -146,9 +145,6 @@ class EdgePanelOverlayService :
     private var rootComposeView: ComposeView? = null
     private var containerLayoutChangeListener: View.OnLayoutChangeListener? = null
     private var currentLayoutParams: WindowManager.LayoutParams? = null
-    private var miniSearchOrbContainer: FrameLayout? = null
-    private var miniSearchOrbComposeView: ComposeView? = null
-    private var miniSearchOrbLayoutParams: WindowManager.LayoutParams? = null
     private var hasLoadedPreferences: Boolean = false
     private var interactiveWorkJob: Job? = null
     private var isScreenReceiverRegistered: Boolean = false
@@ -230,7 +226,6 @@ class EdgePanelOverlayService :
         unregisterScreenStateReceiver()
         stopInteractiveWork()
         detachOverlayWindow()
-        detachMiniSearchOrbWindow()
         if (powerManager?.isInteractive != false) {
             VeilOrbSmokeAnimationController.resume()
         }
@@ -740,173 +735,20 @@ class EdgePanelOverlayService :
     ) {
         val canDraw = Settings.canDrawOverlays(this)
         val wantEdgePanel = prefs.edgePanelEnabled && canDraw
-        val wantMiniOrb = prefs.miniSearchOrbEnabled && canDraw
-        if (!wantEdgePanel && !wantMiniOrb) {
+        if (!wantEdgePanel) {
+            isExpandedFlow.value = false
             detachOverlayWindow()
-            detachMiniSearchOrbWindow()
             stopSelf()
             return
         }
 
-        if (wantEdgePanel) {
-            if (rootContainer == null && isScreenInteractive) {
-                attachOverlayWindow()
-            }
-            if (isScreenInteractive) {
-                rootContainer?.visibility = View.VISIBLE
-                updateOverlayWindowLayout(prefs, expanded, blurRadiusDp)
-            }
-        } else {
-            isExpandedFlow.value = false
-            detachOverlayWindow()
+        if (rootContainer == null && isScreenInteractive) {
+            attachOverlayWindow()
         }
-
-        if (wantMiniOrb) {
-            if (miniSearchOrbContainer == null) {
-                attachMiniSearchOrbWindow(prefs)
-            }
-            updateMiniSearchOrbWindowLayout(prefs)
-        } else {
-            detachMiniSearchOrbWindow()
+        if (isScreenInteractive) {
+            rootContainer?.visibility = View.VISIBLE
+            updateOverlayWindowLayout(prefs, expanded, blurRadiusDp)
         }
-    }
-
-    private fun attachMiniSearchOrbWindow(prefs: LauncherPreferences) {
-        if (miniSearchOrbContainer != null) return
-        val initialParams = buildMiniSearchOrbLayoutParams(prefs)
-        val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
-        val container = FrameLayout(themedContext).apply {
-            visibility = View.VISIBLE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                isForceDarkAllowed = false
-            }
-            setViewTreeLifecycleOwner(this@EdgePanelOverlayService)
-            setViewTreeViewModelStoreOwner(this@EdgePanelOverlayService)
-            setViewTreeSavedStateRegistryOwner(this@EdgePanelOverlayService)
-        }
-
-        val composeView = ComposeView(themedContext).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                isForceDarkAllowed = false
-            }
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                val renderState by renderStateFlow.collectAsState()
-                val currentPrefs = renderState.preferences
-                var wallpaperRefreshTick by remember { mutableIntStateOf(0) }
-
-                LaunchedEffect(currentPrefs.homeWallpaperSpec.updatedAtMs) {
-                    if (currentPrefs.homeWallpaperSpec.updatedAtMs > 0L) {
-                        wallpaperRefreshTick++
-                    }
-                }
-
-                MyApplicationTheme(
-                    surfaceStyle = currentPrefs.surfaceStyle,
-                    adaptiveNightContrastEnabled = currentPrefs.adaptiveNightContrastEnabled,
-                    adaptiveContrastBrightnessThresholdPercent = currentPrefs.adaptiveContrastBrightnessThresholdPercent,
-                    globalFontFamily = currentPrefs.globalFontFamily,
-                    globalFontScale = currentPrefs.globalFontScale,
-                    externalRefreshSignal = wallpaperRefreshTick,
-                ) {
-                    val baseAdaptive = LocalAdaptiveContrast.current
-                    val effectiveAdaptive = remember(
-                        baseAdaptive,
-                        renderState.isBedtimeNotificationActive,
-                        currentPrefs.adaptiveNightContrastEnabled,
-                    ) {
-                        if (renderState.isBedtimeNotificationActive && !baseAdaptive.isDimOrBedtime) {
-                            baseAdaptive.copy(
-                                isDimOrBedtime = true,
-                                dimLiftFactor = if (currentPrefs.adaptiveNightContrastEnabled) 1.0f else 0f,
-                                adaptiveNightContrastEnabled = currentPrefs.adaptiveNightContrastEnabled,
-                            )
-                        } else {
-                            baseAdaptive
-                        }
-                    }
-
-                    CompositionLocalProvider(LocalAdaptiveContrast provides effectiveAdaptive) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            MiniGlassSmokeOrb(
-                                contentDescription = stringResource(R.string.cd_mini_search_orb),
-                                onClick = { openQuickSearchInMainActivity() },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        container.addView(
-            composeView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
-        )
-
-        val added = runCatching {
-            windowManager.addView(container, initialParams)
-            true
-        }.getOrDefault(false)
-
-        if (added) {
-            miniSearchOrbContainer = container
-            miniSearchOrbComposeView = composeView
-            miniSearchOrbLayoutParams = initialParams
-        } else {
-            composeView.disposeComposition()
-            container.removeAllViews()
-        }
-    }
-
-    private fun detachMiniSearchOrbWindow() {
-        val container = miniSearchOrbContainer ?: return
-        val composeView = miniSearchOrbComposeView
-        miniSearchOrbContainer = null
-        miniSearchOrbComposeView = null
-        miniSearchOrbLayoutParams = null
-        composeView?.disposeComposition()
-        container.removeAllViews()
-        runCatching {
-            if (container.isAttachedToWindow) {
-                windowManager.removeView(container)
-            }
-        }
-    }
-
-    private fun updateMiniSearchOrbWindowLayout(prefs: LauncherPreferences) {
-        val container = miniSearchOrbContainer ?: return
-        val nextParams = buildMiniSearchOrbLayoutParams(prefs)
-        val prev = miniSearchOrbLayoutParams
-        val unchanged = prev != null &&
-            prev.x == nextParams.x &&
-            prev.y == nextParams.y &&
-            prev.width == nextParams.width &&
-            prev.height == nextParams.height
-        if (unchanged) return
-        miniSearchOrbLayoutParams = nextParams
-        runCatching {
-            if (container.isAttachedToWindow) {
-                windowManager.updateViewLayout(container, nextParams)
-            }
-        }
-    }
-
-    private fun openQuickSearchInMainActivity() {
-        val searchIntent = Intent(this, MainActivity::class.java).apply {
-            action = MainActivity.ACTION_OPEN_QUICK_SEARCH
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP,
-            )
-        }
-        runCatching { startActivity(searchIntent) }
     }
 
     private fun expandToPanel() {
@@ -1032,52 +874,6 @@ class EdgePanelOverlayService :
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 blurBehindRadius = if (enableBlur) dpToPx(blurRadiusDp) else 0
             }
-        }
-    }
-
-    private fun buildMiniSearchOrbLayoutParams(prefs: LauncherPreferences): WindowManager.LayoutParams {
-        val miniWindowPx = dpToPx(56f)
-        val mainOrbPx = dpToPx(60f)
-        val gapPx = dpToPx(8f)
-        val (leftInsetPx, topInsetPx, rightInsetPx, bottomInsetPx, totalWidthPx, totalHeightPx) = computeScreenInsetsAndSize()
-
-        val padLeftPx = maxOf(leftInsetPx, dpToPx(24f))
-        val padRightPx = maxOf(rightInsetPx, dpToPx(24f))
-        val padTopPx = maxOf(topInsetPx + dpToPx(8f), dpToPx(20f))
-        val padBottomPx = bottomInsetPx + dpToPx(22f)
-
-        val minXPx = padLeftPx
-        val maxXPx = (totalWidthPx - padRightPx - mainOrbPx).coerceAtLeast(minXPx)
-        val minYPx = padTopPx
-        val maxYPx = (totalHeightPx - padBottomPx - mainOrbPx).coerceAtLeast(minYPx)
-
-        val hBias = prefs.actionButtonHorizontalBias.coerceIn(0f, 1f)
-        val vBias = prefs.actionButtonVerticalBias.coerceIn(0f, 1f)
-        val mainOrbXPx = minXPx + ((maxXPx - minXPx) * hBias).roundToInt()
-        val mainOrbYPx = minYPx + ((maxYPx - minYPx) * vBias).roundToInt()
-
-        val rawMiniX = if (hBias >= 0.5f) {
-            mainOrbXPx - miniWindowPx - gapPx
-        } else {
-            mainOrbXPx + mainOrbPx + gapPx
-        }
-        val rawMiniY = mainOrbYPx + ((mainOrbPx - miniWindowPx) / 2)
-
-        val clampedX = rawMiniX.coerceIn(leftInsetPx, (totalWidthPx - rightInsetPx - miniWindowPx).coerceAtLeast(leftInsetPx))
-        val clampedY = rawMiniY.coerceIn(topInsetPx, (totalHeightPx - bottomInsetPx - miniWindowPx).coerceAtLeast(topInsetPx))
-
-        return WindowManager.LayoutParams(
-            miniWindowPx,
-            miniWindowPx,
-            overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.START or Gravity.TOP
-            x = clampedX
-            y = clampedY
         }
     }
 

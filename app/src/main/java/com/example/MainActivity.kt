@@ -445,7 +445,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncEdgePanelOverlayService(prefs: LauncherPreferences, canDraw: Boolean) {
-        val shouldRun = (prefs.edgePanelEnabled || prefs.miniSearchOrbEnabled) && canDraw
+        val shouldRun = prefs.edgePanelEnabled && canDraw
         val serviceIntent = Intent(this, EdgePanelOverlayService::class.java)
         if (shouldRun) {
             runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
@@ -668,7 +668,6 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 state.preferences.edgePanelEnabled,
-                state.preferences.miniSearchOrbEnabled,
                 hasOverlayPermission,
             ) {
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -990,6 +989,7 @@ class MainActivity : ComponentActivity() {
                             onToggleFolder = viewModel::toggleFolder,
                             onCollapseAllFolders = viewModel::collapseAllFolders,
                             onOpenDrawer = viewModel::openDrawer,
+                            onOpenQuickSearch = viewModel::openQuickSearchOverlay,
                             onSwipeDown = viewModel::onHomeSwipeDown,
                             onDoubleTapEmptySpace = {
                                 when (state.preferences.homeDoubleTapAction) {

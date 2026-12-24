@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -80,6 +82,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -98,6 +103,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -192,8 +198,8 @@ fun QuickReplyContactBubblesOverlay(
         interactiveBoundsMap.keys.toList().forEach { key ->
             val isCardKey = key.startsWith("card_")
             val cleanId = if (isCardKey) key.removePrefix("card_") else key
-            val isHiddenExpandedBubble = !isCardKey && !isRepositioning && cleanId == expandedBubbleId
-            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId) || isHiddenExpandedBubble) {
+            val isHiddenBubble = !isCardKey && !isRepositioning && expandedBubbleId != null
+            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId) || isHiddenBubble) {
                 interactiveBoundsMap.remove(key)
             }
         }
@@ -203,11 +209,42 @@ fun QuickReplyContactBubblesOverlay(
     val expandedBubble = remember(bubbles, expandedBubbleId) {
         expandedBubbleId?.let { id -> bubbles.firstOrNull { it.threadId == id } }
     }
+    val visibleExpandedBubble = if (!isRepositioning) expandedBubble else null
+    val showExpandedCard = visibleExpandedBubble != null
+    var heldExpandedBubble by remember { mutableStateOf<ContactBubbleThread?>(null) }
+    var wasCardShown by remember { mutableStateOf(false) }
+    if (visibleExpandedBubble != null) {
+        heldExpandedBubble = visibleExpandedBubble
+    }
+    LaunchedEffect(showExpandedCard) {
+        if (showExpandedCard && !wasCardShown) {
+            wasCardShown = true
+            onGenieOpenSound()
+        } else if (!showExpandedCard && wasCardShown) {
+            wasCardShown = false
+            onGenieCloseSound()
+        }
+    }
+
+    val blockVerticalLauncherSwipeConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity = Velocity(0f, available.y)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .zIndex(20f),
+            .zIndex(if (showExpandedCard || heldExpandedBubble != null) 26f else 20f),
     ) {
         val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -229,25 +266,34 @@ fun QuickReplyContactBubblesOverlay(
         val stackDownward = activeYFraction < 0.5f
 
         // Tap-outside scrim to collapse expanded quick-reply card without dismissing message
-        if (expandedBubble != null) {
+        if (showExpandedCard) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput("quick_reply_scrim_block_vertical") {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, _ -> change.consume() },
+                        )
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onCollapseBubble,
+                        onClick = {
+                            onGenieCloseSound()
+                            onCollapseBubble()
+                        },
                     )
                     .testTag("quick_reply_outside_scrim"),
             )
         }
 
-        // Compute full-width expanded card geometry and non-overlapping unopened bubble slots
+        // Compute widened expanded card geometry reclaiming horizontal screen edge space
         val stepPx = bubbleSizePx + stackGapPx
-        val cardHorizontalMarginDp = 12.dp
-        val cardWidthDp = (maxWidth - cardHorizontalMarginDp * 2).coerceIn(248.dp, 600.dp)
+        val cardHorizontalMarginDp = 8.dp
+        val cardHorizontalMarginPx = with(density) { cardHorizontalMarginDp.toPx() }
+        val cardWidthDp = (maxWidth - cardHorizontalMarginDp * 2).coerceIn(260.dp, 620.dp)
         val cardWidthPx = with(density) { cardWidthDp.toPx() }
-        val cardXPx = ((containerWidthPx - cardWidthPx) / 2f).coerceAtLeast(edgeMarginPx)
+        val cardXPx = ((containerWidthPx - cardWidthPx) / 2f).coerceAtLeast(cardHorizontalMarginPx)
 
         var cardSizePx by remember(expandedBubble?.threadId) { mutableStateOf(IntSize.Zero) }
         val estimatedCardWidthPx = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else cardWidthPx
@@ -258,10 +304,7 @@ fun QuickReplyContactBubblesOverlay(
             with(density) { fallbackHeightDp.toPx() }
         }
         val bottomSafePx = maxOf(navBottomPx, imeBottomPx) + with(density) { 14.dp.toPx() }
-        val maxBubbleBottomPx = minOf(maxAnchorYPx + bubbleSizePx, containerHeightPx - bottomSafePx)
 
-        val visibleExpandedBubble = if (!isRepositioning) expandedBubble else null
-        val showExpandedCard = visibleExpandedBubble != null
         val expandedCardYPx = if (visibleExpandedBubble != null) {
             val expandedIndex = bubbles.indexOfFirst { it.threadId == visibleExpandedBubble.threadId }.coerceAtLeast(0)
             val expandedBubbleYPx = (if (stackDownward) {
@@ -270,115 +313,63 @@ fun QuickReplyContactBubblesOverlay(
                 anchorYPx - expandedIndex * stepPx
             }).coerceIn(minAnchorYPx, maxAnchorYPx)
             val maxCardY = (containerHeightPx - bottomSafePx - estimatedCardHeightPx).coerceAtLeast(topMarginPx)
-            val initialCardY = (expandedBubbleYPx + bubbleSizePx / 2f - estimatedCardHeightPx * 0.42f)
+            (expandedBubbleYPx + bubbleSizePx / 2f - estimatedCardHeightPx * 0.42f)
                 .coerceIn(topMarginPx, maxCardY)
-            if (bubbles.size > 1) {
-                val spaceAbove = initialCardY - stackGapPx - minAnchorYPx
-                val spaceBelow = maxBubbleBottomPx - (initialCardY + estimatedCardHeightPx + stackGapPx)
-                if (spaceAbove < bubbleSizePx && spaceBelow < bubbleSizePx) {
-                    val shiftedDownY = minAnchorYPx + bubbleSizePx + stackGapPx
-                    if (shiftedDownY <= maxCardY) {
-                        shiftedDownY
-                    } else {
-                        (maxBubbleBottomPx - bubbleSizePx - stackGapPx - estimatedCardHeightPx)
-                            .coerceAtLeast(topMarginPx)
-                    }
-                } else {
-                    initialCardY
-                }
-            } else {
-                initialCardY
-            }
         } else {
             0f
         }
 
-        val unopenedPositionsByThreadId = if (visibleExpandedBubble != null) {
-            resolveUnopenedBubblePositions(
-                bubbles = bubbles,
-                expandedThreadId = visibleExpandedBubble.threadId,
-                anchorXPx = anchorXPx,
-                anchorYPx = anchorYPx,
-                minAnchorXPx = minAnchorXPx,
-                maxAnchorXPx = maxAnchorXPx,
-                minAnchorYPx = minAnchorYPx,
-                maxAnchorYPx = maxAnchorYPx,
-                maxBubbleBottomPx = maxBubbleBottomPx,
-                bubbleSizePx = bubbleSizePx,
-                stackGapPx = stackGapPx,
-                stackDownward = stackDownward,
-                cardTopPx = expandedCardYPx,
-                cardBottomPx = expandedCardYPx + estimatedCardHeightPx,
-            )
-        } else {
-            emptyMap()
-        }
+        // Stacked Contact Bubbles (hidden whenever the Message box is open so the widened box owns the viewport)
+        if (!showExpandedCard) {
+            bubbles.forEachIndexed { index, bubble ->
+                val bubbleYPx = (if (stackDownward) {
+                    anchorYPx + index * stepPx
+                } else {
+                    anchorYPx - index * stepPx
+                }).coerceIn(minAnchorYPx, maxAnchorYPx)
 
-        // Stacked Contact Bubbles (hide expanded contact's floating side bubble so card reclaims full width)
-        bubbles.forEachIndexed { index, bubble ->
-            val isThisExpanded = bubble.threadId == expandedBubbleId
-            if (isThisExpanded && !isRepositioning) return@forEachIndexed
-
-            val resolvedPos = unopenedPositionsByThreadId[bubble.threadId]
-            val bubbleXPx = resolvedPos?.first ?: anchorXPx
-            val bubbleYPx = resolvedPos?.second ?: (if (stackDownward) {
-                anchorYPx + index * stepPx
-            } else {
-                anchorYPx - index * stepPx
-            }).coerceIn(minAnchorYPx, maxAnchorYPx)
-
-            FloatingContactBubbleItem(
-                bubble = bubble,
-                anchorXPx = bubbleXPx,
-                bubbleYPx = bubbleYPx,
-                bubbleSizeDp = bubbleSizeDp,
-                isRepositioning = isRepositioning,
-                accentColor = accentColor,
-                onTap = { onTapBubble(bubble) },
-                onSwipeLeft = { onSwipeLeftBubble(bubble) },
-                onSwipeRight = { onSwipeRightBubble(bubble) },
-                onRepositionStart = {
-                    if (expandedBubbleId != null) {
-                        onCollapseBubble()
-                    }
-                    isRepositioning = true
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                },
-                onRepositionDelta = { dx, dy ->
-                    if (travelXPx > 0f) {
-                        liveAnchorXFraction = (liveAnchorXFraction + dx / travelXPx).coerceIn(0f, 1f)
-                    }
-                    if (travelYPx > 0f) {
-                        liveAnchorYFraction = (liveAnchorYFraction + dy / travelYPx).coerceIn(0f, 1f)
-                    }
-                },
-                onRepositionEnd = {
-                    isRepositioning = false
-                    onPersistAnchorPosition(liveAnchorXFraction, liveAnchorYFraction)
-                },
-                onBoundsChanged = { rect ->
-                    interactiveBoundsMap[bubble.threadId] = rect
-                },
-            )
+                FloatingContactBubbleItem(
+                    bubble = bubble,
+                    anchorXPx = anchorXPx,
+                    bubbleYPx = bubbleYPx,
+                    bubbleSizeDp = bubbleSizeDp,
+                    isRepositioning = isRepositioning,
+                    accentColor = accentColor,
+                    onTap = {
+                        onGenieOpenSound()
+                        onTapBubble(bubble)
+                    },
+                    onSwipeLeft = { onSwipeLeftBubble(bubble) },
+                    onSwipeRight = { onSwipeRightBubble(bubble) },
+                    onRepositionStart = {
+                        if (expandedBubbleId != null) {
+                            onCollapseBubble()
+                        }
+                        isRepositioning = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onRepositionDelta = { dx, dy ->
+                        if (travelXPx > 0f) {
+                            liveAnchorXFraction = (liveAnchorXFraction + dx / travelXPx).coerceIn(0f, 1f)
+                        }
+                        if (travelYPx > 0f) {
+                            liveAnchorYFraction = (liveAnchorYFraction + dy / travelYPx).coerceIn(0f, 1f)
+                        }
+                    },
+                    onRepositionEnd = {
+                        isRepositioning = false
+                        onPersistAnchorPosition(liveAnchorXFraction, liveAnchorYFraction)
+                    },
+                    onBoundsChanged = { rect ->
+                        interactiveBoundsMap[bubble.threadId] = rect
+                    },
+                )
+            }
         }
 
         // Expanded Quick-Reply Glassy Mystic-Smoke Pop-Up Card (genie open/close transition)
         val veilTheme = LocalVeilTheme.current
         val wallpaperTint = LocalWallpaperTint.current
-        var heldExpandedBubble by remember { mutableStateOf<ContactBubbleThread?>(null) }
-        var wasCardShown by remember { mutableStateOf(false) }
-        if (visibleExpandedBubble != null) {
-            heldExpandedBubble = visibleExpandedBubble
-        }
-        LaunchedEffect(showExpandedCard) {
-            if (showExpandedCard && !wasCardShown) {
-                wasCardShown = true
-                onGenieOpenSound()
-            } else if (!showExpandedCard && wasCardShown) {
-                wasCardShown = false
-                onGenieCloseSound()
-            }
-        }
 
         val activeBubble = visibleExpandedBubble ?: heldExpandedBubble
         if (activeBubble != null) {
@@ -531,6 +522,12 @@ fun QuickReplyContactBubblesOverlay(
                     .onGloballyPositioned { coords ->
                         interactiveBoundsMap["card_${activeBubble.threadId}"] = coords.boundsInRoot()
                     }
+                    .nestedScroll(blockVerticalLauncherSwipeConnection)
+                    .pointerInput(activeBubble.threadId, "block_vertical_drag") {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, _ -> change.consume() },
+                        )
+                    }
                     .pointerInput(activeBubble.threadId) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, dragAmount ->
@@ -547,6 +544,7 @@ fun QuickReplyContactBubblesOverlay(
                                 when {
                                     currentOffset > threshold -> {
                                         isCardDismissing = true
+                                        onGenieCloseSound()
                                         cardScope.launch {
                                             val offscreenRight = maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -559,6 +557,7 @@ fun QuickReplyContactBubblesOverlay(
                                     }
                                     currentOffset < -threshold -> {
                                         isCardDismissing = true
+                                        onGenieCloseSound()
                                         cardScope.launch {
                                             val offscreenLeft = -maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -631,12 +630,14 @@ fun QuickReplyContactBubblesOverlay(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(bounded = false, radius = 22.dp),
                                     onClickLabel = collapseBubbleLabel,
                                     onClick = {
                                         if (!isCardDismissing) {
+                                            onGenieCloseSound()
                                             latestOnCollapseBubble()
                                         }
                                     },
@@ -727,6 +728,23 @@ fun QuickReplyContactBubblesOverlay(
                                 ),
                                 color = secondaryInk,
                                 maxLines = 1,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (!isCardDismissing) {
+                                    onGenieCloseSound()
+                                    latestOnCollapseBubble()
+                                }
+                            },
+                            modifier = Modifier.testTag("quick_reply_close_${activeBubble.threadId}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = collapseBubbleLabel,
+                                tint = primaryInk.copy(alpha = 0.88f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1065,115 +1083,6 @@ fun QuickReplyContactBubblesOverlay(
             }
         }
     }
-}
-
-private fun resolveUnopenedBubblePositions(
-    bubbles: List<ContactBubbleThread>,
-    expandedThreadId: String,
-    anchorXPx: Float,
-    anchorYPx: Float,
-    minAnchorXPx: Float,
-    maxAnchorXPx: Float,
-    minAnchorYPx: Float,
-    maxAnchorYPx: Float,
-    maxBubbleBottomPx: Float,
-    bubbleSizePx: Float,
-    stackGapPx: Float,
-    stackDownward: Boolean,
-    cardTopPx: Float,
-    cardBottomPx: Float,
-): Map<String, Pair<Float, Float>> {
-    val others = bubbles.mapIndexedNotNull { index, bubble ->
-        if (bubble.threadId == expandedThreadId) null else index to bubble
-    }
-    if (others.isEmpty()) return emptyMap()
-
-    val stepPx = bubbleSizePx + stackGapPx
-    val cardCenterY = (cardTopPx + cardBottomPx) / 2f
-
-    // Build non-overlapping vertical slots above and below the expanded card
-    val aboveSlots = mutableListOf<Float>()
-    var yAbove = cardTopPx - stackGapPx - bubbleSizePx
-    while (yAbove >= minAnchorYPx) {
-        aboveSlots.add(yAbove)
-        yAbove -= stepPx
-    }
-
-    val belowSlots = mutableListOf<Float>()
-    var yBelow = cardBottomPx + stackGapPx
-    while (yBelow + bubbleSizePx <= maxBubbleBottomPx) {
-        belowSlots.add(yBelow)
-        yBelow += stepPx
-    }
-
-    val result = LinkedHashMap<String, Pair<Float, Float>>(others.size)
-    val overflow = mutableListOf<ContactBubbleThread>()
-
-    // First assign unopened bubbles to their preferred side (above vs below the expanded card)
-    val preferredAbove = mutableListOf<ContactBubbleThread>()
-    val preferredBelow = mutableListOf<ContactBubbleThread>()
-    others.forEach { (index, bubble) ->
-        val naturalY = (if (stackDownward) {
-            anchorYPx + index * stepPx
-        } else {
-            anchorYPx - index * stepPx
-        }).coerceIn(minAnchorYPx, maxAnchorYPx)
-        if (naturalY + bubbleSizePx / 2f < cardCenterY) {
-            preferredAbove.add(bubble)
-        } else {
-            preferredBelow.add(bubble)
-        }
-    }
-
-    var aboveCursor = 0
-    var belowCursor = 0
-
-    preferredAbove.forEach { bubble ->
-        if (aboveCursor < aboveSlots.size) {
-            result[bubble.threadId] = anchorXPx to aboveSlots[aboveCursor++]
-        } else {
-            overflow.add(bubble)
-        }
-    }
-    preferredBelow.forEach { bubble ->
-        if (belowCursor < belowSlots.size) {
-            result[bubble.threadId] = anchorXPx to belowSlots[belowCursor++]
-        } else {
-            overflow.add(bubble)
-        }
-    }
-
-    // Spill any overflow to the opposite side's remaining vertical slots
-    val horizontalOverflow = mutableListOf<ContactBubbleThread>()
-    overflow.forEach { bubble ->
-        when {
-            aboveCursor < aboveSlots.size -> {
-                result[bubble.threadId] = anchorXPx to aboveSlots[aboveCursor++]
-            }
-            belowCursor < belowSlots.size -> {
-                result[bubble.threadId] = anchorXPx to belowSlots[belowCursor++]
-            }
-            else -> horizontalOverflow.add(bubble)
-        }
-    }
-
-    // If vertical slots on both sides are exhausted, lay remaining bubbles horizontally along the band with more room
-    if (horizontalOverflow.isNotEmpty()) {
-        val bandY = when {
-            aboveSlots.isNotEmpty() -> aboveSlots.first()
-            belowSlots.isNotEmpty() -> belowSlots.first()
-            else -> minAnchorYPx
-        }
-        val expandLeft = anchorXPx >= (minAnchorXPx + maxAnchorXPx) / 2f
-        val xDirection = if (expandLeft) -1f else 1f
-        horizontalOverflow.forEachIndexed { offsetIndex, bubble ->
-            val targetX = (anchorXPx + xDirection * (offsetIndex + 1) * stepPx)
-                .coerceIn(minAnchorXPx, maxAnchorXPx)
-            result[bubble.threadId] = targetX to bandY
-        }
-    }
-
-    return result
 }
 
 @Composable
