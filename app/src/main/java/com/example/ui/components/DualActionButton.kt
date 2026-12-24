@@ -1,12 +1,19 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,15 +21,23 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.TouchApp
@@ -30,13 +45,19 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,11 +67,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -59,6 +91,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,17 +99,25 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AppItem
-import com.example.model.FolderPopupDefaults
+import com.example.model.SpotifySleepPlaylist
 import com.example.model.VeilOrbSpecialActions
+import com.example.ui.rememberIsForegroundInteractive
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalWallpaperLuminanceSampler
+import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilMiniOrbBlueGlassTint
 import com.example.ui.theme.VeilMiniOrbBlueSmokeCore
@@ -86,25 +127,21 @@ import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.VeilOrbAmberGreenGlassTint
 import com.example.ui.theme.VeilOrbAmberGreenSmokeCore
 import com.example.ui.theme.VeilOrbAmberGreenSmokePalette
+import com.example.ui.theme.VeilOrbAmberGreenSmokeShadow
 import com.example.ui.theme.VeilOrbBlueSmokePalette
 import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
 import com.example.ui.theme.VeilOrbWhiteSmokePalette
+import com.example.ui.theme.VeilPopupBase
+import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.drawOrbRotatingSmoke
 import com.example.ui.theme.lerpOrbSmokePalette
 import com.example.ui.theme.rememberOrbSmokeRotationPhase
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveBedtimeSleepTintPalette
 import com.example.ui.theme.resolveOrbSmokePalette
-import androidx.compose.runtime.Immutable
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.unit.IntSize
-import com.example.ui.theme.LocalScreenBoundsSize
-import com.example.ui.theme.LocalWallpaperLuminanceSampler
+import com.example.ui.theme.resolveSmartDesktopTextShadow
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -445,7 +482,7 @@ fun DualActionButton(
 
     Box(
         modifier = modifier
-            .size(60.dp)
+            .size(MAIN_VEIL_ORB_SIZE_DP)
             .onGloballyPositioned { coords ->
                 buttonCoords = coords
                 if (coords.isAttached) {
@@ -755,7 +792,7 @@ fun DualActionButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(58.dp)
+                .size(MAIN_VEIL_ORB_DOME_SIZE_DP)
                 .graphicsLayer {
                     scaleX = buttonScale
                     scaleY = buttonScale
@@ -1060,15 +1097,16 @@ fun DualActionButton(
                         }
                         if (slotApp != null) {
                             if (VeilOrbSpecialActions.isQuickSearchKey(slotApp.componentKey)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = slotApp.label,
+                                MiniOrbMatchedIcon(
+                                    icon = MiniOrbIcon.SEARCH,
                                     tint = if (adaptiveContrast.isOverrideActive) {
                                         Color.White
                                     } else {
                                         activeDirectionColor
                                     },
-                                    modifier = Modifier.size(26.dp),
+                                    iconSize = 26.dp,
+                                    contentDescription = slotApp.label,
+                                    showBackdropShadow = false,
                                 )
                             } else {
                                 MonochromeAppIcon(
@@ -1149,17 +1187,294 @@ fun DualActionButton(
 }
 
 /**
- * Reusable standalone mini glass orb (~50% diameter of the main Veil Orb by default) with
- * continuous swirling volumetric mystic smoke sharing [drawOrbRotatingSmoke].
+ * Shared sizing constants for the three home smoke orbs.
+ */
+val MAIN_VEIL_ORB_SIZE_DP: Dp = 70.dp
+val MAIN_VEIL_ORB_DOME_SIZE_DP: Dp = 68.dp
+val SECONDARY_ORB_SIZE_DP: Dp = 46.dp
+val SECONDARY_ORB_WINDOW_DP: Dp = 48.dp
+const val ORB_SAFE_EDGE_MARGIN_DP: Float = 16f
+
+/**
+ * Icon glyph rendered inside secondary smoke orbs using a unified stroke weight.
+ */
+enum class MiniOrbIcon {
+    NONE,
+    SEARCH,
+    MUSIC_NOTE,
+}
+
+/**
+ * Parameterized slot item for the shared 6-slot radial swipe/fan arc so the orange orb
+ * can host apps while the amber-green Spotify orb hosts configured playlists.
+ */
+@Immutable
+sealed interface OrbRadialSlotItem {
+    val slotId: String
+    val label: String
+    val isDefault: Boolean
+    val isConfigured: Boolean
+
+    data class AppSlot(
+        override val slotId: String,
+        override val label: String,
+        val app: AppItem?,
+        override val isDefault: Boolean = false,
+    ) : OrbRadialSlotItem {
+        override val isConfigured: Boolean get() = app != null
+    }
+
+    data class PlaylistSlot(
+        override val slotId: String,
+        override val label: String,
+        val slotIndex: Int,
+        val playlist: SpotifySleepPlaylist?,
+        override val isDefault: Boolean = false,
+    ) : OrbRadialSlotItem {
+        override val isConfigured: Boolean get() = playlist != null
+    }
+}
+
+/**
+ * Wraps [RadialArcLayout] with vertical mirroring when the orb sits near the top edge,
+ * reusing [computeRadialArcLayout] and [hitTestRadialSlot] without duplicating geometry math.
+ */
+@Immutable
+data class OrbRadialFanLayout(
+    val arcLayout: RadialArcLayout,
+    val unflippedLayout: RadialArcLayout,
+    val isFlippedDownward: Boolean,
+    val screenHeightPx: Float,
+)
+
+fun computeOrbRadialFanLayout(
+    originPx: Offset,
+    screenWidthPx: Float,
+    screenHeightPx: Float,
+    density: Float,
+    entryIds: List<String>,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    iconScale: Float = 1.0f,
+    minSafeMarginDp: Float = ORB_SAFE_EDGE_MARGIN_DP,
+): OrbRadialFanLayout {
+    val safeDensity = density.coerceAtLeast(0.5f)
+    val safeW = screenWidthPx.coerceAtLeast(180f * safeDensity)
+    val safeH = screenHeightPx.coerceAtLeast(320f * safeDensity)
+    val minMarginPx = minSafeMarginDp * safeDensity
+    val effectiveInsets = RadialArcSafeInsets(
+        leftPx = maxOf(safeInsets.leftPx, minMarginPx),
+        topPx = maxOf(safeInsets.topPx, minMarginPx),
+        rightPx = maxOf(safeInsets.rightPx, minMarginPx),
+        bottomPx = maxOf(safeInsets.bottomPx, minMarginPx),
+    )
+
+    val roomAbovePx = (originPx.y - effectiveInsets.topPx).coerceAtLeast(0f)
+    val roomBelowPx = (safeH - effectiveInsets.bottomPx - originPx.y).coerceAtLeast(0f)
+    val flipThresholdPx = 148f * safeDensity
+    val isFlippedDownward = roomAbovePx < flipThresholdPx && roomBelowPx > roomAbovePx
+
+    if (!isFlippedDownward) {
+        val upwardLayout = computeRadialArcLayout(
+            originPx = originPx,
+            screenWidthPx = safeW,
+            screenHeightPx = safeH,
+            density = safeDensity,
+            entryIds = entryIds,
+            safeInsets = effectiveInsets,
+            iconScale = iconScale,
+        )
+        return OrbRadialFanLayout(
+            arcLayout = upwardLayout,
+            unflippedLayout = upwardLayout,
+            isFlippedDownward = false,
+            screenHeightPx = safeH,
+        )
+    }
+
+    // Mirror vertically so computeRadialArcLayout's exact upward & inward-edge rules
+    // generate the downward fan near the top edge without duplicating border-avoidance math.
+    val mirroredOrigin = Offset(x = originPx.x, y = safeH - originPx.y)
+    val mirroredInsets = RadialArcSafeInsets(
+        leftPx = effectiveInsets.leftPx,
+        topPx = effectiveInsets.bottomPx,
+        rightPx = effectiveInsets.rightPx,
+        bottomPx = effectiveInsets.topPx,
+    )
+    val unflipped = computeRadialArcLayout(
+        originPx = mirroredOrigin,
+        screenWidthPx = safeW,
+        screenHeightPx = safeH,
+        density = safeDensity,
+        entryIds = entryIds,
+        safeInsets = mirroredInsets,
+        iconScale = iconScale,
+    )
+    val flippedSlots = unflipped.slots.map { slot ->
+        RadialArcSlot(
+            entryId = slot.entryId,
+            angleDeg = -slot.angleDeg,
+            centerPx = Offset(x = slot.centerPx.x, y = safeH - slot.centerPx.y),
+        )
+    }
+    val flippedMinAngle = flippedSlots.minOfOrNull { it.angleDeg } ?: (-unflipped.maxAngleDeg)
+    val flippedMaxAngle = flippedSlots.maxOfOrNull { it.angleDeg } ?: (-unflipped.minAngleDeg)
+    val flippedLayout = RadialArcLayout(
+        originPx = originPx,
+        radiusPx = unflipped.radiusPx,
+        minAngleDeg = flippedMinAngle,
+        maxAngleDeg = flippedMaxAngle,
+        innerDeadzonePx = unflipped.innerDeadzonePx,
+        outerCancelRadiusPx = unflipped.outerCancelRadiusPx,
+        slots = flippedSlots,
+    )
+    return OrbRadialFanLayout(
+        arcLayout = flippedLayout,
+        unflippedLayout = unflipped,
+        isFlippedDownward = true,
+        screenHeightPx = safeH,
+    )
+}
+
+fun hitTestOrbRadialFanSlot(
+    fanLayout: OrbRadialFanLayout,
+    fingerPx: Offset,
+): RadialArcSlot? {
+    if (!fanLayout.isFlippedDownward) {
+        return hitTestRadialSlot(fanLayout.arcLayout, fingerPx)
+    }
+    val mirroredFinger = Offset(
+        x = fingerPx.x,
+        y = fanLayout.screenHeightPx - fingerPx.y,
+    )
+    val matched = hitTestRadialSlot(fanLayout.unflippedLayout, mirroredFinger) ?: return null
+    return fanLayout.arcLayout.slots.firstOrNull { it.entryId == matched.entryId }
+}
+
+/**
+ * Renders the magnifying glass (blue orb) and musical note (amber-green Spotify orb)
+ * using the exact same stroke weight ratio so both home orbs match visually.
+ */
+@Composable
+fun MiniOrbMatchedIcon(
+    icon: MiniOrbIcon,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    iconSize: Dp = 22.dp,
+    contentDescription: String? = null,
+    showBackdropShadow: Boolean = true,
+    backdropShadowColor: Color = Color.Black.copy(alpha = 0.34f),
+) {
+    if (icon == MiniOrbIcon.NONE) return
+    val semanticsModifier = if (contentDescription != null) {
+        modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        modifier
+    }
+    Canvas(
+        modifier = semanticsModifier.size(iconSize),
+    ) {
+        val s = size.minDimension
+        val strokePx = s * (2.3f / 22f)
+        if (showBackdropShadow) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        backdropShadowColor,
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = s * 0.72f,
+                ),
+                radius = s * 0.72f,
+                center = center,
+            )
+        }
+        when (icon) {
+            MiniOrbIcon.SEARCH -> {
+                val circleCenter = Offset(s * 0.44f, s * 0.44f)
+                val circleRadius = s * 0.255f
+                val diag = 0.70710677f
+                val handleStart = Offset(
+                    x = circleCenter.x + circleRadius * diag,
+                    y = circleCenter.y + circleRadius * diag,
+                )
+                val handleEnd = Offset(s * 0.80f, s * 0.80f)
+                drawCircle(
+                    color = tint,
+                    radius = circleRadius,
+                    center = circleCenter,
+                    style = Stroke(width = strokePx),
+                )
+                drawLine(
+                    color = tint,
+                    start = handleStart,
+                    end = handleEnd,
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            MiniOrbIcon.MUSIC_NOTE -> {
+                val noteHeadPivot = Offset(s * 0.37f, s * 0.70f)
+                rotate(degrees = -18f, pivot = noteHeadPivot) {
+                    drawOval(
+                        color = tint,
+                        topLeft = Offset(s * 0.21f, s * 0.58f),
+                        size = Size(width = s * 0.32f, height = s * 0.24f),
+                    )
+                }
+                val stemX = s * 0.50f
+                val stemTopY = s * 0.20f
+                val stemBottomY = s * 0.67f
+                drawLine(
+                    color = tint,
+                    start = Offset(stemX, stemBottomY),
+                    end = Offset(stemX, stemTopY),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round,
+                )
+                val flagPath = Path().apply {
+                    moveTo(stemX, stemTopY)
+                    cubicTo(
+                        s * 0.64f,
+                        s * 0.22f,
+                        s * 0.77f,
+                        s * 0.30f,
+                        s * 0.74f,
+                        s * 0.45f,
+                    )
+                }
+                drawPath(
+                    path = flagPath,
+                    color = tint,
+                    style = Stroke(
+                        width = strokePx,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+            }
+
+            MiniOrbIcon.NONE -> Unit
+        }
+    }
+}
+
+/**
+ * Reusable standalone secondary glass orb (46.dp by default) with continuous swirling
+ * volumetric smoke sharing [drawOrbRotatingSmoke] and an optional stroke-matched icon.
  */
 @Composable
 fun MiniGlassSmokeOrb(
     modifier: Modifier = Modifier,
-    size: Dp = 30.dp,
+    size: Dp = SECONDARY_ORB_SIZE_DP,
     smokeColor: Color = VeilMiniOrbBlueSmokeCore,
     glassTint: Color = VeilMiniOrbBlueGlassTint,
     smokeIntensity: Float = 0.88f,
     rotationDurationMs: Int = 8_200,
+    icon: MiniOrbIcon = MiniOrbIcon.NONE,
+    iconTint: Color = Color.White,
+    iconSize: Dp = 22.dp,
     contentDescription: String? = null,
     isDragging: Boolean = false,
     testTag: String? = "mini_blue_smoke_orb",
@@ -1568,6 +1883,707 @@ fun MiniGlassSmokeOrb(
                 style = Stroke(width = 0.5.dp.toPx()),
             )
         }
+        if (icon != MiniOrbIcon.NONE) {
+            MiniOrbMatchedIcon(
+                icon = icon,
+                tint = iconTint,
+                iconSize = iconSize,
+                backdropShadowColor = if (smokeColor == VeilOrbAmberGreenSmokeCore) {
+                    VeilOrbAmberGreenSmokeShadow.copy(alpha = 0.52f)
+                } else {
+                    smokePalette.shadowColor.copy(alpha = 0.44f)
+                },
+                modifier = Modifier.graphicsLayer {
+                    scaleX = visualScale
+                    scaleY = visualScale
+                },
+            )
+        }
     }
 }
 
+/**
+ * Amber-green Spotify smoke orb matching the blue Quick Search orb diameter (46.dp) and
+ * icon stroke weight, wired to tap, optional double-tap, and press-and-hold 6-slot radial
+ * fan without consuming early drag events so an outer `detectDragGestures` can freely
+ * reposition the orb.
+ */
+@Composable
+fun SpotifySmokeOrb(
+    isRadialMenuOpen: Boolean,
+    isDragging: Boolean,
+    hasDoubleTapAction: Boolean,
+    onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onRadialStart: (originInRootPx: Offset, openInTapMode: Boolean) -> Unit,
+    onRadialMove: (pointerInRootPx: Offset) -> Unit,
+    onRadialEnd: (committed: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = SECONDARY_ORB_SIZE_DP,
+) {
+    val haptics = LocalHapticFeedback.current
+    val latestTap by rememberUpdatedState(onTap)
+    val latestDoubleTap by rememberUpdatedState(onDoubleTap)
+    val latestHasDoubleTap by rememberUpdatedState(hasDoubleTapAction)
+    val latestRadialStart by rememberUpdatedState(onRadialStart)
+    val latestRadialMove by rememberUpdatedState(onRadialMove)
+    val latestRadialEnd by rememberUpdatedState(onRadialEnd)
+
+    var orbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var isPressed by remember { mutableStateOf(false) }
+    val description = stringResource(R.string.cd_bedtime_spotify_button)
+    val isActive = isRadialMenuOpen || isPressed || isDragging
+
+    val visualScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.16f
+            isRadialMenuOpen -> 0.94f
+            isPressed -> 0.92f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+        label = "spotify_smoke_orb_scale",
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords ->
+                orbCoords = coords
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = description
+                semanticsOnClick(label = description) {
+                    latestTap()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    // Do NOT consume down here so an outer detectDragGestures modifier can
+                    // cleanly take over when the user drags past touchSlop before hold timeout.
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    var totalDrag = Offset.Zero
+                    var movedPastSlop = false
+                    var releasedEarly = false
+                    var cancelledByParent = false
+                    var firstUpTimeMs = down.uptimeMillis
+                    val touchSlop = viewConfiguration.touchSlop
+                    val radialHoldTimeoutMs = 260L
+
+                    val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) {
+                                cancelledByParent = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                change.consume()
+                                releasedEarly = true
+                                firstUpTimeMs = change.uptimeMillis
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                totalDrag += delta
+                            }
+                            if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                                movedPastSlop = true
+                                break
+                            }
+                        }
+                        true
+                    }
+
+                    if (cancelledByParent || movedPastSlop) {
+                        isPressed = false
+                        return@awaitEachGesture
+                    }
+
+                    if (releasedEarly) {
+                        isPressed = false
+                        if (!latestHasDoubleTap) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestTap()
+                            return@awaitEachGesture
+                        }
+
+                        val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
+                        val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
+                        val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
+                            var candidateDown: PointerInputChange? = null
+                            while (candidateDown == null) {
+                                val nextDown = awaitFirstDown(requireUnconsumed = false)
+                                if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
+                                    candidateDown = nextDown
+                                } else {
+                                    while (true) {
+                                        val bounceEvent = awaitPointerEvent()
+                                        val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
+                                        bounceChange.consume()
+                                        if (!bounceChange.pressed) break
+                                    }
+                                }
+                            }
+                            candidateDown
+                        }
+
+                        if (secondDown == null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestTap()
+                            return@awaitEachGesture
+                        }
+
+                        var secondDrag = Offset.Zero
+                        var secondMovedPastSlop = false
+                        var secondReleasedCleanly = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                secondReleasedCleanly = !secondMovedPastSlop &&
+                                    (change.uptimeMillis - secondDown.uptimeMillis) <= doubleTapTimeoutMs
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                secondDrag += delta
+                                if (hypot(secondDrag.x, secondDrag.y) > touchSlop) {
+                                    secondMovedPastSlop = true
+                                    break
+                                }
+                            }
+                        }
+                        if (secondReleasedCleanly) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestDoubleTap()
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (earlyOutcome == null) {
+                        // Hold timeout reached without dragging -> open 6-slot radial fan and
+                        // consume all subsequent events so outer drag gesture stays cancelled.
+                        isPressed = false
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val originRoot = orbCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
+                            ?: down.position
+                        latestRadialStart(originRoot, false)
+
+                        var committed = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                if (!change.pressed) {
+                                    committed = true
+                                    break
+                                }
+                                val rootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
+                                    ?: change.position
+                                latestRadialMove(rootPos)
+                            }
+                        } finally {
+                            latestRadialEnd(committed)
+                        }
+                    } else {
+                        isPressed = false
+                    }
+                }
+            }
+            .testTag("bedtime_spotify_button"),
+    ) {
+        MiniGlassSmokeOrb(
+            size = size,
+            smokeColor = VeilOrbAmberGreenSmokeCore,
+            glassTint = VeilOrbAmberGreenGlassTint,
+            smokeIntensity = if (isActive) 0.98f else 0.90f,
+            rotationDurationMs = 9_000,
+            icon = MiniOrbIcon.MUSIC_NOTE,
+            iconTint = Color.White,
+            iconSize = 22.dp,
+            testTag = null,
+            modifier = Modifier.graphicsLayer {
+                scaleX = visualScale
+                scaleY = visualScale
+            },
+        )
+    }
+}
+
+/**
+ * Shared parameterized 6-slot radial fan overlay reusing [computeOrbRadialFanLayout] so the
+ * fan arcs upward near the bottom edge, flips downward near the top edge, and tilts away
+ * from left/right screen edges with a 16.dp safe margin.
+ */
+@Composable
+fun OrbRadialFanOverlay(
+    visible: Boolean,
+    isTapSelectionMode: Boolean,
+    originInRootPx: Offset,
+    screenSizePx: Pair<Float, Float>,
+    items: List<OrbRadialSlotItem>,
+    activeSlotId: String?,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    surfaceOpacity: Float = 0.85f,
+    onSelectItem: (OrbRadialSlotItem) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
+    val sleepPalette = remember(wallpaperPrimaryColor) {
+        resolveBedtimeSleepTintPalette(wallpaperPrimaryColor)
+    }
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
+    val surfacePalette = remember(resolvedOpacity) {
+        resolveUnifiedObsidianSurfacePalette(opacity = resolvedOpacity)
+    }
+
+    val entryIds = remember(items) { items.map { it.slotId } }
+    val fanLayout = remember(originInRootPx, screenSizePx, density.density, entryIds, safeInsets) {
+        computeOrbRadialFanLayout(
+            originPx = originInRootPx,
+            screenWidthPx = screenSizePx.first,
+            screenHeightPx = screenSizePx.second,
+            density = density.density,
+            entryIds = entryIds,
+            safeInsets = safeInsets,
+            minSafeMarginDp = ORB_SAFE_EDGE_MARGIN_DP,
+        )
+    }
+    val layout = fanLayout.arcLayout
+    val activeSlot = remember(layout, activeSlotId) {
+        layout.slots.firstOrNull { it.entryId == activeSlotId }
+    }
+    val activeItem = remember(items, activeSlotId) {
+        items.firstOrNull { it.slotId == activeSlotId }
+    }
+
+    BackHandler(enabled = visible && isTapSelectionMode) {
+        onDismiss()
+    }
+
+    val spotlightAlpha by animateFloatAsState(
+        targetValue = if (activeSlot != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 140),
+        label = "orb_radial_spotlight_alpha",
+    )
+    val animatedBeamX by animateFloatAsState(
+        targetValue = activeSlot?.centerPx?.x ?: originInRootPx.x,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "orb_radial_beam_x",
+    )
+    val animatedBeamY by animateFloatAsState(
+        targetValue = activeSlot?.centerPx?.y ?: originInRootPx.y,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "orb_radial_beam_y",
+    )
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f) }
+
+    AnimatedVisibility(
+        visible = visible && originInRootPx != Offset.Zero,
+        enter = fadeIn(animationSpec = tween(150)) + scaleIn(
+            initialScale = 0.88f,
+            animationSpec = tween(170),
+        ),
+        exit = fadeOut(animationSpec = tween(130)) + scaleOut(
+            targetScale = 0.90f,
+            animationSpec = tween(130),
+        ),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("bedtime_spotify_radial_overlay"),
+    ) {
+        val isForegroundInteractive by rememberIsForegroundInteractive()
+        val shimmerAngleState: State<Float>
+        val shimmerPulseState: State<Float>
+        if (isForegroundInteractive) {
+            val shimmerTransition = rememberInfiniteTransition(label = "orb_radial_shimmer")
+            shimmerAngleState = shimmerTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "orb_radial_shimmer_rotation",
+            )
+            shimmerPulseState = shimmerTransition.animateFloat(
+                initialValue = 0.86f,
+                targetValue = 1.14f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1050, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "orb_radial_shimmer_pulse",
+            )
+        } else {
+            shimmerAngleState = remember { mutableFloatStateOf(0f) }
+            shimmerPulseState = remember { mutableFloatStateOf(1f) }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isTapSelectionMode) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            // 1) Frosted radial scrim + spotlight beam matching the orange orb fan
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val origin = layout.originPx
+                val shimmerAngle = shimmerAngleState.value
+                val shimmerPulse = shimmerPulseState.value
+
+                val outerBackdropRadius = layout.radiusPx + 84.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            surfacePalette.cardColor.copy(alpha = 0.48f),
+                            sleepPalette.glowColor.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        center = origin,
+                        radius = outerBackdropRadius,
+                    ),
+                    radius = outerBackdropRadius,
+                    center = origin,
+                )
+
+                val innerOrbRadius = 96.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            sleepPalette.iconColor.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.04f),
+                        ),
+                        center = origin,
+                        radius = innerOrbRadius,
+                    ),
+                    radius = innerOrbRadius,
+                    center = origin,
+                )
+                drawCircle(
+                    color = sleepPalette.ringBorderColor,
+                    radius = innerOrbRadius,
+                    center = origin,
+                    style = Stroke(width = 0.9.dp.toPx()),
+                )
+
+                if (spotlightAlpha > 0.02f) {
+                    val beamTip = Offset(animatedBeamX, animatedBeamY)
+                    val vec = beamTip - origin
+                    val beamLen = hypot(vec.x, vec.y)
+                    if (beamLen > 8f) {
+                        val dirX = vec.x / beamLen
+                        val dirY = vec.y / beamLen
+                        val perpX = -dirY
+                        val perpY = dirX
+
+                        val baseHalfWidth = 10.dp.toPx()
+                        val endHalfWidth = 31.dp.toPx()
+                        val startLeft = Offset(origin.x + perpX * baseHalfWidth, origin.y + perpY * baseHalfWidth)
+                        val startRight = Offset(origin.x - perpX * baseHalfWidth, origin.y - perpY * baseHalfWidth)
+                        val endLeft = Offset(beamTip.x + perpX * endHalfWidth, beamTip.y + perpY * endHalfWidth)
+                        val endRight = Offset(beamTip.x - perpX * endHalfWidth, beamTip.y - perpY * endHalfWidth)
+
+                        val conePath = Path().apply {
+                            moveTo(startLeft.x, startLeft.y)
+                            lineTo(endLeft.x, endLeft.y)
+                            lineTo(endRight.x, endRight.y)
+                            lineTo(startRight.x, startRight.y)
+                            close()
+                        }
+                        drawPath(
+                            path = conePath,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    sleepPalette.iconColor.copy(alpha = 0.05f * spotlightAlpha),
+                                    sleepPalette.iconColor.copy(alpha = 0.22f * spotlightAlpha),
+                                    sleepPalette.iconColor.copy(alpha = 0.36f * spotlightAlpha),
+                                ),
+                                start = origin,
+                                end = beamTip,
+                            ),
+                        )
+
+                        val dashStart = Offset(
+                            origin.x + dirX * 30.dp.toPx(),
+                            origin.y + dirY * 30.dp.toPx(),
+                        )
+                        val dashEnd = Offset(
+                            beamTip.x - dirX * 33.dp.toPx(),
+                            beamTip.y - dirY * 33.dp.toPx(),
+                        )
+                        if (hypot(dashEnd.x - dashStart.x, dashEnd.y - dashStart.y) > 8f) {
+                            drawLine(
+                                color = sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
+                                start = dashStart,
+                                end = dashEnd,
+                                strokeWidth = 1.6.dp.toPx(),
+                                pathEffect = dashEffect,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+
+                        val bloomRadius = 52.dp.toPx() * shimmerPulse
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.48f * spotlightAlpha),
+                                    sleepPalette.iconColor.copy(alpha = 0.24f * spotlightAlpha),
+                                    Color.Transparent,
+                                ),
+                                center = beamTip,
+                                radius = bloomRadius,
+                            ),
+                            radius = bloomRadius,
+                            center = beamTip,
+                        )
+
+                        val haloRadius = 31.dp.toPx()
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.90f * spotlightAlpha),
+                                    sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
+                                ),
+                                center = beamTip,
+                                radius = haloRadius,
+                            ),
+                            radius = haloRadius,
+                            center = beamTip,
+                        )
+
+                        rotate(degrees = shimmerAngle, pivot = beamTip) {
+                            drawCircle(
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                        sleepPalette.iconColor.copy(alpha = 0.85f * spotlightAlpha),
+                                        Color.White.copy(alpha = 0.45f * spotlightAlpha),
+                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                    ),
+                                    center = beamTip,
+                                ),
+                                radius = haloRadius,
+                                center = beamTip,
+                                style = Stroke(width = 2.4.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2) Parameterized 6 arc pills (apps or Spotify playlists)
+            val iconBoxPx = with(density) { 48.dp.roundToPx() }
+            val pillExtraHalfPx = with(density) { 24.dp.roundToPx() }
+            layout.slots.forEachIndexed { idx, slot ->
+                val item = items.firstOrNull { it.slotId == slot.entryId } ?: return@forEachIndexed
+                val isTargeted = slot.entryId == activeSlotId
+                val itemScale by animateFloatAsState(
+                    targetValue = if (isTargeted) 1.28f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "orb_radial_item_scale_${item.slotId}",
+                )
+                val slotX = (slot.centerPx.x - iconBoxPx / 2f).roundToInt() - pillExtraHalfPx
+                val slotY = (slot.centerPx.y - iconBoxPx / 2f).roundToInt()
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .offset { IntOffset(x = slotX, y = slotY) }
+                        .width(96.dp)
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isTargeted -> Color.Transparent
+                                    item.isConfigured -> sleepPalette.containerFillColor
+                                    else -> VeilPopupBase.copy(alpha = 0.56f)
+                                },
+                            )
+                            .border(
+                                width = if (item.isDefault) 1.5.dp else 1.dp,
+                                color = when {
+                                    isTargeted -> Color.Transparent
+                                    item.isDefault -> sleepPalette.activeRingColor
+                                    item.isConfigured -> sleepPalette.ringBorderColor
+                                    else -> sleepPalette.ringBorderColor.copy(alpha = 0.45f)
+                                },
+                                shape = CircleShape,
+                            )
+                            .clickable { onSelectItem(item) }
+                            .testTag("bedtime_spotify_fan_playlist_$idx"),
+                    ) {
+                        when (item) {
+                            is OrbRadialSlotItem.PlaylistSlot -> {
+                                MiniOrbMatchedIcon(
+                                    icon = MiniOrbIcon.MUSIC_NOTE,
+                                    tint = when {
+                                        isTargeted -> Color(0xFF10151E)
+                                        item.isConfigured -> Color.White
+                                        else -> VeilSilver.copy(alpha = 0.55f)
+                                    },
+                                    iconSize = 22.dp,
+                                    contentDescription = item.label,
+                                    showBackdropShadow = false,
+                                )
+                            }
+
+                            is OrbRadialSlotItem.AppSlot -> {
+                                val app = item.app
+                                if (app != null) {
+                                    MonochromeAppIcon(
+                                        app = app,
+                                        size = 26.dp,
+                                        tint = if (isTargeted) Color(0xFF10151E) else Color.White,
+                                        showGlassBackdrop = false,
+                                    )
+                                }
+                            }
+                        }
+                        if (item.isDefault && !isTargeted) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(sleepPalette.iconColor),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFF10151E),
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (!isTargeted) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = VeilPopupBase.copy(alpha = if (item.isConfigured) 0.78f else 0.56f),
+                            border = BorderStroke(
+                                0.5.dp,
+                                if (item.isConfigured) {
+                                    sleepPalette.ringBorderColor
+                                } else {
+                                    sleepPalette.ringBorderColor.copy(alpha = 0.40f)
+                                },
+                            ),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (item.isConfigured) VeilSilver else VeilSilver.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3) Spotlight title + caption placed cleanly inside safe bounds (flips below when near top)
+            if (activeSlot != null && activeItem != null) {
+                val targetTitle = activeItem.label.uppercase()
+                val targetCaption = if (activeItem.isConfigured) {
+                    stringResource(R.string.bedtime_spotify_radial_play_hint)
+                } else {
+                    stringResource(R.string.bedtime_spotify_radial_settings_hint)
+                }
+                val labelBoxWidthDp = 196.dp
+                val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }
+                val labelHeightPx = with(density) { 54.dp.toPx() }
+                val safePadPx = with(density) { ORB_SAFE_EDGE_MARGIN_DP.dp.toPx() }
+                val minY = maxOf(safeInsets.topPx + safePadPx, with(density) { 48.dp.toPx() })
+                val maxY = (screenSizePx.second - safeInsets.bottomPx - safePadPx - labelHeightPx)
+                    .coerceAtLeast(minY)
+                val aboveOffsetPx = with(density) { 46.dp.toPx() }
+                val belowOffsetPx = with(density) { 44.dp.toPx() }
+                val labelX = (animatedBeamX - labelWidthPx / 2f)
+                    .coerceIn(
+                        safePadPx + safeInsets.leftPx,
+                        (screenSizePx.first - safeInsets.rightPx - labelWidthPx - safePadPx)
+                            .coerceAtLeast(safePadPx + safeInsets.leftPx),
+                    )
+                val candidateAboveY = animatedBeamY - aboveOffsetPx - labelHeightPx
+                val labelY = if (fanLayout.isFlippedDownward && candidateAboveY < minY) {
+                    (animatedBeamY + belowOffsetPx).coerceIn(minY, maxY)
+                } else {
+                    candidateAboveY.coerceIn(minY, maxY)
+                }
+
+                val titleShadow = resolveSmartDesktopTextShadow(Color.White)
+                val captionColor = Color.White
+                val captionShadow = resolveSmartDesktopTextShadow(captionColor)
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .offset { IntOffset(labelX.roundToInt(), labelY.roundToInt()) }
+                        .size(width = labelBoxWidthDp, height = 54.dp)
+                        .testTag("bedtime_spotify_spotlight_caption"),
+                ) {
+                    Text(
+                        text = targetTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            letterSpacing = 1.sp,
+                            shadow = titleShadow,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = targetCaption,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
+                            shadow = captionShadow,
+                        ),
+                        color = captionColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
