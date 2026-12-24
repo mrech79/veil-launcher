@@ -135,7 +135,7 @@ class VeilComposeUiTest {
     var uiState by mutableStateOf(
       LauncherUiState(
         isSettingsOpen = true,
-        settingsTargetGroupId = SettingsGroupId.ICONS_THEME,
+        settingsTargetGroupId = SettingsGroupId.ACTION_BUTTON,
         preferences = LauncherPreferences(bedtimeSpotifyEnabled = true),
       ),
     )

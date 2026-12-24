@@ -109,6 +109,8 @@ fun ActionButtonSettingsContent(
     actionButtonVerticalBias: Float,
     actionButtonHapticEnabled: Boolean = true,
     miniSearchOrbEnabled: Boolean = true,
+    bedtimeSpotifyEnabled: Boolean = true,
+    bedtimeSpotifyManualOverrideEnabled: Boolean = false,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
@@ -126,6 +128,8 @@ fun ActionButtonSettingsContent(
     onMoveActionButtonOnHome: () -> Unit,
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
+    onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
+    onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
@@ -419,6 +423,77 @@ fun ActionButtonSettingsContent(
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
             modifier = Modifier.testTag("setting_mini_search_orb_switch"),
+        )
+    }
+
+    HorizontalDivider(color = hairlineColor.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onSetBedtimeSpotifyEnabled(!bedtimeSpotifyEnabled) }
+            .padding(vertical = 4.dp)
+            .testTag("setting_bedtime_spotify_enabled"),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_enabled_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+            )
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_enabled_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        VeilSwitch(
+            checked = bedtimeSpotifyEnabled,
+            onCheckedChange = onSetBedtimeSpotifyEnabled,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            modifier = Modifier.testTag("setting_bedtime_spotify_enabled_switch"),
+        )
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(start = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                onSetBedtimeSpotifyManualOverrideEnabled(!bedtimeSpotifyManualOverrideEnabled)
+            }
+            .padding(vertical = 4.dp)
+            .testTag("setting_bedtime_spotify_manual_override"),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_manual_override_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+            )
+            Text(
+                text = stringResource(R.string.settings_bedtime_spotify_manual_override_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        VeilSwitch(
+            checked = bedtimeSpotifyManualOverrideEnabled,
+            onCheckedChange = onSetBedtimeSpotifyManualOverrideEnabled,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            modifier = Modifier.testTag("setting_bedtime_spotify_manual_override_switch"),
         )
     }
 

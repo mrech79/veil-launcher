@@ -1,25 +1,20 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,8 +49,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.LocalWallpaperPrimaryColor
-import com.example.ui.theme.resolveBedtimeSleepTintPalette
+import com.example.ui.theme.AdaptiveNightSoftWhite
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilOrbAmberGreenGlassTint
+import com.example.ui.theme.VeilOrbAmberGreenSmokeCore
+import com.example.ui.theme.VeilOrbAmberGreenSmokeShadow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -120,11 +119,15 @@ fun BedtimeSpotifyButton(
     onRadialMove: (pointerInRootPx: Offset) -> Unit,
     onRadialEnd: (dragReleasedOnSlot: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    iconTint: Color? = null,
 ) {
-    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
-    val sleepPalette = remember(wallpaperPrimaryColor) {
-        resolveBedtimeSleepTintPalette(wallpaperPrimaryColor)
-    }
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val musicNoteTint = (iconTint ?: if (adaptiveContrast.isOverrideActive) {
+        AdaptiveNightSoftWhite
+    } else {
+        Color(veilTheme.onSurfaceArgb.toInt())
+    }).copy(alpha = 1f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -153,11 +156,6 @@ fun BedtimeSpotifyButton(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "bedtime_spotify_scale",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isActive) sleepPalette.activeRingColor else sleepPalette.ringBorderColor,
-        animationSpec = tween(180),
-        label = "bedtime_spotify_ring",
-    )
     val dismissDragAlpha = (1f - (hypot(swipeDragOffset.value.x, swipeDragOffset.value.y) / (dismissThresholdPx * 1.45f)))
         .coerceIn(0.28f, 1f)
 
@@ -175,17 +173,6 @@ fun BedtimeSpotifyButton(
                 scaleX = scale
                 scaleY = scale
                 alpha = dismissDragAlpha
-            }
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            sleepPalette.glowColor,
-                            Color.Transparent,
-                        ),
-                    ),
-                    radius = size.minDimension * 0.68f,
-                )
             }
             .onGloballyPositioned { coords ->
                 buttonCoords = coords
@@ -343,19 +330,36 @@ fun BedtimeSpotifyButton(
             }
             .testTag("bedtime_spotify_button"),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = sleepPalette.containerFillColor,
-            border = BorderStroke(if (isActive) 1.5.dp else 1.15.dp, borderColor),
-            shadowElevation = if (isActive) 8.dp else 3.dp,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier.size(60.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                BedtimeSleepMoonMusicIcon(
-                    tint = sleepPalette.iconColor,
-                    size = 27.dp,
-                )
-            }
+            MiniGlassSmokeOrb(
+                size = 60.dp,
+                smokeColor = VeilOrbAmberGreenSmokeCore,
+                glassTint = VeilOrbAmberGreenGlassTint,
+                smokeIntensity = if (isActive) 0.98f else 0.90f,
+                rotationDurationMs = 9_000,
+                testTag = null,
+            )
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = musicNoteTint,
+                modifier = Modifier
+                    .size(27.dp)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    VeilOrbAmberGreenSmokeShadow.copy(alpha = 0.52f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                            radius = size.minDimension * 0.72f,
+                        )
+                    },
+            )
         }
     }
 }

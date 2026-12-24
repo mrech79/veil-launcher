@@ -246,6 +246,7 @@ class LauncherPreferencesRepository(
         val SPOTIFY_SLEEP_PLAYLISTS_JSON = stringPreferencesKey("spotify_sleep_playlists_json")
         val DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID = stringPreferencesKey("default_spotify_sleep_playlist_id")
         val BEDTIME_SPOTIFY_ENABLED = booleanPreferencesKey("bedtime_spotify_enabled")
+        val BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED = booleanPreferencesKey("bedtime_spotify_manual_override_enabled")
         val WAKE_UP_ALARM_ENABLED = booleanPreferencesKey("wake_up_alarm_enabled")
         val WAKE_UP_ALARM_HOUR = intPreferencesKey("wake_up_alarm_hour")
         val WAKE_UP_ALARM_MINUTE = intPreferencesKey("wake_up_alarm_minute")
@@ -586,6 +587,7 @@ class LauncherPreferencesRepository(
             defaultSpotifySleepPlaylistId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
                 ?.takeIf { it.isNotBlank() },
             bedtimeSpotifyEnabled = prefs[Keys.BEDTIME_SPOTIFY_ENABLED] ?: true,
+            isBedtimeSpotifyManualOverrideEnabled = prefs[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] ?: false,
             wakeUpAlarmEnabled = prefs[Keys.WAKE_UP_ALARM_ENABLED] ?: false,
             wakeUpAlarmHour = (prefs[Keys.WAKE_UP_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             wakeUpAlarmMinute = (prefs[Keys.WAKE_UP_ALARM_MINUTE] ?: 0).coerceIn(0, 59),
@@ -737,6 +739,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = true
+            prefs[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] = false
             prefs[Keys.WAKE_UP_ALARM_ENABLED] = false
             prefs[Keys.WAKE_UP_ALARM_HOUR] = 7
             prefs[Keys.WAKE_UP_ALARM_MINUTE] = 0
@@ -873,6 +876,7 @@ class LauncherPreferencesRepository(
             spotifySleepPlaylists = current.spotifySleepPlaylists,
             defaultSpotifySleepPlaylistId = current.defaultSpotifySleepPlaylistId,
             bedtimeSpotifyEnabled = current.bedtimeSpotifyEnabled,
+            isBedtimeSpotifyManualOverrideEnabled = current.isBedtimeSpotifyManualOverrideEnabled,
             wakeUpAlarmEnabled = current.wakeUpAlarmEnabled,
             wakeUpAlarmHour = current.wakeUpAlarmHour,
             wakeUpAlarmMinute = current.wakeUpAlarmMinute,
@@ -1162,6 +1166,7 @@ class LauncherPreferencesRepository(
                 prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validDefaultId
             }
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = parsed.bedtimeSpotifyEnabled
+            prefs[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] = parsed.isBedtimeSpotifyManualOverrideEnabled
             prefs[Keys.WAKE_UP_ALARM_ENABLED] = parsed.wakeUpAlarmEnabled
             prefs[Keys.WAKE_UP_ALARM_HOUR] = parsed.wakeUpAlarmHour.coerceIn(0, 23)
             prefs[Keys.WAKE_UP_ALARM_MINUTE] = parsed.wakeUpAlarmMinute.coerceIn(0, 59)
@@ -2721,6 +2726,10 @@ class LauncherPreferencesRepository(
 
     suspend fun setBedtimeSpotifyEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.BEDTIME_SPOTIFY_ENABLED] = enabled }
+    }
+
+    suspend fun setBedtimeSpotifyManualOverrideEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.BEDTIME_SPOTIFY_MANUAL_OVERRIDE_ENABLED] = enabled }
     }
 
     suspend fun setWakeUpAlarmEnabled(enabled: Boolean) {

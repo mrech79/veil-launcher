@@ -269,8 +269,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
-                val isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive &&
-                    resumeSnapshot.preferences.bedtimeSpotifyEnabled
+                val isBedtimeActive = (resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                    resumeSnapshot.preferences.bedtimeSpotifyEnabled) ||
+                    resumeSnapshot.preferences.isBedtimeSpotifyManualOverrideEnabled
                 if (isBedtimeActive || spotifyAppRemoteControllerLazy.isInitialized()) {
                     spotifyAppRemoteController.connectForegroundIfNeeded(
                         activityContext = this,
@@ -844,9 +845,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(
                 state.adaptiveContrastStatus.isBedtimeOrNightActive,
                 state.preferences.bedtimeSpotifyEnabled,
+                state.preferences.isBedtimeSpotifyManualOverrideEnabled,
             ) {
-                if (state.adaptiveContrastStatus.isBedtimeOrNightActive &&
-                    state.preferences.bedtimeSpotifyEnabled &&
+                if (((state.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                        state.preferences.bedtimeSpotifyEnabled) ||
+                    state.preferences.isBedtimeSpotifyManualOverrideEnabled) &&
                     lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 ) {
                     spotifyAppRemoteController.connectForegroundIfNeeded(
@@ -1357,6 +1360,7 @@ class MainActivity : ComponentActivity() {
                             onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
                             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
                             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
+                            onSetBedtimeSpotifyManualOverrideEnabled = viewModel::setBedtimeSpotifyManualOverrideEnabled,
                             onToggleWakeUpAlarm = { enabled ->
                                 if (!enabled) {
                                     pendingEnableWakeUpAlarmAfterPermission = false

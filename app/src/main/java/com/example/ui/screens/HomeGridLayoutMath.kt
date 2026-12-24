@@ -240,4 +240,6 @@ internal fun shouldShowBedtimeSpotifyButton(
     isBedtimeOrNightActive: Boolean,
     bedtimeSpotifyEnabled: Boolean,
     isDismissedForSession: Boolean,
-): Boolean = isBedtimeOrNightActive && bedtimeSpotifyEnabled && !isDismissedForSession
+    isManualOverrideEnabled: Boolean = false,
+): Boolean = (isBedtimeOrNightActive && bedtimeSpotifyEnabled && !isDismissedForSession) ||
+    isManualOverrideEnabled

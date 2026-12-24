@@ -635,6 +635,7 @@ fun HomeScreen(
         isBedtimeOrNightActive = state.adaptiveContrastStatus.isBedtimeOrNightActive,
         bedtimeSpotifyEnabled = state.preferences.bedtimeSpotifyEnabled,
         isDismissedForSession = state.isBedtimeSpotifyDismissedForSession,
+        isManualOverrideEnabled = state.preferences.isBedtimeSpotifyManualOverrideEnabled,
     )
 
     LaunchedEffect(isBedtimeSpotifyVisible) {
@@ -2400,6 +2401,7 @@ fun HomeScreen(
                 ) {
                     BedtimeSpotifyButton(
                         isRadialMenuOpen = isBedtimeRadialMenuOpen,
+                        iconTint = rawAppIconColor,
                         onQuickTap = onQuickTapBedtimeSpotify,
                         onDismissForSession = {
                             bedtimeSpotifyBoundsInRoot = Rect.Zero

@@ -83,6 +83,9 @@ import com.example.ui.theme.VeilMiniOrbBlueSmokeCore
 import com.example.ui.theme.VeilNotificationAmberGlow
 import com.example.ui.theme.VeilNotificationAmberHighlight
 import com.example.ui.theme.VeilNotificationOrangeCore
+import com.example.ui.theme.VeilOrbAmberGreenGlassTint
+import com.example.ui.theme.VeilOrbAmberGreenSmokeCore
+import com.example.ui.theme.VeilOrbAmberGreenSmokePalette
 import com.example.ui.theme.VeilOrbBlueSmokePalette
 import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
 import com.example.ui.theme.VeilOrbWhiteSmokePalette
@@ -1159,6 +1162,7 @@ fun MiniGlassSmokeOrb(
     rotationDurationMs: Int = 8_200,
     contentDescription: String? = null,
     isDragging: Boolean = false,
+    testTag: String? = "mini_blue_smoke_orb",
     onClick: (() -> Unit)? = null,
     onDragStart: (() -> Unit)? = null,
     onDragDelta: ((Offset) -> Unit)? = null,
@@ -1177,10 +1181,12 @@ fun MiniGlassSmokeOrb(
         )
     }
     val smokePalette = remember(smokeColor, glassTint) {
-        if (smokeColor == VeilMiniOrbBlueSmokeCore && glassTint == VeilMiniOrbBlueGlassTint) {
-            VeilOrbBlueSmokePalette
-        } else {
-            resolveOrbSmokePalette(smokeColor = smokeColor, glassTint = glassTint)
+        when {
+            smokeColor == VeilMiniOrbBlueSmokeCore && glassTint == VeilMiniOrbBlueGlassTint ->
+                VeilOrbBlueSmokePalette
+            smokeColor == VeilOrbAmberGreenSmokeCore && glassTint == VeilOrbAmberGreenGlassTint ->
+                VeilOrbAmberGreenSmokePalette
+            else -> resolveOrbSmokePalette(smokeColor = smokeColor, glassTint = glassTint)
         }
     }
 
@@ -1329,11 +1335,11 @@ fun MiniGlassSmokeOrb(
                     }
                 }
             }
-            .testTag("mini_blue_smoke_orb")
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     } else {
         modifier
             .size(size)
-            .testTag("mini_blue_smoke_orb")
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     }
 
     Box(

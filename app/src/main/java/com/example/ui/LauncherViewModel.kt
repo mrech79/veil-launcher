@@ -5610,6 +5610,21 @@ class LauncherViewModel(
         }
     }
 
+    fun setBedtimeSpotifyManualOverrideEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setBedtimeSpotifyManualOverrideEnabled(enabled)
+            if (enabled) {
+                interactionStateFlow.update {
+                    if (it.isBedtimeSpotifyDismissedForSession) {
+                        it.copy(isBedtimeSpotifyDismissedForSession = false)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
+
     fun setWakeUpAlarmEnabled(enabled: Boolean) {
         viewModelScope.launch {
             val prefs = uiState.value.preferences

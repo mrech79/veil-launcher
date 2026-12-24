@@ -835,7 +835,9 @@
     <string name="bedtime_spotify_authorize_button">Authorize / Reconnect Spotify</string>
     <string name="bedtime_spotify_connected_toast">Spotify connected</string>
     <string name="settings_bedtime_spotify_enabled_title">Bedtime Spotify Playlists</string>
-    <string name="settings_bedtime_spotify_enabled_desc">Show the floating crescent-moon icon for quick sleep playlists while Bedtime Mode is active</string>
+    <string name="settings_bedtime_spotify_enabled_desc">Show the floating amber-green music orb for quick sleep playlists while Bedtime Mode is active</string>
+    <string name="settings_bedtime_spotify_manual_override_title">Always show</string>
+    <string name="settings_bedtime_spotify_manual_override_desc">Keep the amber-green Spotify orb visible regardless of the Bedtime Mode schedule until turned off</string>
     <string name="wake_up_alarm_status_on">Wake On</string>
     <string name="wake_up_alarm_status_off">Wake Off</string>
     <string name="cd_wake_up_alarm_toggle_on">Turn on wake-up alarm</string>

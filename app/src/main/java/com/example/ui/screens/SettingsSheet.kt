@@ -280,6 +280,7 @@ fun SettingsBottomSheet(
     onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
+    onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetAppBubbleNotificationBoxEnabled: (Boolean) -> Unit = {},
@@ -679,7 +680,6 @@ fun SettingsBottomSheet(
     val wallpaperStylesThemesTitle = stringResource(R.string.settings_wallpaper_style_title)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
-    val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
 
     val iconsThemeHeaderMatch = matchesFilter(
         trimmedQuery,
@@ -692,9 +692,6 @@ fun SettingsBottomSheet(
         "styles",
         "wallpaper",
         "glass",
-        "bedtime",
-        "spotify",
-        "playlist",
     )
     val wallpaperStylesThemesMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -728,29 +725,18 @@ fun SettingsBottomSheet(
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
-    val bedtimeSpotifyToggleMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        bedtimeSpotifyToggleTitle,
-        "bedtime",
-        "spotify",
-        "playlist",
-        "playlists",
-        "moon",
-        "sleep",
-        "music",
-        "icon",
-    )
     val showGroupIconsTheme = !isSearching ||
         wallpaperStylesThemesMatch ||
         iconPackMatch ||
-        iconSizeMatch ||
-        bedtimeSpotifyToggleMatch
+        iconSizeMatch
 
     // Group 3 labels: Veil Orb
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
     val miniSearchOrbTitle = stringResource(R.string.settings_mini_search_orb_title)
+    val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
+    val bedtimeSpotifyManualOverrideTitle = stringResource(R.string.settings_bedtime_spotify_manual_override_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
@@ -758,11 +744,26 @@ fun SettingsBottomSheet(
         fanFoldersTitle,
         actionButtonHapticTitle,
         miniSearchOrbTitle,
+        bedtimeSpotifyToggleTitle,
+        bedtimeSpotifyManualOverrideTitle,
         radialTierSlideDistanceTitle,
         "veil orb",
         "orb",
         "mini orb",
         "blue orb",
+        "bedtime",
+        "spotify",
+        "playlist",
+        "playlists",
+        "sleep",
+        "music",
+        "music note",
+        "always show",
+        "show now",
+        "override",
+        "manual",
+        "amber",
+        "green",
         "action",
         "swipe",
         "tap",
@@ -1621,18 +1622,6 @@ fun SettingsBottomSheet(
                                 },
                             )
                         }
-
-                        if (!isSearching || bedtimeSpotifyToggleMatch) {
-                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
-
-                            SettingsSwitchRow(
-                                title = bedtimeSpotifyToggleTitle,
-                                subtitle = stringResource(R.string.settings_bedtime_spotify_enabled_desc),
-                                checked = state.preferences.bedtimeSpotifyEnabled,
-                                onCheckedChange = onSetBedtimeSpotifyEnabled,
-                                testTag = "setting_bedtime_spotify_enabled",
-                            )
-                        }
                     }
                 }
 
@@ -1667,6 +1656,8 @@ fun SettingsBottomSheet(
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
                                 miniSearchOrbEnabled = state.preferences.miniSearchOrbEnabled,
+                                bedtimeSpotifyEnabled = state.preferences.bedtimeSpotifyEnabled,
+                                bedtimeSpotifyManualOverrideEnabled = state.preferences.isBedtimeSpotifyManualOverrideEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
@@ -1684,6 +1675,8 @@ fun SettingsBottomSheet(
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
                                 onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
                                 onSetMiniSearchOrbEnabled = onSetMiniSearchOrbEnabled,
+                                onSetBedtimeSpotifyEnabled = onSetBedtimeSpotifyEnabled,
+                                onSetBedtimeSpotifyManualOverrideEnabled = onSetBedtimeSpotifyManualOverrideEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,

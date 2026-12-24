@@ -83,6 +83,11 @@ val VeilMiniOrbBlueSmokeHighlight = Color(0xFFB5E0FF)
 val VeilMiniOrbBlueSmokeDeep = Color(0xFF1554B8)
 val VeilMiniOrbBlueSmokeShadow = Color(0xFF061E4F)
 
+// Amber-green mystic smoke & glass tint tokens for the Bedtime Spotify orb
+val VeilOrbAmberGreenSmokeCore = Color(0xFF4F8730)
+val VeilOrbAmberGreenGlassTint = Color(0xFF4E7822)
+val VeilOrbAmberGreenSmokeShadow = Color(0xFF0E210C)
+
 /**
  * Root composition local driven by [com.example.model.LauncherPreferences.glassBoxEffectEnabled].
  */
@@ -368,6 +373,15 @@ val VeilOrbBlueSmokePalette = OrbSmokePalette(
     deepColor = Color(0xFF0E45B5),
     shadowColor = Color(0xFF061B4D),
     incandescentCenterColor = Color(0xFFE6F6FF),
+)
+
+val VeilOrbAmberGreenSmokePalette = OrbSmokePalette(
+    highlightColor = Color(0xFFE5DF7A),
+    midColor = Color(0xFF9FB83B),
+    coreColor = VeilOrbAmberGreenSmokeCore,
+    deepColor = Color(0xFF28501E),
+    shadowColor = VeilOrbAmberGreenSmokeShadow,
+    incandescentCenterColor = Color(0xFFF3F0B5),
 )
 
 /**
