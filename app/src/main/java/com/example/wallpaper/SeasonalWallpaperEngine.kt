@@ -219,12 +219,12 @@ class SeasonalWallpaperEngine {
 
 
     private val sunRaySpecs: List<SunRaySpec> = listOf(
-        SunRaySpec(0.86f, 0.24f, 0.088f, 0.72f, 26f, 4.4f, 5.1f, 4.8f, 0.054f, 4.8f, 0.10f, 0.24f, 0.3f),
-        SunRaySpec(0.73f, 0.28f, 0.118f, 0.82f, 29f, 5.3f, 6.0f, 5.5f, 0.064f, 5.5f, 0.12f, 0.28f, 1.5f),
-        SunRaySpec(0.58f, 0.30f, 0.126f, 0.84f, 31f, 6.1f, 6.8f, 6.2f, 0.068f, 5.8f, 0.10f, 0.25f, 2.8f),
-        SunRaySpec(0.44f, 0.27f, 0.102f, 0.76f, 33f, 4.8f, 5.5f, 5.1f, 0.058f, 4.6f, 0.09f, 0.22f, 4.1f),
-        SunRaySpec(0.30f, 0.23f, 0.086f, 0.68f, 35f, 5.8f, 6.6f, 6.0f, 0.050f, 4.2f, 0.08f, 0.19f, 5.4f),
-        SunRaySpec(0.66f, 0.20f, 0.070f, 0.64f, 27f, 3.9f, 4.5f, 4.2f, 0.060f, 5.0f, 0.07f, 0.19f, 3.6f),
+        SunRaySpec(0.86f, 0.24f, 0.088f, 0.72f, 26f, 4.4f, 5.1f, 4.8f, 0.054f, 4.8f, 0.12f, 0.27f, 0.3f),
+        SunRaySpec(0.73f, 0.28f, 0.118f, 0.82f, 29f, 5.3f, 6.0f, 5.5f, 0.064f, 5.5f, 0.14f, 0.31f, 1.5f),
+        SunRaySpec(0.58f, 0.30f, 0.126f, 0.84f, 31f, 6.1f, 6.8f, 6.2f, 0.068f, 5.8f, 0.12f, 0.28f, 2.8f),
+        SunRaySpec(0.44f, 0.27f, 0.102f, 0.76f, 33f, 4.8f, 5.5f, 5.1f, 0.058f, 4.6f, 0.11f, 0.25f, 4.1f),
+        SunRaySpec(0.30f, 0.23f, 0.086f, 0.68f, 35f, 5.8f, 6.6f, 6.0f, 0.050f, 4.2f, 0.10f, 0.22f, 5.4f),
+        SunRaySpec(0.66f, 0.20f, 0.070f, 0.64f, 27f, 3.9f, 4.5f, 4.2f, 0.060f, 5.0f, 0.09f, 0.22f, 3.6f),
     )
 
     private val duskWispFormations: List<OrganicCloudSpec> =
