@@ -15,9 +15,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -393,6 +400,69 @@ fun resolveOrbSmokePalette(
             incandescentCenterColor = lerp(base, Color.White, 0.78f),
         )
     }
+}
+
+/**
+ * Shared pause/resume animation clock state controlling the volumetric mystic smoke across both
+ * the clear/white main Veil Orb and the mini blue Quick Search orb.
+ *
+ * When paused ([isAnimationRunning] == false), zero frame callbacks are scheduled and the
+ * elapsed phase freezes in place so both orbs resume seamlessly from their exact paused state.
+ */
+object VeilOrbSmokeAnimationController {
+    private val _isAnimationRunningFlow = MutableStateFlow(true)
+    val isAnimationRunningFlow: StateFlow<Boolean> = _isAnimationRunningFlow.asStateFlow()
+
+    var isAnimationRunning: Boolean
+        get() = _isAnimationRunningFlow.value
+        set(value) {
+            setRunning(value)
+        }
+
+    fun setRunning(running: Boolean) {
+        _isAnimationRunningFlow.value = running
+    }
+
+    fun pause() {
+        _isAnimationRunningFlow.value = false
+    }
+
+    fun resume() {
+        _isAnimationRunningFlow.value = true
+    }
+}
+
+/**
+ * Returns a [State] holding the normalized `[0f, 1f)` smoke rotation phase driven by
+ * [withFrameNanos] only while [VeilOrbSmokeAnimationController.isAnimationRunning] is `true`.
+ * Reading `.value` solely inside a `Canvas` draw block avoids per-frame recompositions and
+ * guarantees zero frame ticks while paused.
+ */
+@Composable
+fun rememberOrbSmokeRotationPhase(
+    rotationDurationMs: Int,
+): State<Float> {
+    val isRunning by VeilOrbSmokeAnimationController.isAnimationRunningFlow.collectAsState()
+    val phaseState = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isRunning, rotationDurationMs) {
+        if (!isRunning || rotationDurationMs <= 0) return@LaunchedEffect
+        val durationNanos = rotationDurationMs.toLong() * 1_000_000L
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { frameTimeNanos ->
+                if (lastFrameNanos != 0L) {
+                    val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceAtLeast(0L)
+                    val clampedDelta = deltaNanos.coerceAtMost(100_000_000L)
+                    val nextPhase = (phaseState.floatValue + clampedDelta.toFloat() / durationNanos.toFloat()) % 1f
+                    phaseState.floatValue = if (nextPhase < 0f) nextPhase + 1f else nextPhase
+                }
+                lastFrameNanos = frameTimeNanos
+            }
+        }
+    }
+
+    return phaseState
 }
 
 /**

@@ -83,6 +83,7 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilOrbSmokeAnimationController
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveActiveVeilTheme
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -167,17 +168,8 @@ class EdgePanelOverlayService :
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    pauseForScreenOff()
-                }
-                Intent.ACTION_SCREEN_ON,
-                Intent.ACTION_USER_PRESENT -> {
-                    if (powerManager?.isInteractive != false) {
-                        resumeForInteractiveScreen()
-                    } else {
-                        pauseForScreenOff()
-                    }
-                }
+                Intent.ACTION_SCREEN_OFF -> pauseForScreenOff()
+                Intent.ACTION_SCREEN_ON -> resumeForInteractiveScreen()
             }
         }
     }
@@ -239,6 +231,9 @@ class EdgePanelOverlayService :
         stopInteractiveWork()
         detachOverlayWindow()
         detachMiniSearchOrbWindow()
+        if (powerManager?.isInteractive != false) {
+            VeilOrbSmokeAnimationController.resume()
+        }
         transitionLifecycleToPaused()
         if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -253,7 +248,6 @@ class EdgePanelOverlayService :
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
         }
         runCatching {
             ContextCompat.registerReceiver(
@@ -275,27 +269,24 @@ class EdgePanelOverlayService :
     private fun pauseForScreenOff() {
         isScreenInteractive = false
         isScreenInteractiveFlow.value = false
+        VeilOrbSmokeAnimationController.pause()
         if (isExpandedFlow.value) {
             isExpandedFlow.value = false
             rootContainer?.let { syncSystemGestureExclusion(it, expanded = false) }
         }
         stopInteractiveWork()
         rootContainer?.visibility = View.GONE
-        miniSearchOrbContainer?.visibility = View.GONE
         transitionLifecycleToPaused()
     }
 
     private fun resumeForInteractiveScreen() {
-        if (powerManager?.isInteractive == false) {
-            pauseForScreenOff()
-            return
-        }
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
         }
         isScreenInteractive = true
         isScreenInteractiveFlow.value = true
+        VeilOrbSmokeAnimationController.resume()
         transitionLifecycleToResumed()
         startInteractiveWork()
         if (hasLoadedPreferences) {
@@ -771,13 +762,10 @@ class EdgePanelOverlayService :
         }
 
         if (wantMiniOrb) {
-            if (miniSearchOrbContainer == null && isScreenInteractive) {
+            if (miniSearchOrbContainer == null) {
                 attachMiniSearchOrbWindow(prefs)
             }
-            if (isScreenInteractive) {
-                miniSearchOrbContainer?.visibility = View.VISIBLE
-                updateMiniSearchOrbWindowLayout(prefs)
-            }
+            updateMiniSearchOrbWindowLayout(prefs)
         } else {
             detachMiniSearchOrbWindow()
         }
@@ -788,7 +776,7 @@ class EdgePanelOverlayService :
         val initialParams = buildMiniSearchOrbLayoutParams(prefs)
         val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val container = FrameLayout(themedContext).apply {
-            visibility = if (isScreenInteractive) View.VISIBLE else View.GONE
+            visibility = View.VISIBLE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isForceDarkAllowed = false
             }

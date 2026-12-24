@@ -3,15 +3,10 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,6 +90,7 @@ import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
 import com.example.ui.theme.VeilOrbWhiteSmokePalette
 import com.example.ui.theme.drawOrbRotatingSmoke
 import com.example.ui.theme.lerpOrbSmokePalette
+import com.example.ui.theme.rememberOrbSmokeRotationPhase
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveOrbSmokePalette
 import androidx.compose.runtime.Immutable
@@ -407,16 +403,7 @@ fun DualActionButton(
         animationSpec = tween(durationMillis = 420),
         label = "dual_action_active_notif_smoke_intensity",
     )
-    val smokeTransition = rememberInfiniteTransition(label = "orb_mystic_smoke_rotation")
-    val orbSmokeRotationPhase by smokeTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9_500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "orb_mystic_smoke_phase",
-    )
+    val orbSmokeRotationPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 9_500)
 
     val animatedRimHighlight by animateColorAsState(
         targetValue = when {
@@ -881,7 +868,7 @@ fun DualActionButton(
                     drawOrbRotatingSmoke(
                         domeCenter = domeCenter,
                         radius = radius,
-                        rotationPhase = orbSmokeRotationPhase,
+                        rotationPhase = orbSmokeRotationPhaseState.value,
                         palette = orbSmokePalette,
                         intensity = 0.62f + 0.38f * activeNotificationSmokeIntensity,
                         baseFillAlphaScale = activeNotificationSmokeIntensity,
@@ -1192,16 +1179,7 @@ fun MiniGlassSmokeOrb(
         }
     }
 
-    val smokeTransition = rememberInfiniteTransition(label = "mini_orb_mystic_smoke_rotation")
-    val smokeRotationPhase by smokeTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = rotationDurationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mini_orb_mystic_smoke_phase",
-    )
+    val smokeRotationPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = rotationDurationMs)
 
     val hasTint = glassTint.alpha > 0.01f
     val normalizedTint = glassTint.copy(alpha = 1f)
@@ -1314,7 +1292,7 @@ fun MiniGlassSmokeOrb(
                 drawOrbRotatingSmoke(
                     domeCenter = domeCenter,
                     radius = radius,
-                    rotationPhase = smokeRotationPhase,
+                    rotationPhase = smokeRotationPhaseState.value,
                     palette = smokePalette,
                     intensity = smokeIntensity.coerceIn(0f, 1f),
                     baseFillAlphaScale = if (hasTint) 0.72f else 0f,
