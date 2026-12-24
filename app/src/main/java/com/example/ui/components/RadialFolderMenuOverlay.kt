@@ -115,10 +115,14 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilGenieTransitionContainer
+import com.example.ui.theme.VeilNotificationAmberHighlight
+import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -546,61 +550,6 @@ fun resolveRadialTarget(
         RadialArcTarget.Folder(folderId)
     } else {
         null
-    }
-}
-
-@Immutable
-data class RadialRimNotificationDot(
-    val folderId: String,
-    val angleDeg: Float,
-    val directionUnit: Offset,
-    val rimOffsetPx: Offset,
-    val unreadCount: Int,
-)
-
-/**
- * Mirrors each folder's orange notification dot onto the outer rim of the central Veil Orb circle,
- * aligned along the exact angle/vector pointing toward that folder's actual screen-edge-adjusted
- * slot position on the expanded fan arc.
- */
-fun computeRadialRimNotificationDots(
-    layout: RadialArcLayout,
-    unreadCountByFolderId: Map<String, Int>,
-    rimRadiusPx: Float,
-): List<RadialRimNotificationDot> {
-    if (layout.slots.isEmpty() || unreadCountByFolderId.isEmpty() || rimRadiusPx <= 0f) {
-        return emptyList()
-    }
-    return buildList {
-        layout.slots.forEach { slot ->
-            if (!slot.entryId.startsWith("folder_")) return@forEach
-            val folderId = slot.entryId.removePrefix("folder_")
-            val count = unreadCountByFolderId[folderId] ?: 0
-            if (count <= 0) return@forEach
-
-            val dx = slot.centerPx.x - layout.originPx.x
-            val dy = slot.centerPx.y - layout.originPx.y
-            val dist = hypot(dx, dy)
-            val (unitX, unitY, angleDeg) = if (dist > 0.001f) {
-                Triple(
-                    dx / dist,
-                    dy / dist,
-                    Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat(),
-                )
-            } else {
-                val rad = slot.angleDeg * PI.toFloat() / 180f
-                Triple(cos(rad), sin(rad), slot.angleDeg)
-            }
-            add(
-                RadialRimNotificationDot(
-                    folderId = folderId,
-                    angleDeg = angleDeg,
-                    directionUnit = Offset(unitX, unitY),
-                    rimOffsetPx = Offset(unitX * rimRadiusPx, unitY * rimRadiusPx),
-                    unreadCount = count,
-                ),
-            )
-        }
     }
 }
 
@@ -2090,6 +2039,8 @@ fun RadialFolderMenuOverlay(
     onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit = onClearRadialAlertItems,
     onOpenAdaptiveNotificationBubble: (SubArcSlot.AdaptiveNotificationBubble) -> Unit = {},
     onDismissInteractiveNotificationBox: () -> Unit = {},
+    onGenieOpenSound: () -> Unit = {},
+    onGenieCloseSound: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -2790,30 +2741,24 @@ fun RadialFolderMenuOverlay(
                         activeSubArcLayout.slots.firstOrNull { it.slotId == activeSubSlotId }
                     }
 
-                    if (isNotificationBoxOpen && activeBoxModel != null && activeBubbleLayout != null) {
-                        var isClearLockInReady by remember(
-                            activeBoxModel.sourceSlotId,
-                            isClearAutoPreSelected,
-                            clearPreSelectEnteredAtMs,
-                        ) {
-                            mutableStateOf(!isClearAutoPreSelected)
-                        }
-                        LaunchedEffect(
-                            activeBoxModel.sourceSlotId,
-                            isClearAutoPreSelected,
-                            clearPreSelectEnteredAtMs,
-                        ) {
-                            if (isClearAutoPreSelected) {
-                                isClearLockInReady = false
-                                delay(RADIAL_CLEAR_LOCKIN_GRACE_MS)
-                                isClearLockInReady = true
-                                onClearLockInReadyHaptic()
-                            } else {
-                                isClearLockInReady = true
-                            }
-                        }
+                    val showNotificationBoxNow = isNotificationBoxOpen && activeBoxModel != null && activeBubbleLayout != null
+                    var lastShownBoxModel by remember { mutableStateOf<ExpandedNotificationBoxModel?>(null) }
+                    var lastShownBoxBounds by remember { mutableStateOf<Rect?>(null) }
+                    var lastShownSelection by remember { mutableStateOf<NotificationBoxSelection?>(null) }
+                    var wasNotificationBoxShown by remember { mutableStateOf(false) }
 
-                        val boxBounds = remember(
+                    LaunchedEffect(showNotificationBoxNow) {
+                        if (showNotificationBoxNow && !wasNotificationBoxShown) {
+                            wasNotificationBoxShown = true
+                            onGenieOpenSound()
+                        } else if (!showNotificationBoxNow && wasNotificationBoxShown) {
+                            wasNotificationBoxShown = false
+                            onGenieCloseSound()
+                        }
+                    }
+
+                    if (showNotificationBoxNow && activeBoxModel != null && activeBubbleLayout != null) {
+                        val computedBoxBounds = remember(
                             activeBubbleLayout,
                             activeBoxModel.displayedNotifications.size,
                             screenSizePx,
@@ -2829,23 +2774,74 @@ fun RadialFolderMenuOverlay(
                                 safeInsets = safeInsets,
                             )
                         }
-                        ExpandedRadialNotificationBox(
-                            model = activeBoxModel,
-                            boundsPx = boxBounds,
-                            selection = notificationBoxSelection ?: activeBoxModel.defaultSelection,
-                            isInteractiveMode = isInteractiveNotificationBox,
-                            isClearAutoPreSelected = isClearAutoPreSelected && !isInteractiveNotificationBox,
-                            isClearLockInReady = if (isInteractiveNotificationBox) true else isClearLockInReady,
-                            accentColor = accentColor,
-                            notificationPreviewPrivacy = notificationPreviewPrivacy,
-                            appPackIcons = appPackIcons,
-                            useMonochromeIcons = useMonochromeIcons,
-                            onOpenNotification = onOpenNotification,
-                            onDismissNotificationItems = onDismissNotificationItems,
-                            onClearNotifications = {
-                                onClearRadialAlertItems(activeBoxModel.allAlertsToClear)
+                        lastShownBoxModel = activeBoxModel
+                        lastShownBoxBounds = computedBoxBounds
+                        lastShownSelection = notificationBoxSelection ?: activeBoxModel.defaultSelection
+                    }
+
+                    val genieBoxModel = if (showNotificationBoxNow) activeBoxModel else lastShownBoxModel
+                    val genieBoxBounds = lastShownBoxBounds
+                    val genieBoxSelection = if (showNotificationBoxNow) {
+                        notificationBoxSelection ?: activeBoxModel?.defaultSelection
+                    } else {
+                        lastShownSelection
+                    }
+
+                    if (genieBoxModel != null && genieBoxBounds != null && genieBoxSelection != null) {
+                        var isClearLockInReady by remember(
+                            genieBoxModel.sourceSlotId,
+                            isClearAutoPreSelected,
+                            clearPreSelectEnteredAtMs,
+                        ) {
+                            mutableStateOf(!isClearAutoPreSelected)
+                        }
+                        LaunchedEffect(
+                            genieBoxModel.sourceSlotId,
+                            isClearAutoPreSelected,
+                            clearPreSelectEnteredAtMs,
+                        ) {
+                            if (isClearAutoPreSelected) {
+                                isClearLockInReady = false
+                                delay(RADIAL_CLEAR_LOCKIN_GRACE_MS)
+                                isClearLockInReady = true
+                                onClearLockInReadyHaptic()
+                            } else {
+                                isClearLockInReady = true
+                            }
+                        }
+
+                        VeilGenieTransitionContainer(
+                            visible = showNotificationBoxNow,
+                            orbOriginPx = originInRootPx,
+                            boxBoundsPx = genieBoxBounds,
+                            isNotificationOrange = true,
+                            onExited = {
+                                if (!showNotificationBoxNow) {
+                                    lastShownBoxModel = null
+                                    lastShownBoxBounds = null
+                                    lastShownSelection = null
+                                }
                             },
-                        )
+                        ) { genieModifier ->
+                            ExpandedRadialNotificationBox(
+                                model = genieBoxModel,
+                                boundsPx = genieBoxBounds,
+                                selection = genieBoxSelection,
+                                isInteractiveMode = isInteractiveNotificationBox,
+                                isClearAutoPreSelected = isClearAutoPreSelected && !isInteractiveNotificationBox,
+                                isClearLockInReady = if (isInteractiveNotificationBox) true else isClearLockInReady,
+                                accentColor = accentColor,
+                                notificationPreviewPrivacy = notificationPreviewPrivacy,
+                                appPackIcons = appPackIcons,
+                                useMonochromeIcons = useMonochromeIcons,
+                                onOpenNotification = onOpenNotification,
+                                onDismissNotificationItems = onDismissNotificationItems,
+                                onClearNotifications = {
+                                    onClearRadialAlertItems(genieBoxModel.allAlertsToClear)
+                                },
+                                modifier = genieModifier,
+                            )
+                        }
                     } else {
                         val hoveredSubSlot = activeSubArcModel.findSlot(activeSubSlotId)
                         val targetTitle = when {
@@ -4227,23 +4223,15 @@ private fun ExpandedRadialNotificationBox(
     onOpenNotification: (RadialFanNotificationItem) -> Unit,
     onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit = {},
     onClearNotifications: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val widthDp = with(density) { boundsPx.width.toDp() }
     val boxShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
-    val surfaceVisuals = remember(veilTheme, adaptiveContrast) {
-        resolveVeilSurfaceVisuals(
-            theme = veilTheme,
-            tier = VeilSurfaceTier.OVERLAY,
-            componentKey = VeilComponentKeys.NOTIFICATIONS,
-            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
-        )
-    }
-    val primaryInk = surfaceVisuals.effectiveContentColor
-    val mutedInk = primaryInk.copy(alpha = 0.72f)
+    val primaryInk = Color(0xFFFFF8F0)
+    val mutedInk = primaryInk.copy(alpha = 0.76f)
 
     val notifications = model.displayedNotifications
     val listState = rememberLazyListState()
@@ -4303,9 +4291,9 @@ private fun ExpandedRadialNotificationBox(
     Surface(
         shape = boxShape,
         color = Color.Transparent,
-        border = BorderStroke(1.25.dp, UnreadFolderOrange.copy(alpha = 0.65f)),
-        shadowElevation = 14.dp,
-        modifier = Modifier
+        border = null,
+        shadowElevation = 0.dp,
+        modifier = modifier
             .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
             .width(widthDp)
             .clickable(
@@ -4313,8 +4301,9 @@ private fun ExpandedRadialNotificationBox(
                 indication = null,
                 onClick = {},
             )
-            .veilSurface(
+            .veilGlassSmokeSurface(
                 tier = VeilSurfaceTier.OVERLAY,
+                isNotificationOrange = true,
                 componentKey = VeilComponentKeys.NOTIFICATIONS,
                 shape = boxShape,
                 wallpaperLuminance = adaptiveContrast.wallpaperLuminance,

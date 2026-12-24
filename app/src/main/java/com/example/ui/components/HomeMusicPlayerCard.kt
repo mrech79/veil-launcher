@@ -81,13 +81,17 @@ import com.example.data.MediaPlaybackRepository
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlassBoxEffectEnabled
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.effectiveSurfaceLuminance
 import com.example.ui.theme.isLightGlassSurface
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -188,6 +192,8 @@ fun HomeMusicPlayerCard(
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
+    val wallpaperTint = LocalWallpaperTint.current
+    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val cardShape = RoundedCornerShape(24.dp)
     val cardVisuals = remember(veilTheme, adaptiveContrast) {
@@ -196,6 +202,14 @@ fun HomeMusicPlayerCard(
             tier = VeilSurfaceTier.ELEVATED,
             componentKey = VeilComponentKeys.CLOCK_WIDGETS,
             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
+    val glassSmokePalette = remember(veilTheme, wallpaperTint, adaptiveContrast.isOverrideActive) {
+        resolveVeilGlassSmokePalette(
+            isNotificationOrange = false,
+            theme = veilTheme,
+            wallpaperTint = wallpaperTint,
             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
@@ -278,11 +292,20 @@ fun HomeMusicPlayerCard(
         }
     }
 
-    CompositionLocalProvider(LocalContentColor provides cardVisuals.effectiveContentColor) {
+    val resolvedContentColor = if (glassBoxEnabled) {
+        glassSmokePalette.effectiveContentColor
+    } else {
+        cardVisuals.effectiveContentColor
+    }
+    CompositionLocalProvider(LocalContentColor provides resolvedContentColor) {
         val surfaceLuma = remember(cardVisuals, adaptiveContrast.wallpaperLuminance) {
             cardVisuals.effectiveSurfaceLuminance(adaptiveContrast.wallpaperLuminance)
         }
-        val isLightSurface = cardVisuals.isLightGlassSurface(adaptiveContrast.isOverrideActive)
+        val isLightSurface = if (glassBoxEnabled) {
+            !adaptiveContrast.isOverrideActive && resolvedContentColor.luminance() < 0.45f
+        } else {
+            cardVisuals.isLightGlassSurface(adaptiveContrast.isOverrideActive)
+        }
         val primaryColor = resolveAdaptiveColor(
             baseColor = LocalContentColor.current,
             backgroundLuminance = surfaceLuma,
@@ -297,13 +320,14 @@ fun HomeMusicPlayerCard(
         Surface(
             shape = cardShape,
             color = Color.Transparent,
-            border = BorderStroke(1.dp, rimBorderColor),
+            border = if (glassBoxEnabled) null else BorderStroke(1.dp, rimBorderColor),
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
             modifier = modifier
                 .fillMaxWidth()
-                .veilSurface(
+                .veilGlassSmokeSurface(
                     tier = VeilSurfaceTier.ELEVATED,
+                    isNotificationOrange = false,
                     componentKey = VeilComponentKeys.CLOCK_WIDGETS,
                     shape = cardShape,
                     wallpaperLuminance = adaptiveContrast.wallpaperLuminance,

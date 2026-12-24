@@ -3,10 +3,15 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -75,7 +80,11 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
-import com.example.ui.theme.UnreadFolderOrange
+import com.example.ui.theme.VeilNotificationAmberGlow
+import com.example.ui.theme.VeilNotificationAmberHighlight
+import com.example.ui.theme.VeilNotificationOrangeCore
+import com.example.ui.theme.VeilNotificationOrangeDeep
+import com.example.ui.theme.drawOrbRotatingOrangeSmoke
 import com.example.ui.theme.resolveAdaptiveColor
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
@@ -172,7 +181,7 @@ fun DualActionButton(
     isDropTargetHovering: Boolean = false,
     hapticFeedbackEnabled: Boolean = true,
     sharedHapticController: ActionButtonHapticController? = null,
-    rimNotificationDots: List<RadialRimNotificationDot> = emptyList(),
+    hasActiveNotifications: Boolean = false,
     onTapLaunch: () -> Unit,
     onDoubleTapLaunch: () -> Unit = {},
     onSwipeUpLaunch: () -> Unit,
@@ -382,32 +391,60 @@ fun DualActionButton(
         animationSpec = tween(120),
         label = "rim_right_color",
     )
+    val activeNotificationSmokeIntensity by animateFloatAsState(
+        targetValue = if (hasActiveNotifications) 1f else 0f,
+        animationSpec = tween(durationMillis = 420),
+        label = "dual_action_active_notif_smoke_intensity",
+    )
+    val orbSmokeRotationPhase = if (hasActiveNotifications || activeNotificationSmokeIntensity > 0.01f) {
+        val smokeTransition = rememberInfiniteTransition(label = "orb_mystic_smoke_rotation")
+        smokeTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9_500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orb_mystic_smoke_phase",
+        ).value
+    } else {
+        0f
+    }
+
     val animatedRimHighlight by animateColorAsState(
-        targetValue = if (isHighlighted) {
-            lerp(domePalette.rimHighlightColor, activeDirectionColor, 0.45f)
-        } else {
-            domePalette.rimHighlightColor
+        targetValue = when {
+            hasActiveNotifications -> lerp(VeilNotificationAmberGlow, Color.White, 0.25f)
+            isHighlighted -> lerp(domePalette.rimHighlightColor, activeDirectionColor, 0.45f)
+            else -> domePalette.rimHighlightColor
         },
-        animationSpec = tween(180),
+        animationSpec = tween(220),
         label = "dual_action_dome_rim_highlight",
     )
     val animatedRimSecondary by animateColorAsState(
-        targetValue = domePalette.rimSecondaryHighlightColor,
-        animationSpec = tween(180),
+        targetValue = if (hasActiveNotifications) {
+            VeilNotificationAmberHighlight.copy(alpha = 0.72f)
+        } else {
+            domePalette.rimSecondaryHighlightColor
+        },
+        animationSpec = tween(220),
         label = "dual_action_dome_rim_secondary",
     )
     val animatedInnerRefraction by animateColorAsState(
-        targetValue = domePalette.innerRefractionTint,
-        animationSpec = tween(180),
+        targetValue = if (hasActiveNotifications) {
+            VeilNotificationOrangeCore.copy(alpha = 0.42f)
+        } else {
+            domePalette.innerRefractionTint
+        },
+        animationSpec = tween(220),
         label = "dual_action_dome_inner_refraction",
     )
     val animatedCausticGlow by animateColorAsState(
-        targetValue = if (isHighlighted) {
-            lerp(domePalette.causticGlowColor, activeDirectionColor.copy(alpha = 0.55f), 0.35f)
-        } else {
-            domePalette.causticGlowColor
+        targetValue = when {
+            hasActiveNotifications -> VeilNotificationAmberHighlight.copy(alpha = 0.70f)
+            isHighlighted -> lerp(domePalette.causticGlowColor, activeDirectionColor.copy(alpha = 0.55f), 0.35f)
+            else -> domePalette.causticGlowColor
         },
-        animationSpec = tween(180),
+        animationSpec = tween(220),
         label = "dual_action_dome_caustic_glow",
     )
 
@@ -758,6 +795,24 @@ fun DualActionButton(
                     center = Offset(domeCenter.x + radius * 0.24f, domeCenter.y + radius * 0.46f),
                 )
 
+                // Active notification orange ambient glow radiating around the glass sphere
+                if (activeNotificationSmokeIntensity > 0.005f) {
+                    val orangeGlowRadius = radius * 1.62f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to VeilNotificationAmberHighlight.copy(alpha = 0.46f * activeNotificationSmokeIntensity),
+                                0.55f to VeilNotificationOrangeCore.copy(alpha = 0.28f * activeNotificationSmokeIntensity),
+                                1.00f to Color.Transparent,
+                            ),
+                            center = domeCenter,
+                            radius = orangeGlowRadius,
+                        ),
+                        radius = orangeGlowRadius,
+                        center = domeCenter,
+                    )
+                }
+
                 // Active / drop-target halo behind the glass lens
                 if (isHighlighted) {
                     val glowRadius = size.maxDimension * if (isDropTargetHovering) 1.08f else 0.86f
@@ -802,7 +857,21 @@ fun DualActionButton(
                         drawImage(
                             image = activeRefractedPatch,
                             dstSize = dstSize,
-                            alpha = 0.94f,
+                            alpha = if (activeNotificationSmokeIntensity > 0.01f) {
+                                0.94f * (1f - 0.52f * activeNotificationSmokeIntensity)
+                            } else {
+                                0.94f
+                            },
+                        )
+                    }
+
+                    // 2a-bis) Continuously rotating volumetric mystic orange smoke inside active Orb
+                    if (activeNotificationSmokeIntensity > 0.005f) {
+                        drawOrbRotatingOrangeSmoke(
+                            domeCenter = domeCenter,
+                            radius = radius,
+                            rotationPhase = orbSmokeRotationPhase,
+                            intensity = activeNotificationSmokeIntensity,
                         )
                     }
 
@@ -932,7 +1001,12 @@ fun DualActionButton(
                     radius = radius - 0.65.dp.toPx(),
                     center = domeCenter,
                     style = Stroke(
-                        width = if (isDropTargetHovering) 2.2.dp.toPx() else if (isHighlighted) 1.65.dp.toPx() else 1.25.dp.toPx(),
+                        width = when {
+                            isDropTargetHovering -> 2.2.dp.toPx()
+                            hasActiveNotifications -> 1.8.dp.toPx()
+                            isHighlighted -> 1.65.dp.toPx()
+                            else -> 1.25.dp.toPx()
+                        },
                     ),
                 )
 
@@ -1068,161 +1142,6 @@ fun DualActionButton(
                 )
             }
         }
-
-        // Rim-aligned dimensional refractive orange glass bead/gem notification dots
-        if (rimNotificationDots.isNotEmpty()) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = buttonScale
-                        scaleY = buttonScale
-                    }
-                    .testTag("dual_action_button_rim_dots"),
-            ) {
-                rimNotificationDots.forEach { dot ->
-                    val dotCenter = Offset(
-                        x = center.x + dot.rimOffsetPx.x,
-                        y = center.y + dot.rimOffsetPx.y,
-                    )
-                    drawRefractiveOrangeGlassBead(
-                        beadCenter = dotCenter,
-                        domeCenter = center,
-                    )
-                }
-            }
-        }
     }
 }
 
-private fun DrawScope.drawRefractiveOrangeGlassBead(
-    beadCenter: Offset,
-    domeCenter: Offset,
-) {
-    val beadRadius = 4.4.dp.toPx()
-    val causticRadius = 8.4.dp.toPx()
-
-    // Inward vector toward dome rim so the bead's caustic glow integrates organically onto the glass rim
-    val toDomeX = domeCenter.x - beadCenter.x
-    val toDomeY = domeCenter.y - beadCenter.y
-    val toDomeDist = hypot(toDomeX, toDomeY).coerceAtLeast(1f)
-    val inwardX = toDomeX / toDomeDist
-    val inwardY = toDomeY / toDomeDist
-
-    // 1) Tiny warm orange caustic glow integrated onto the glass dome rim
-    val causticCenter = Offset(
-        x = beadCenter.x + inwardX * 1.4.dp.toPx(),
-        y = beadCenter.y + inwardY * 1.4.dp.toPx(),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFFFF9826).copy(alpha = 0.56f),
-                0.45f to Color(0xFFFF6D00).copy(alpha = 0.28f),
-                1.00f to Color.Transparent,
-            ),
-            center = causticCenter,
-            radius = causticRadius,
-        ),
-        radius = causticRadius,
-        center = causticCenter,
-    )
-
-    // 2) Subtle physical contact shadow beneath the glass gem
-    val shadowCenter = Offset(
-        x = beadCenter.x + 0.55.dp.toPx(),
-        y = beadCenter.y + 0.90.dp.toPx(),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFF2E0D00).copy(alpha = 0.44f),
-                Color.Transparent,
-            ),
-            center = shadowCenter,
-            radius = beadRadius * 1.24f,
-        ),
-        radius = beadRadius * 1.24f,
-        center = shadowCenter,
-    )
-
-    // 3) Translucent optical orange glass bead body (luminous amber core -> deep tangerine rim)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFFFFC56B).copy(alpha = 0.94f),
-                0.38f to UnreadFolderOrange.copy(alpha = 0.90f),
-                0.76f to Color(0xFFEA5200).copy(alpha = 0.92f),
-                1.00f to Color(0xFFB53200).copy(alpha = 0.96f),
-            ),
-            center = Offset(
-                x = beadCenter.x - beadRadius * 0.24f,
-                y = beadCenter.y - beadRadius * 0.24f,
-            ),
-            radius = beadRadius * 1.18f,
-        ),
-        radius = beadRadius,
-        center = beadCenter,
-    )
-
-    // 4) Internal lower-right refracted caustic bounce inside the orange gem
-    val innerCausticCenter = Offset(
-        x = beadCenter.x + beadRadius * 0.28f,
-        y = beadCenter.y + beadRadius * 0.30f,
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFFFFE59E).copy(alpha = 0.72f),
-                Color(0xFFFF9800).copy(alpha = 0.22f),
-                Color.Transparent,
-            ),
-            center = innerCausticCenter,
-            radius = beadRadius * 0.58f,
-        ),
-        radius = beadRadius * 0.58f,
-        center = innerCausticCenter,
-    )
-
-    // 5) Miniature spherical upper-left reflection + bright pinpoint specular glint
-    val glintCenter = Offset(
-        x = beadCenter.x - beadRadius * 0.33f,
-        y = beadCenter.y - beadRadius * 0.34f,
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.96f),
-                Color(0xFFFFF0D4).copy(alpha = 0.45f),
-                Color.Transparent,
-            ),
-            center = glintCenter,
-            radius = beadRadius * 0.42f,
-        ),
-        radius = beadRadius * 0.42f,
-        center = glintCenter,
-    )
-    drawCircle(
-        color = Color.White.copy(alpha = 0.98f),
-        radius = beadRadius * 0.16f,
-        center = glintCenter,
-    )
-
-    // 6) Crisp refractive optical glass gem rim stroke
-    drawCircle(
-        brush = Brush.sweepGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFFFFB25E).copy(alpha = 0.58f),
-                0.25f to Color(0xFF7D1E00).copy(alpha = 0.52f),
-                0.55f to Color(0xFFFFD8A8).copy(alpha = 0.72f),
-                0.70f to Color.White.copy(alpha = 0.82f),
-                0.88f to Color(0xFFFF9A3D).copy(alpha = 0.48f),
-                1.00f to Color(0xFFFFB25E).copy(alpha = 0.58f),
-            ),
-            center = beadCenter,
-        ),
-        radius = beadRadius - 0.35.dp.toPx(),
-        center = beadCenter,
-        style = Stroke(width = 0.75.dp.toPx()),
-    )
-}

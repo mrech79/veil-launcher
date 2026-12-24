@@ -193,7 +193,6 @@ import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.buildBedtimeSpotifyRadialEntryIds
 import com.example.ui.components.canCommitClearNotifications
 import com.example.ui.components.computeRadialArcLayout
-import com.example.ui.components.computeRadialRimNotificationDots
 import com.example.ui.components.computeRadialSubArcLayout
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.monochromeTintColorFilter
@@ -2239,6 +2238,16 @@ fun HomeScreen(
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                 },
+                onGenieOpenSound = {
+                    radialHapticController.triggerGenieOpenWhoosh(
+                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                    )
+                },
+                onGenieCloseSound = {
+                    radialHapticController.triggerGenieCloseWhoosh(
+                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                    )
+                },
                 safeInsets = radialSafeInsets,
             )
 
@@ -2413,47 +2422,6 @@ fun HomeScreen(
                 val travelYPx = (maxYPx - minYPx).coerceAtLeast(0f)
                 val buttonXPx = (minXPx + travelXPx * liveHorizontalBias).coerceIn(minXPx, maxXPx)
                 val buttonYPx = (minYPx + travelYPx * liveVerticalBias).coerceIn(minYPx, maxYPx)
-                val buttonCenterPx = if (dualButtonBoundsInRoot != Rect.Zero) {
-                    dualButtonBoundsInRoot.center
-                } else {
-                    Offset(buttonXPx + buttonSizePx * 0.5f, buttonYPx + buttonSizePx * 0.5f)
-                }
-                val screenWForRim = homeScreenSizePx.width.toFloat().takeIf { it > 1f }
-                    ?: constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                val screenHForRim = homeScreenSizePx.height.toFloat().takeIf { it > 1f }
-                    ?: constraints.maxHeight.toFloat().coerceAtLeast(1f)
-                val rimRadiusPx = with(density) { 29.dp.toPx() }
-                val rimNotificationDots = remember(
-                    buttonCenterPx,
-                    screenWForRim,
-                    screenHForRim,
-                    density.density,
-                    radialEntryIds,
-                    radialSafeInsets,
-                    state.preferences.menuIconScale,
-                    radialFolderNotificationCounts,
-                    rimRadiusPx,
-                ) {
-                    if (radialFolderNotificationCounts.isEmpty()) {
-                        emptyList()
-                    } else {
-                        val rimLayout = computeRadialArcLayout(
-                            originPx = buttonCenterPx,
-                            screenWidthPx = screenWForRim,
-                            screenHeightPx = screenHForRim,
-                            density = density.density,
-                            entryIds = radialEntryIds,
-                            safeInsets = radialSafeInsets,
-                            iconScale = state.preferences.menuIconScale,
-                        )
-                        computeRadialRimNotificationDots(
-                            layout = rimLayout,
-                            unreadCountByFolderId = radialFolderNotificationCounts,
-                            rimRadiusPx = rimRadiusPx,
-                        )
-                    }
-                }
-
                 DualActionButton(
                     primaryApp = state.primaryButtonApp,
                     doubleTapApp = state.doubleTapButtonApp,
@@ -2467,7 +2435,7 @@ fun HomeScreen(
                     isDropTargetHovering = isFolderDropHoveringButton,
                     hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
                     sharedHapticController = radialHapticController,
-                    rimNotificationDots = rimNotificationDots,
+                    hasActiveNotifications = state.hasAnyActiveNotification,
                     onTapLaunch = onTapDualButton,
                     onDoubleTapLaunch = onDoubleTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
@@ -3117,6 +3085,17 @@ fun HomeScreen(
                 onSendReply = onSendContactBubbleReply,
                 onOpenConversation = onOpenContactBubbleConversation,
                 onOverlayBoundsChanged = { bounds -> quickReplyBoundsInRoot = bounds },
+                orbOriginInRootPx = dualButtonBoundsInRoot.center,
+                onGenieOpenSound = {
+                    radialHapticController.triggerGenieOpenWhoosh(
+                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                    )
+                },
+                onGenieCloseSound = {
+                    radialHapticController.triggerGenieCloseWhoosh(
+                        orbSoundsEnabled = state.preferences.orbSoundsEnabled,
+                    )
+                },
             )
         } else if (quickReplyBoundsInRoot.isNotEmpty()) {
             quickReplyBoundsInRoot = emptyList()

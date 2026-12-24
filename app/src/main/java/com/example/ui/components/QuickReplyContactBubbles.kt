@@ -109,11 +109,18 @@ import com.example.service.VeilNotificationListener
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilGenieTransitionContainer
+import com.example.ui.theme.VeilNotificationAmberGlow
+import com.example.ui.theme.VeilNotificationAmberHighlight
+import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -141,6 +148,9 @@ fun QuickReplyContactBubblesOverlay(
     onSendReply: (ContactBubbleThread, String) -> Unit,
     onOpenConversation: (ContactBubbleThread) -> Unit = {},
     onOverlayBoundsChanged: (List<Rect>) -> Unit,
+    orbOriginInRootPx: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Zero,
+    onGenieOpenSound: () -> Unit = {},
+    onGenieCloseSound: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (bubbles.isEmpty()) {
@@ -351,42 +361,52 @@ fun QuickReplyContactBubblesOverlay(
             )
         }
 
-        // Expanded Quick-Reply Frosted-Glass Pop-Up Card (full width with expanded avatar in header)
+        // Expanded Quick-Reply Glassy Mystic-Smoke Pop-Up Card (genie open/close transition)
         val veilTheme = LocalVeilTheme.current
-        val expandedVisibilityState = remember { MutableTransitionState(false) }
-        expandedVisibilityState.targetState = showExpandedCard
+        val wallpaperTint = LocalWallpaperTint.current
         var heldExpandedBubble by remember { mutableStateOf<ContactBubbleThread?>(null) }
+        var wasCardShown by remember { mutableStateOf(false) }
         if (visibleExpandedBubble != null) {
             heldExpandedBubble = visibleExpandedBubble
         }
-        LaunchedEffect(
-            expandedVisibilityState.currentState,
-            expandedVisibilityState.targetState,
-            expandedVisibilityState.isIdle,
-        ) {
-            if (!expandedVisibilityState.currentState &&
-                !expandedVisibilityState.targetState &&
-                expandedVisibilityState.isIdle
-            ) {
-                heldExpandedBubble = null
+        LaunchedEffect(showExpandedCard) {
+            if (showExpandedCard && !wasCardShown) {
+                wasCardShown = true
+                onGenieOpenSound()
+            } else if (!showExpandedCard && wasCardShown) {
+                wasCardShown = false
+                onGenieCloseSound()
             }
         }
-        AnimatedVisibility(
-            visibleState = expandedVisibilityState,
-            enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
-                initialScale = 0.92f,
-                transformOrigin = TransformOrigin(activeXFraction.coerceIn(0.1f, 0.9f), 0.5f),
-                animationSpec = veilTheme.motion.settle.toAnimationSpec(),
-            ),
-            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleOut(
-                targetScale = 0.94f,
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            ),
-        ) {
-            val activeBubble = visibleExpandedBubble ?: heldExpandedBubble ?: return@AnimatedVisibility
+
+        val activeBubble = visibleExpandedBubble ?: heldExpandedBubble
+        if (activeBubble != null) {
+            val isActiveNotificationBubble = activeBubble.hasActiveNotification()
+            val cardBoundsPx = Rect(
+                left = cardXPx,
+                top = expandedCardYPx,
+                right = cardXPx + estimatedCardWidthPx,
+                bottom = expandedCardYPx + estimatedCardHeightPx,
+            )
+            val genieOriginPx = if (orbOriginInRootPx != androidx.compose.ui.geometry.Offset.Zero) {
+                orbOriginInRootPx
+            } else {
+                androidx.compose.ui.geometry.Offset(
+                    x = anchorXPx + bubbleSizePx * 0.5f,
+                    y = anchorYPx + bubbleSizePx * 0.5f,
+                )
+            }
             val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
             val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
             val hasAttachment = selectedAttachmentUri != null
+            val glassSmokePalette = remember(isActiveNotificationBubble, veilTheme, wallpaperTint, adaptive.isOverrideActive) {
+                resolveVeilGlassSmokePalette(
+                    isNotificationOrange = isActiveNotificationBubble,
+                    theme = veilTheme,
+                    wallpaperTint = wallpaperTint,
+                    isAdaptiveNightActive = adaptive.isOverrideActive,
+                )
+            }
             val cardVisuals = remember(veilTheme, adaptive) {
                 resolveVeilSurfaceVisuals(
                     theme = veilTheme,
@@ -405,25 +425,32 @@ fun QuickReplyContactBubblesOverlay(
                     baseLuma
                 }.coerceIn(0f, 1f)
             }
-            val useDarkCard = adaptive.isOverrideActive ||
-                cardVisuals.effectiveContentColor.luminance() >= 0.45f
-            val primaryInk = if (useDarkCard) {
+            val useDarkCard = isActiveNotificationBubble ||
+                adaptive.isOverrideActive ||
+                glassSmokePalette.effectiveContentColor.luminance() >= 0.45f
+            val primaryInk = if (isActiveNotificationBubble) {
+                Color(0xFFFFF8F0)
+            } else if (useDarkCard) {
                 Color(0xFFF3F6FA)
             } else {
                 Color(0xFF171A1F)
             }
-            val secondaryInk = if (useDarkCard) {
+            val secondaryInk = if (isActiveNotificationBubble) {
+                Color(0xFFFFDFC2).copy(alpha = 0.78f)
+            } else if (useDarkCard) {
                 Color(0xFFB5C0CD)
             } else {
                 Color(0xFF5D646E)
             }
             val pillBgColor = if (useDarkCard) {
-                Color.White.copy(alpha = 0.09f)
+                Color.White.copy(alpha = 0.10f)
             } else {
                 Color(0xFFE7EAEE).copy(alpha = 0.82f)
             }
-            val pillBorderColor = if (useDarkCard) {
-                Color.White.copy(alpha = 0.20f)
+            val pillBorderColor = if (isActiveNotificationBubble) {
+                VeilNotificationAmberHighlight.copy(alpha = 0.36f)
+            } else if (useDarkCard) {
+                Color.White.copy(alpha = 0.22f)
             } else {
                 Color.Black.copy(alpha = 0.14f)
             }
@@ -434,8 +461,10 @@ fun QuickReplyContactBubblesOverlay(
                 allowLightSurfaceDeepening = !useDarkCard,
                 rescueDarkOnDarkSurface = useDarkCard,
             )
-            val activeSendBlue = if (useDarkCard) {
-                Color(0xFF4C9BFF)
+            val activeSendBlue = if (isActiveNotificationBubble) {
+                VeilNotificationAmberHighlight
+            } else if (useDarkCard) {
+                accentColor
             } else {
                 Color(0xFF1A73E8)
             }
@@ -473,24 +502,39 @@ fun QuickReplyContactBubblesOverlay(
             val innerCornerDp = (outerCornerDp - outerHorizontalPaddingDp).coerceAtLeast(12.dp)
             val expandedCardShape = RoundedCornerShape(outerCornerDp)
             val innerContainerShape = RoundedCornerShape(innerCornerDp)
-            val innerContainerBgColor = if (useDarkCard) {
+            val innerContainerBgColor = if (isActiveNotificationBubble) {
+                Color.Black.copy(alpha = 0.22f)
+            } else if (useDarkCard) {
                 Color.White.copy(alpha = 0.08f)
             } else {
                 Color.Black.copy(alpha = 0.055f)
             }
-            val innerContainerBorderColor = if (useDarkCard) {
+            val innerContainerBorderColor = if (isActiveNotificationBubble) {
+                VeilNotificationAmberHighlight.copy(alpha = 0.26f)
+            } else if (useDarkCard) {
                 Color.White.copy(alpha = 0.14f)
             } else {
                 Color.Black.copy(alpha = 0.08f)
             }
 
+            VeilGenieTransitionContainer(
+                visible = showExpandedCard,
+                orbOriginPx = genieOriginPx,
+                boxBoundsPx = cardBoundsPx,
+                isNotificationOrange = isActiveNotificationBubble,
+                onExited = {
+                    if (!showExpandedCard) {
+                        heldExpandedBubble = null
+                    }
+                },
+            ) { genieModifier ->
             Surface(
                 shape = expandedCardShape,
                 color = Color.Transparent,
                 border = null,
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp,
-                modifier = Modifier
+                modifier = genieModifier
                     .offset {
                         IntOffset(
                             x = (cardXPx + cardOffsetX.value).roundToInt(),
@@ -499,8 +543,9 @@ fun QuickReplyContactBubblesOverlay(
                     }
                     .graphicsLayer { alpha = cardDragAlpha }
                     .width(cardWidthDp)
-                    .veilSurface(
+                    .veilGlassSmokeSurface(
                         tier = VeilSurfaceTier.OVERLAY,
+                        isNotificationOrange = isActiveNotificationBubble,
                         componentKey = VeilComponentKeys.NOTIFICATIONS,
                         shape = expandedCardShape,
                         wallpaperLuminance = adaptive.wallpaperLuminance,
@@ -628,7 +673,7 @@ fun QuickReplyContactBubblesOverlay(
                                 initials = activeBubble.initials,
                                 photoBitmap = activeBubble.photoBitmap,
                                 size = 36.dp,
-                                ringColor = accentColor,
+                                ringColor = if (isActiveNotificationBubble) VeilNotificationAmberHighlight else accentColor,
                                 fallbackContainerColor = headerAvatarFallbackBg,
                                 fallbackTextColor = Color.White,
                             )
@@ -1029,6 +1074,7 @@ fun QuickReplyContactBubblesOverlay(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -1175,8 +1221,10 @@ private fun FloatingContactBubbleItem(
     val regionContrast = rememberAnimatedUnifiedAdaptiveContrast(bubbleBounds)
     val isLightRegion = regionContrast.isDarkForeground
     val regionLuminance = if (isLightRegion) 0.78f else 0.22f
+    val isActiveNotification = bubble.hasActiveNotification()
     val adaptiveRingColor = when {
         isRepositioning -> accentColor
+        isActiveNotification -> VeilNotificationAmberHighlight
         adaptive.isOverrideActive -> resolveAdaptiveColor(
             baseColor = accentColor.copy(alpha = 0.86f),
             backgroundLuminance = regionLuminance,
@@ -1373,6 +1421,30 @@ private fun FloatingContactBubbleItem(
             }
         }
 
+        // Glowing notification orange outer halo when bubble has an active notification
+        if (isActiveNotification) {
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { clip = false },
+            ) {
+                val radius = size.minDimension * 0.5f
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.62f to VeilNotificationOrangeCore.copy(alpha = 0.58f),
+                            0.84f to VeilNotificationAmberGlow.copy(alpha = 0.34f),
+                            1.00f to Color.Transparent,
+                        ),
+                        center = center,
+                        radius = radius * 1.48f,
+                    ),
+                    radius = radius * 1.48f,
+                    center = center,
+                )
+            }
+        }
+
         // Main circular contact photo or monogram avatar
         ContactAvatarCircle(
             name = bubble.senderName,
@@ -1383,6 +1455,23 @@ private fun FloatingContactBubbleItem(
             fallbackContainerColor = avatarFallbackBg,
             fallbackTextColor = Color.White,
             modifier = Modifier
+                .then(
+                    if (isActiveNotification) {
+                        Modifier.border(
+                            width = 2.dp,
+                            brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(
+                                    VeilNotificationAmberGlow,
+                                    VeilNotificationOrangeCore,
+                                    VeilNotificationAmberHighlight,
+                                ),
+                            ),
+                            shape = CircleShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .shadow(
                     elevation = if (isRepositioning) 14.dp else 8.dp,
                     shape = CircleShape,

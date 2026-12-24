@@ -1388,7 +1388,10 @@ data class ContactBubbleThread(
     val conversationIds: Set<String> = emptySet(),
     val hasReplyAction: Boolean = latestSbnKey.isNotBlank() || sbnKeys.any { it.isNotBlank() },
     val replyChannelName: String? = null,
-)
+) {
+    fun hasActiveNotification(): Boolean =
+        unreadCount > 0 || sbnKeys.isNotEmpty() || latestSbnKey.isNotBlank() || hasReplyAction
+}
 
 @Immutable
 data class LauncherPreferences(
@@ -1792,6 +1795,7 @@ data class LauncherUiState(
     val unreadBadgeKeys: Set<String> = emptySet(),
     val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),
     val unreadMessagesByBadgeKey: Map<String, String> = emptyMap(),
+    val hasAnyActiveNotification: Boolean = false,
     val hasNotificationListenerAccess: Boolean = false,
     val isNotificationAccessPromptDismissed: Boolean = false,
     val isDefaultHomeApp: Boolean = false,

@@ -112,6 +112,7 @@ import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SingleAppPickerDialog
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlassBoxEffectEnabled
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
@@ -943,6 +944,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalVeilMenuDismissController provides menuDismissController,
                     LocalVeilTheme provides resolvedVeilTheme,
+                    LocalGlassBoxEffectEnabled provides state.preferences.glassBoxEffectEnabled,
                 ) {
                 Scaffold(
                     containerColor = Color.Transparent,

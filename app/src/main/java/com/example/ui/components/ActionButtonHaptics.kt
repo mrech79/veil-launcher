@@ -2,12 +2,15 @@ package com.example.ui.components
 
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.example.R
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,8 @@ interface ActionButtonHapticPerformer {
         performArmDetent()
     }
     fun playLevel2ScrollSound() {}
+    fun playGenieOpenWhoosh() {}
+    fun playGenieCloseWhoosh() {}
     fun cancel()
 }
 
@@ -205,6 +210,23 @@ class AndroidActionButtonHapticPerformer(
     private val notificationManager: NotificationManager? = runCatching {
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     }.getOrNull()
+
+    private val whooshSoundPool: SoundPool? = runCatching {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        SoundPool.Builder()
+            .setMaxStreams(2)
+            .setAudioAttributes(attributes)
+            .build()
+    }.getOrNull()
+    private val genieOpenSoundId: Int = runCatching {
+        whooshSoundPool?.load(appContext, R.raw.orb_genie_open_whoosh, 1) ?: 0
+    }.getOrDefault(0)
+    private val genieCloseSoundId: Int = runCatching {
+        whooshSoundPool?.load(appContext, R.raw.orb_genie_close_whoosh, 1) ?: 0
+    }.getOrDefault(0)
 
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
     private val hasHardwareAmplitudeControl: Boolean = if (hasVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -407,6 +429,26 @@ class AndroidActionButtonHapticPerformer(
         }
     }
 
+    override fun playGenieOpenWhoosh() {
+        val am = audioManager ?: return
+        val pool = whooshSoundPool ?: return
+        if (genieOpenSoundId == 0) return
+        runCatching {
+            if (!canPlayScrollSound(am, notificationManager)) return
+            pool.play(genieOpenSoundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
+        }
+    }
+
+    override fun playGenieCloseWhoosh() {
+        val am = audioManager ?: return
+        val pool = whooshSoundPool ?: return
+        if (genieCloseSoundId == 0) return
+        runCatching {
+            if (!canPlayScrollSound(am, notificationManager)) return
+            pool.play(genieCloseSoundId, GENIE_WHOOSH_VOLUME, GENIE_WHOOSH_VOLUME, 1, 0, 1.0f)
+        }
+    }
+
     override fun performChargePulse(sample: ChargeHapticSample) {
         val v = vibrator ?: return
         if (!hasVibrator) return
@@ -545,8 +587,13 @@ class AndroidActionButtonHapticPerformer(
 
     override fun cancel() {
         val v = vibrator ?: return
-        if (!hasVibrator) return
-        runCatching { v.cancel() }
+        if (hasVibrator) {
+            runCatching { v.cancel() }
+        }
+    }
+
+    fun releaseAudio() {
+        runCatching { whooshSoundPool?.release() }
     }
 
     companion object {
@@ -558,6 +605,7 @@ class AndroidActionButtonHapticPerformer(
         private const val RELEASE_CHARGED_SCALE = 0.62f
         private const val RELEASE_LIGHT_SCALE = 0.48f
         private const val LEVEL2_SCROLL_SOUND_VOLUME = 0.35f
+        private const val GENIE_WHOOSH_VOLUME = 0.78f
 
         internal fun canPlayScrollSound(
             audioManager: AudioManager,
@@ -625,6 +673,8 @@ class ActionButtonHapticController(
             val soundEnabled: Boolean,
         ) : DiscreteCommand
         data object ArmDetent : DiscreteCommand
+        data object GenieOpenWhoosh : DiscreteCommand
+        data object GenieCloseWhoosh : DiscreteCommand
     }
 
     private val pendingDrag = AtomicReference<ChargeHapticSample?>(null)
@@ -746,6 +796,26 @@ class ActionButtonHapticController(
         }
     }
 
+    fun triggerGenieOpenWhoosh(orbSoundsEnabled: Boolean) {
+        if (!orbSoundsEnabled) return
+        if (dispatchSynchronously) {
+            performer.playGenieOpenWhoosh()
+        } else {
+            pendingDiscrete.set(DiscreteCommand.GenieOpenWhoosh)
+            wakeSignal.trySend(Unit)
+        }
+    }
+
+    fun triggerGenieCloseWhoosh(orbSoundsEnabled: Boolean) {
+        if (!orbSoundsEnabled) return
+        if (dispatchSynchronously) {
+            performer.playGenieCloseWhoosh()
+        } else {
+            pendingDiscrete.set(DiscreteCommand.GenieCloseWhoosh)
+            wakeSignal.trySend(Unit)
+        }
+    }
+
     fun resetDrag() {
         tracker.reset()
         pendingDrag.set(null)
@@ -760,6 +830,7 @@ class ActionButtonHapticController(
         wakeSignal.close()
         workerScope?.cancel()
         performer.cancel()
+        (performer as? AndroidActionButtonHapticPerformer)?.releaseAudio()
     }
 
     private fun drainPending() {
@@ -782,6 +853,8 @@ class ActionButtonHapticController(
                     if (discrete.soundEnabled) performer.playLevel2ScrollSound()
                 }
                 DiscreteCommand.ArmDetent -> performer.performArmDetent()
+                DiscreteCommand.GenieOpenWhoosh -> performer.playGenieOpenWhoosh()
+                DiscreteCommand.GenieCloseWhoosh -> performer.playGenieCloseWhoosh()
             }
             return
         }

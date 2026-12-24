@@ -887,6 +887,11 @@ class LauncherViewModel(
             filteredEntries = filteredRadialEntries,
         )
 
+        val hasAnyActiveNotification =
+            notificationSnapshot.notifications.isNotEmpty() ||
+                notificationSnapshot.unreadBadgeKeys.isNotEmpty() ||
+                effectiveContactBubbles.any { it.hasActiveNotification() }
+
         LauncherUiState(
             timeText = clock.timeText,
             dateText = clock.dateText,
@@ -910,6 +915,7 @@ class LauncherViewModel(
             unreadBadgeKeys = activeUnread,
             unreadCountsByBadgeKey = unreadCountsByBadgeKey,
             unreadMessagesByBadgeKey = unreadMessages,
+            hasAnyActiveNotification = hasAnyActiveNotification,
             hasNotificationListenerAccess = hasNotificationAccess,
             isNotificationAccessPromptDismissed = ui.isNotificationAccessPromptDismissed,
             isDefaultHomeApp = isDefaultHomeApp,
