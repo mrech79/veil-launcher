@@ -1,25 +1,32 @@
 package com.example.ui.theme
 
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -37,14 +44,18 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Strict Notification Orange Palette (#FF7A00–#FF9E2C luminous amber with deep shadows)
@@ -75,13 +86,13 @@ val VeilMiniOrbBlueSmokeShadow = Color(0xFF061E4F)
 val LocalGlassBoxEffectEnabled = compositionLocalOf { true }
 
 /**
- * Shared genie transition timing constants tuned to the reference video.
+ * Shared genie transition timing constants tuned for a smooth, swirling emergence and retraction.
  */
 object VeilGenieAnimationSpecs {
-    const val OPEN_DURATION_MS = 420
-    const val CLOSE_DURATION_MS = 380
-    val OpenEasing = CubicBezierEasing(0.18f, 0.88f, 0.28f, 1.0f)
-    val CloseEasing = CubicBezierEasing(0.42f, 0.0f, 0.84f, 0.45f)
+    const val OPEN_DURATION_MS = 600
+    const val CLOSE_DURATION_MS = 520
+    val OpenEasing = CubicBezierEasing(0.20f, 0.82f, 0.24f, 1.0f)
+    val CloseEasing = CubicBezierEasing(0.38f, 0.0f, 0.78f, 0.38f)
 }
 
 /**
@@ -463,6 +474,36 @@ fun rememberOrbSmokeRotationPhase(
     }
 
     return phaseState
+}
+
+/**
+ * Returns a [State] holding monotonically increasing continuous elapsed seconds driven by
+ * [withFrameNanos] only while [VeilOrbSmokeAnimationController.isAnimationRunning] is `true`.
+ * Eliminates periodic modulo wrap jumps so rising volumetric smoke flows endlessly and freezes
+ * cleanly on `ACTION_SCREEN_OFF`, resuming from the exact timestamp on `ACTION_SCREEN_ON`.
+ */
+@Composable
+fun rememberContinuousSmokeTimeSeconds(
+    speedScale: Float = 1f,
+): State<Double> {
+    val isRunning by VeilOrbSmokeAnimationController.isAnimationRunningFlow.collectAsState()
+    val elapsedState = remember { mutableDoubleStateOf(0.0) }
+
+    LaunchedEffect(isRunning, speedScale) {
+        if (!isRunning || speedScale <= 0f) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { frameTimeNanos ->
+                if (lastFrameNanos != 0L) {
+                    val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
+                    elapsedState.doubleValue += (deltaNanos.toDouble() / 1_000_000_000.0) * speedScale.toDouble()
+                }
+                lastFrameNanos = frameTimeNanos
+            }
+        }
+    }
+
+    return elapsedState
 }
 
 /**
@@ -947,11 +988,13 @@ fun Modifier.veilGlassItemPill(
 }
 
 /**
- * Reusable genie open/close smoke plume, mushroom eruption, darkened atmospheric backdrop scrim,
- * and closing vortex with helical laser lightning arcs rendered between [orbOriginPx] and [boxBoundsPx].
+ * Reusable genie open/close atmospheric smoke plume, darkened backdrop scrim, and closing vortex
+ * rendered across the full overlay above widgets and dynamic weather layers.
  *
- * Renders on the overlay layer above the wallpaper and dynamic weather/rain/clouds so the smoke
- * plume and floating glass box cleanly overtake background effects while open.
+ * Uses a continuous domain-warped multi-octave AGSL [RuntimeShader] on Android 13+ hardware
+ * canvases (matching [com.example.wallpaper.VolumetricCloudShader]) with a feathered multi-lobe
+ * Canvas fallback on API < 33 or software canvases (matching
+ * [com.example.wallpaper.TopLuminanceWeatherRules]).
  */
 @Composable
 fun VeilGenieSmokeFunnelLayer(
@@ -961,521 +1004,698 @@ fun VeilGenieSmokeFunnelLayer(
     boxBoundsPx: Rect,
     palette: VeilGlassSmokePalette,
     modifier: Modifier = Modifier,
-    driftPhase: Float = 0f,
+    elapsedTimeSec: Double = 0.0,
     isSettledOpen: Boolean = false,
 ) {
     if (progress <= 0.005f) return
     val p = progress.coerceIn(0f, 1f)
     val burstCurve = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-    val ongoingDriftAlpha = 0.88f
-    val funnelVisibility = when {
+    val ongoingDriftAlpha = 0.90f
+    val plumeVisibility = when {
         isSettledOpen -> ongoingDriftAlpha
-        isClosing -> (ongoingDriftAlpha * p + 0.52f * burstCurve).coerceIn(0f, 1f)
-        else -> (ongoingDriftAlpha * p + 0.65f * burstCurve).coerceIn(0f, 1f)
+        isClosing -> (ongoingDriftAlpha * p + 0.36f * burstCurve).coerceIn(0f, 1f)
+        else -> (ongoingDriftAlpha * p + 0.42f * burstCurve).coerceIn(0f, 1f)
     }
-    if (funnelVisibility <= 0.01f) return
-    val swirlPhase = if (isSettledOpen) {
-        driftPhase * 2f
-    } else if (isClosing) {
-        (1f - p) * 2.8f + driftPhase * 0.8f
-    } else {
-        p * 1.55f + driftPhase * 0.8f
+    if (plumeVisibility <= 0.01f) return
+
+    val plumeRenderer = remember { GenieSmokePlumeRenderer() }
+    DisposableEffect(plumeRenderer) {
+        onDispose { plumeRenderer.release() }
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        drawGenieSmokeFunnel(
-            progress = p,
-            isClosing = isClosing,
-            swirlPhase = swirlPhase,
-            visibility = funnelVisibility,
-            orbOriginPx = orbOriginPx,
-            boxBoundsPx = boxBoundsPx,
-            palette = palette,
-            isSettledOpen = isSettledOpen,
+        val timeSec = elapsedTimeSec.toFloat()
+        val boxCenter = boxBoundsPx.center
+        val origin = Offset(
+            x = orbOriginPx.x,
+            y = orbOriginPx.y.coerceAtMost(size.height),
         )
+
+        // 1) Darkened atmospheric backdrop scrim so the smoke plume & glass box dominate cleanly
+        //    over clock/weather widgets, dynamic weather, and bright wallpapers.
+        val scrimStrength = if (isClosing) {
+            (p * 0.92f).coerceIn(0f, 1f)
+        } else {
+            (p * 1.12f).coerceIn(0f, 1f)
+        }
+        val scrimBaseColor = if (palette.isNotificationOrange) {
+            Color(0xFF140602)
+        } else {
+            Color(0xFF060A13)
+        }
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to scrimBaseColor.copy(alpha = 0.62f * scrimStrength),
+                    0.52f to scrimBaseColor.copy(alpha = 0.44f * scrimStrength),
+                    1.00f to scrimBaseColor.copy(alpha = 0.22f * scrimStrength),
+                ),
+                center = Offset(
+                    x = boxCenter.x,
+                    y = (boxCenter.y + origin.y) * 0.5f,
+                ),
+                radius = maxOf(size.width, size.height) * 0.90f,
+            ),
+        )
+
+        // 2) Continuous domain-warped organic smoke plume rising from the orb high past the box
+        //    and billowing freely over the upper widgets & weather before thinning into wisps.
+        drawIntoCanvas { composeCanvas ->
+            plumeRenderer.drawPlume(
+                canvas = composeCanvas.nativeCanvas,
+                width = size.width,
+                height = size.height,
+                elapsedSec = timeSec,
+                orbOrigin = origin,
+                boxBounds = boxBoundsPx,
+                progress = p,
+                isClosing = isClosing,
+                visibility = plumeVisibility,
+                palette = palette,
+            )
+        }
+
+        // 3) Subtle continuously rising ember sparks fading seamlessly at birth/crest (no pop/reset).
+        val emberCount = 12
+        val emberSpanY = (origin.y + 12.dp.toPx()).coerceAtLeast(size.height * 0.4f)
+        val halfSpreadBase = (boxBoundsPx.width * 0.58f).coerceAtLeast(size.width * 0.30f)
+        for (e in 0 until emberCount) {
+            val cycleDur = 5.4f + (e % 5) * 1.1f
+            val rawLife = (timeSec / cycleDur) + e * 0.381966f
+            val life = rawLife - kotlin.math.floor(rawLife)
+            val emberAlpha = sin(life * PI.toFloat()).coerceIn(0f, 1f) *
+                (0.68f * plumeVisibility * (0.25f + 0.75f * p))
+            if (emberAlpha <= 0.01f) continue
+            val seedSign = if (e % 2 == 0) -1f else 1f
+            val flareWidth = halfSpreadBase * (0.22f + 0.95f * life)
+            val driftX = sin(timeSec * (0.45f + (e % 3) * 0.14f) + e * 2.1f) * (18.dp.toPx() + flareWidth * 0.32f)
+            val ex = origin.x + (boxCenter.x - origin.x) * (life * 0.85f).coerceIn(0f, 1f) +
+                seedSign * flareWidth * (0.28f + 0.40f * ((e % 3) / 2f)) + driftX
+            val ey = origin.y - 16.dp.toPx() - life * emberSpanY * 0.96f
+            val er = (1.2f + (e % 3) * 0.55f).dp.toPx() * (1f - life * 0.35f)
+            drawCircle(
+                color = palette.smokeCore.copy(alpha = emberAlpha * 0.75f),
+                radius = er * 2.2f,
+                center = Offset(ex, ey),
+                blendMode = BlendMode.Screen,
+            )
+            drawCircle(
+                color = palette.smokeHighlight.copy(alpha = emberAlpha),
+                radius = er,
+                center = Offset(ex, ey),
+                blendMode = BlendMode.Plus,
+            )
+        }
+
+        // 4) Closing vortex helical arcs spiraling the retreating plume smoothly back into the orb.
+        if (isClosing) {
+            val plumeStart = Offset(origin.x, (origin.y - 22.dp.toPx()).coerceAtLeast(boxBoundsPx.center.y))
+            val funnelTopY = boxBoundsPx.top + boxBoundsPx.height * (0.35f + 0.45f * (1f - p))
+            val funnelTopCenter = Offset(boxCenter.x, funnelTopY)
+            val neckTopHalfW = boxBoundsPx.width * (0.12f + 0.34f * p) * 1.05f
+            val neckBottomHalfW = 18.dp.toPx() * (0.58f + 0.42f * (1f - p))
+            val lightningAlpha = (burstCurve * 0.78f + p * 0.35f).coerceIn(0f, 1f)
+            val vortexAngle = timeSec * 4.2f + (1f - p) * 8.5f
+            val ringCount = 3
+            val steps = 36
+
+            for (arcIdx in 0 until ringCount) {
+                val arcPhase = vortexAngle + arcIdx * (2f * PI.toFloat() / ringCount)
+                val arcPath = Path()
+                val tStart = 0.04f + arcIdx * 0.06f
+                val tEnd = (0.96f - (ringCount - 1 - arcIdx) * 0.05f).coerceAtLeast(tStart + 0.25f)
+                for (s in 0..steps) {
+                    val frac = s / steps.toFloat()
+                    val t = tStart + (tEnd - tStart) * frac
+                    val yBase = funnelTopCenter.y + (plumeStart.y - funnelTopCenter.y) * t
+                    val xAxis = funnelTopCenter.x + (plumeStart.x - funnelTopCenter.x) * t
+                    val funnelRadius = (neckTopHalfW * (1f - t) + neckBottomHalfW * t) * (1.02f - 0.10f * arcIdx)
+                    val turns = 2.35f + arcIdx * 0.35f
+                    val theta = arcPhase + t * turns * 2f * PI.toFloat()
+                    val crackle = sin(t * 32f + arcPhase * 2.1f + arcIdx * 3.1f) * (2.2f * (1f - t * 0.55f)).dp.toPx()
+                    val hx = xAxis + cos(theta) * (funnelRadius + crackle)
+                    val hy = yBase + sin(theta) * (funnelRadius * 0.20f)
+                    if (s == 0) {
+                        arcPath.moveTo(hx, hy)
+                    } else {
+                        arcPath.lineTo(hx, hy)
+                    }
+                }
+
+                drawPath(
+                    path = arcPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            palette.smokeCore.copy(alpha = 0.52f * lightningAlpha),
+                            palette.smokeHighlight.copy(alpha = 0.68f * lightningAlpha),
+                            Color.Transparent,
+                        ),
+                        startY = minOf(funnelTopCenter.y, plumeStart.y),
+                        endY = maxOf(funnelTopCenter.y, plumeStart.y),
+                    ),
+                    style = Stroke(width = (7.2f - arcIdx * 1.0f).dp.toPx(), cap = StrokeCap.Round),
+                    blendMode = BlendMode.Screen,
+                )
+                drawPath(
+                    path = arcPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            palette.smokeHighlight.copy(alpha = 0.85f * lightningAlpha),
+                            Color(0xFFFFF4D1).copy(alpha = 0.90f * lightningAlpha),
+                            Color.Transparent,
+                        ),
+                        startY = minOf(funnelTopCenter.y, plumeStart.y),
+                        endY = maxOf(funnelTopCenter.y, plumeStart.y),
+                    ),
+                    style = Stroke(width = (2.1f - arcIdx * 0.25f).dp.toPx(), cap = StrokeCap.Round),
+                    blendMode = BlendMode.Plus,
+                )
+            }
+        }
     }
 }
 
-private fun DrawScope.drawGenieSmokeFunnel(
-    progress: Float,
-    isClosing: Boolean,
-    swirlPhase: Float,
-    visibility: Float,
-    orbOriginPx: Offset,
-    boxBoundsPx: Rect,
-    palette: VeilGlassSmokePalette,
-    isSettledOpen: Boolean,
-) {
-    val boxCenter = boxBoundsPx.center
-    val boxBottomCenter = Offset(boxBoundsPx.center.x, boxBoundsPx.bottom + 2f)
-    val orbCrownPx = Offset(orbOriginPx.x, orbOriginPx.y - 24.dp.toPx())
-    val plumeStartY = if (orbCrownPx.y > boxBottomCenter.y) orbCrownPx.y else orbOriginPx.y
-    val plumeStart = Offset(orbOriginPx.x, plumeStartY)
+/**
+ * Reusable zero-allocation volumetric rising smoke plume renderer modeled after
+ * [com.example.wallpaper.VolumetricCloudShader]. Uses domain-warped multi-octave billow FBM
+ * AGSL on API 33+ hardware canvases and sculpted feathered multi-lobe Canvas wisps on API < 33
+ * or software canvases. All motion is driven by monotonically increasing elapsed seconds so the
+ * smoke never visibly resets or loops.
+ */
+private class GenieSmokePlumeRenderer {
 
-    // 1) Darkened atmospheric backdrop scrim above wallpaper & dynamic weather so the smoke plume
-    //    and glass box become the primary visualization with high text legibility on bright walls.
-    val scrimStrength = if (isClosing) {
-        (progress * 0.92f).coerceIn(0f, 1f)
-    } else {
-        (progress * 1.15f).coerceIn(0f, 1f)
+    private var runtimeShader: RuntimeShader? = null
+    private var shaderInitFailed = false
+    private val agslPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isDither = true
+        color = android.graphics.Color.WHITE
+        alpha = 255
     }
-    val scrimBaseColor = if (palette.isNotificationOrange) {
-        Color(0xFF140702)
-    } else {
-        Color(0xFF070B14)
+
+    // Feathered Canvas fallback resources (allocated lazily only if AGSL is unavailable).
+    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isDither = true
     }
-    drawRect(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to scrimBaseColor.copy(alpha = 0.62f * scrimStrength),
-                0.55f to scrimBaseColor.copy(alpha = 0.44f * scrimStrength),
-                1.00f to scrimBaseColor.copy(alpha = 0.24f * scrimStrength),
-            ),
-            center = Offset(
-                x = boxCenter.x,
-                y = (boxCenter.y + plumeStart.y) * 0.5f,
-            ),
-            radius = maxOf(size.width, size.height) * 0.85f,
+    private val fallbackMatrix = Matrix()
+    private val fallbackMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        isDither = true
+    }
+    private val verticalMaskShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            0x00FFFFFF,
+            0x36FFFFFF,
+            0x8EFFFFFF.toInt(),
+            0xDCFFFFFF.toInt(),
+            0xFFFFFFFF.toInt(),
+            0xFFFFFFFF.toInt(),
         ),
+        floatArrayOf(0.0f, 0.12f, 0.30f, 0.56f, 0.84f, 1.0f),
+        Shader.TileMode.CLAMP,
     )
+    private var cachedFallbackKey: Long = 0L
+    private var cachedShadowShader: RadialGradient? = null
+    private var cachedDeepShader: RadialGradient? = null
+    private var cachedCoreShader: RadialGradient? = null
+    private var cachedHighlightShader: RadialGradient? = null
 
-    // Warm darkened amber-brown atmospheric halo directly behind the glass box & smoke plumes
-    val haloRadius = maxOf(boxBoundsPx.width, boxBoundsPx.height) * 0.98f
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to palette.smokeShadow.copy(alpha = 0.56f * scrimStrength),
-                0.48f to palette.smokeDeep.copy(alpha = 0.30f * scrimStrength),
-                1.00f to Color.Transparent,
-            ),
-            center = boxCenter,
-            radius = haloRadius,
-        ),
-        radius = haloRadius,
-        center = boxCenter,
-    )
+    fun drawPlume(
+        canvas: android.graphics.Canvas,
+        width: Float,
+        height: Float,
+        elapsedSec: Float,
+        orbOrigin: Offset,
+        boxBounds: Rect,
+        progress: Float,
+        isClosing: Boolean,
+        visibility: Float,
+        palette: VeilGlassSmokePalette,
+    ) {
+        if (visibility <= 0.005f || width <= 1f || height <= 1f) return
+        val safeTime = if (elapsedSec.isFinite()) elapsedSec else 0f
 
-    // 2) Continuous billowing organic smoke plume surrounding & drifting outside all 4 edges of the
-    //    open floating glass box (deep amber core, warm burnt-orange mid-wisps, bright gold edges).
-    val surroundStrength = if (isClosing) {
-        (progress * progress).coerceIn(0f, 1f)
-    } else {
-        ((progress - 0.12f) / 0.88f).coerceIn(0f, 1f)
-    }
-    if (surroundStrength > 0.01f) {
-        val driftRad = swirlPhase * PI.toFloat()
-        val padX = 40.dp.toPx()
-        val padY = 36.dp.toPx()
-        val plumeAnchors = arrayOf(
-            // Top-left & top-right billowing crowns above the box
-            Triple(boxBoundsPx.left + boxBoundsPx.width * 0.14f, boxBoundsPx.top - padY * 0.25f, 82.dp.toPx()),
-            Triple(boxBoundsPx.left + boxBoundsPx.width * 0.52f, boxBoundsPx.top - padY * 0.38f, 94.dp.toPx()),
-            Triple(boxBoundsPx.right - boxBoundsPx.width * 0.12f, boxBoundsPx.top - padY * 0.18f, 78.dp.toPx()),
-            // Left & right overhanging billowing clouds
-            Triple(boxBoundsPx.left - padX * 0.32f, boxBoundsPx.center.y - boxBoundsPx.height * 0.14f, 86.dp.toPx()),
-            Triple(boxBoundsPx.left - padX * 0.24f, boxBoundsPx.bottom - boxBoundsPx.height * 0.16f, 76.dp.toPx()),
-            Triple(boxBoundsPx.right + padX * 0.34f, boxBoundsPx.center.y - boxBoundsPx.height * 0.10f, 88.dp.toPx()),
-            Triple(boxBoundsPx.right + padX * 0.26f, boxBoundsPx.bottom - boxBoundsPx.height * 0.18f, 78.dp.toPx()),
-            // Bottom-left & bottom-right trailing billows curling outward
-            Triple(boxBoundsPx.left + boxBoundsPx.width * 0.22f, boxBoundsPx.bottom + padY * 0.24f, 74.dp.toPx()),
-            Triple(boxBoundsPx.right - boxBoundsPx.width * 0.22f, boxBoundsPx.bottom + padY * 0.24f, 74.dp.toPx()),
-        )
-
-        for (idx in plumeAnchors.indices) {
-            val (ax, ay, baseR) = plumeAnchors[idx]
-            val swayX = sin(driftRad + idx * 1.15f) * 14.dp.toPx()
-            val swayY = cos(driftRad * 0.85f + idx * 1.6f) * 11.dp.toPx() - (if (!isClosing) 4.dp.toPx() else 0f)
-            val puffCenter = Offset(ax + swayX, ay + swayY)
-            val puffR = baseR * (0.88f + 0.14f * sin(driftRad * 1.4f + idx * 2.1f)) * (0.55f + 0.45f * surroundStrength)
-
-            // Deep shadowed burnt-amber cloud body (normal blend so it dominates over bright wallpapers)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.00f to palette.smokeDeep.copy(alpha = 0.56f * surroundStrength),
-                        0.50f to palette.smokeShadow.copy(alpha = 0.34f * surroundStrength),
-                        1.00f to Color.Transparent,
-                    ),
-                    center = Offset(puffCenter.x + puffR * 0.08f, puffCenter.y + puffR * 0.14f),
-                    radius = puffR * 1.06f,
-                ),
-                radius = puffR * 1.06f,
-                center = Offset(puffCenter.x + puffR * 0.08f, puffCenter.y + puffR * 0.14f),
-            )
-            // Warm glowing orange-gold billowing ridge
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.00f to palette.smokeHighlight.copy(alpha = 0.44f * surroundStrength),
-                        0.40f to palette.smokeCore.copy(alpha = 0.38f * surroundStrength),
-                        0.76f to palette.smokeDeep.copy(alpha = 0.18f * surroundStrength),
-                        1.00f to Color.Transparent,
-                    ),
-                    center = Offset(puffCenter.x - puffR * 0.16f, puffCenter.y - puffR * 0.18f),
-                    radius = puffR * 0.92f,
-                ),
-                radius = puffR * 0.92f,
-                center = puffCenter,
-                blendMode = BlendMode.Screen,
-            )
-        }
-
-        // Subtle golden curling specular smoke wisps sweeping behind & past box corners
-        for (wIdx in 0 until 2) {
-            val dir = if (wIdx == 0) 1f else -1f
-            val wispPath = Path().apply {
-                val sx = boxCenter.x + dir * (boxBoundsPx.width * 0.12f)
-                val sy = boxBoundsPx.bottom + 14.dp.toPx()
-                moveTo(sx, sy)
-                cubicTo(
-                    x1 = boxCenter.x + dir * (boxBoundsPx.width * 0.56f + sin(driftRad + wIdx) * 16.dp.toPx()),
-                    y1 = boxBoundsPx.bottom - boxBoundsPx.height * 0.25f,
-                    x2 = boxCenter.x + dir * (boxBoundsPx.width * 0.62f + cos(driftRad + wIdx * 1.7f) * 14.dp.toPx()),
-                    y2 = boxBoundsPx.top + boxBoundsPx.height * 0.18f,
-                    x3 = boxCenter.x + dir * (boxBoundsPx.width * 0.24f),
-                    y3 = boxBoundsPx.top - 28.dp.toPx(),
-                )
-            }
-            drawPath(
-                path = wispPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        palette.smokeHighlight.copy(alpha = 0.36f * surroundStrength),
-                        palette.smokeCore.copy(alpha = 0.30f * surroundStrength),
-                        Color.Transparent,
-                    ),
-                    startY = boxBoundsPx.top - 32.dp.toPx(),
-                    endY = boxBoundsPx.bottom + 20.dp.toPx(),
-                ),
-                style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round),
-                blendMode = BlendMode.Screen,
-            )
-        }
-
-        // Subtle floating ambient ember sparks drifting outside the glass box edges
-        val ambientEmbers = 10
-        for (e in 0 until ambientEmbers) {
-            val side = if (e % 2 == 0) -1f else 1f
-            val riseFrac: Float = ((swirlPhase * 0.8f + e * 0.137f) % 1f + 1f) % 1f
-            val ex = boxCenter.x + side * (boxBoundsPx.width * (0.48f + 0.18f * sin(e * 2.7f + driftRad)))
-            val ey = (boxBoundsPx.bottom + 26.dp.toPx()) - riseFrac * (boxBoundsPx.height + 68.dp.toPx())
-            val eAlpha: Float = sin(riseFrac * PI.toFloat()).coerceIn(0f, 1f) * 0.78f * surroundStrength
-            val eRadius = (1.6f + (e % 3) * 0.75f).dp.toPx()
-            drawCircle(
-                color = palette.smokeHighlight.copy(alpha = eAlpha),
-                radius = eRadius * 2.2f,
-                center = Offset(ex, ey),
-                blendMode = BlendMode.Screen,
-            )
-            drawCircle(
-                color = Color(0xFFFFF8E4).copy(alpha = eAlpha),
-                radius = eRadius,
-                center = Offset(ex, ey),
-                blendMode = BlendMode.Plus,
-            )
-        }
-    }
-
-    // 3) Opening Orb Radial Billowing Mushroom/Cloud Eruption (frame 00:01 -> 00:02)
-    if (!isClosing && progress < 0.88f) {
-        val eruptNorm = (progress / 0.88f).coerceIn(0f, 1f)
-        val eruptAlpha = sin(eruptNorm * PI.toFloat()).coerceIn(0f, 1f)
-        val petalCount = 11
-        val ringSpreadPx = (16f + 56f * eruptNorm).dp.toPx()
-        for (i in 0 until petalCount) {
-            val angle = -PI.toFloat() * 1.10f + (i / (petalCount - 1).toFloat()) * (PI.toFloat() * 1.20f)
-            val lobeDist = ringSpreadPx * (0.80f + 0.26f * sin(i * 1.9f + progress * 4f))
-            val px = orbOriginPx.x + cos(angle) * lobeDist
-            val py = (orbOriginPx.y - 10.dp.toPx()) + sin(angle) * lobeDist * 0.74f - 14.dp.toPx() * eruptNorm
-            val pr = (18f + 16f * eruptNorm).dp.toPx() * (0.84f + 0.20f * cos(i * 2.3f))
-            // Sculpted billowing orange mushroom cloud lobe
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.00f to palette.smokeCore.copy(alpha = 0.78f * eruptAlpha),
-                        0.55f to palette.smokeDeep.copy(alpha = 0.56f * eruptAlpha),
-                        1.00f to Color.Transparent,
-                    ),
-                    center = Offset(px, py + pr * 0.14f),
-                    radius = pr * 1.05f,
-                ),
-                radius = pr * 1.05f,
-                center = Offset(px, py + pr * 0.14f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.00f to palette.smokeHighlight.copy(alpha = 0.72f * eruptAlpha),
-                        0.45f to palette.smokeCore.copy(alpha = 0.44f * eruptAlpha),
-                        1.00f to Color.Transparent,
-                    ),
-                    center = Offset(px - pr * 0.16f, py - pr * 0.20f),
-                    radius = pr * 0.85f,
-                ),
-                radius = pr * 0.85f,
-                center = Offset(px, py),
-                blendMode = BlendMode.Screen,
-            )
-        }
-    }
-
-    // 4) Central rising / twisting smoke funnel column connecting the orb crown to the floating box
-    val neckScale = if (isSettledOpen) 0.86f else if (isClosing) 1.10f else 1.04f
-    val funnelTopY = if (isClosing) {
-        boxBoundsPx.top + boxBoundsPx.height * (0.35f + 0.45f * (1f - progress))
-    } else {
-        boxBottomCenter.y
-    }
-    val funnelTopCenter = Offset(boxCenter.x, funnelTopY)
-    val neckTopHalfW = boxBoundsPx.width * (if (isClosing) 0.12f + 0.34f * progress else 0.18f + 0.24f * progress) * neckScale
-    val neckBottomHalfW = 20.dp.toPx() * (0.58f + 0.42f * (1f - progress))
-    val spanY = funnelTopCenter.y - plumeStart.y
-    val midY = plumeStart.y + spanY * 0.50f
-    val driftAmp = if (isSettledOpen) 12.dp.toPx() else 20.dp.toPx() * (if (isClosing) 1.35f else 0.82f)
-    val driftX = sin(swirlPhase * PI.toFloat()) * driftAmp
-
-    val funnelPath = Path().apply {
-        moveTo(plumeStart.x - neckBottomHalfW, plumeStart.y)
-        cubicTo(
-            x1 = plumeStart.x - neckBottomHalfW * 0.70f + driftX * 0.55f,
-            y1 = midY,
-            x2 = funnelTopCenter.x - neckTopHalfW * 0.68f - driftX * 0.60f,
-            y2 = midY + spanY * 0.28f,
-            x3 = funnelTopCenter.x - neckTopHalfW,
-            y3 = funnelTopCenter.y,
-        )
-        lineTo(funnelTopCenter.x + neckTopHalfW, funnelTopCenter.y)
-        cubicTo(
-            x1 = funnelTopCenter.x + neckTopHalfW * 0.68f - driftX * 0.60f,
-            y1 = midY + spanY * 0.28f,
-            x2 = plumeStart.x + neckBottomHalfW * 0.70f + driftX * 0.55f,
-            y2 = midY,
-            x3 = plumeStart.x + neckBottomHalfW,
-            y3 = plumeStart.y,
-        )
-        close()
-    }
-    // Deep warm volumetric core of the funnel column (visible even on bright daylight wallpapers)
-    drawPath(
-        path = funnelPath,
-        brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to palette.smokeDeep.copy(alpha = 0.28f * visibility),
-                0.42f to palette.smokeCore.copy(alpha = 0.54f * visibility),
-                0.84f to palette.smokeDeep.copy(alpha = 0.58f * visibility),
-                1.00f to palette.smokeCore.copy(alpha = 0.62f * visibility),
-            ),
-            startY = minOf(funnelTopCenter.y, plumeStart.y),
-            endY = maxOf(funnelTopCenter.y, plumeStart.y),
-        ),
-    )
-    // Bright sunlit highlight layer over the smoke column
-    drawPath(
-        path = funnelPath,
-        brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to palette.smokeHighlight.copy(alpha = 0.14f * visibility),
-                0.40f to palette.smokeHighlight.copy(alpha = 0.44f * visibility),
-                0.82f to palette.smokeCore.copy(alpha = 0.36f * visibility),
-                1.00f to palette.smokeHighlight.copy(alpha = 0.52f * visibility),
-            ),
-            startY = minOf(funnelTopCenter.y, plumeStart.y),
-            endY = maxOf(funnelTopCenter.y, plumeStart.y),
-        ),
-        blendMode = BlendMode.Screen,
-    )
-
-    // Twisting volumetric vortex puffs climbing (open) or funneling downward into the orb (close)
-    val vortexPuffCount = if (isClosing) 7 else 4
-    for (i in 0 until vortexPuffCount) {
-        val rawT = if (isClosing) {
-            1f - ((swirlPhase * 0.45f + i / vortexPuffCount.toFloat()) % 1f)
+        val shadowC: Color
+        val deepC: Color
+        val coreC: Color
+        val highlightC: Color
+        if (palette.isNotificationOrange) {
+            shadowC = Color(0xFF3A1002)
+            deepC = Color(0xFFA83500)
+            coreC = Color(0xFFFF7A00)
+            highlightC = Color(0xFFFFD88A)
         } else {
-            ((swirlPhase * 0.35f + i / vortexPuffCount.toFloat()) % 1f)
+            shadowC = palette.smokeShadow
+            deepC = palette.smokeDeep
+            coreC = palette.smokeCore
+            highlightC = palette.smokeHighlight
         }
-        val puffY = plumeStart.y + spanY * (0.10f + 0.82f * rawT)
-        val spiralW = neckBottomHalfW + (neckTopHalfW - neckBottomHalfW) * rawT
-        val puffX = plumeStart.x + (funnelTopCenter.x - plumeStart.x) * rawT +
-            sin(swirlPhase * 2.4f * PI.toFloat() + i * 1.9f) * spiralW * 0.45f
-        val puffR = (16f + 28f * rawT).dp.toPx()
-        val puffAlpha = sin(rawT * PI.toFloat()).coerceIn(0f, 1f) * (if (isClosing) 0.58f else 0.42f) * visibility
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to palette.smokeHighlight.copy(alpha = puffAlpha),
-                    0.44f to palette.smokeCore.copy(alpha = puffAlpha * 0.72f),
-                    0.82f to palette.smokeDeep.copy(alpha = puffAlpha * 0.35f),
-                    1.00f to Color.Transparent,
-                ),
-                center = Offset(puffX, puffY),
-                radius = puffR,
-            ),
-            radius = puffR,
-            center = Offset(puffX, puffY),
-            blendMode = BlendMode.Screen,
+
+        if (renderAgslIfSupported(
+                canvas = canvas,
+                width = width,
+                height = height,
+                elapsedSec = safeTime,
+                orbOrigin = orbOrigin,
+                boxBounds = boxBounds,
+                progress = progress,
+                isClosing = isClosing,
+                visibility = visibility,
+                shadowColor = shadowC,
+                deepColor = deepC,
+                coreColor = coreC,
+                highlightColor = highlightC,
+            )
+        ) {
+            return
+        }
+
+        drawFeatheredCanvasFallback(
+            canvas = canvas,
+            width = width,
+            height = height,
+            elapsedSec = safeTime,
+            orbOrigin = orbOrigin,
+            boxBounds = boxBounds,
+            progress = progress,
+            isClosing = isClosing,
+            visibility = visibility,
+            shadowColor = shadowC,
+            deepColor = deepC,
+            coreColor = coreC,
+            highlightColor = highlightC,
         )
     }
 
-    // 5) Closing Vortex Helical "Laser Lightning" Spiral Rings + Inward Ember Sparks (frame 00:09)
-    if (isClosing) {
-        val lightningAlpha = (sin(progress * PI.toFloat()) * 0.75f + progress * 0.45f).coerceIn(0f, 1f)
-        val ringCount = 3
-        val steps = 36
-        for (arcIdx in 0 until ringCount) {
-            val arcPhase = swirlPhase * 3.4f * PI.toFloat() + arcIdx * (2f * PI.toFloat() / ringCount)
-            val arcPath = Path()
-            val tStart = 0.04f + arcIdx * 0.06f
-            val tEnd = (0.96f - (ringCount - 1 - arcIdx) * 0.05f).coerceAtLeast(tStart + 0.25f)
-            for (s in 0..steps) {
-                val frac = s / steps.toFloat()
-                val t = tStart + (tEnd - tStart) * frac // 0 = top wide rim, 1 = bottom orb crown
-                val yBase = funnelTopCenter.y + (plumeStart.y - funnelTopCenter.y) * t
-                val xAxis = funnelTopCenter.x + (plumeStart.x - funnelTopCenter.x) * t
-                val funnelRadius = (neckTopHalfW * (1f - t) + neckBottomHalfW * t) * (1.04f - 0.10f * arcIdx)
-                val turns = 2.35f + arcIdx * 0.35f
-                val theta = arcPhase + t * turns * 2f * PI.toFloat()
-                // Subtle electric micro-crackle jitter for neon laser-lightning feel
-                val crackle = sin(t * 34f + arcPhase * 2.2f + arcIdx * 3.1f) * (2.6f * (1f - t * 0.55f)).dp.toPx()
-                val hx = xAxis + cos(theta) * (funnelRadius + crackle)
-                val hy = yBase + sin(theta) * (funnelRadius * 0.20f)
-                if (s == 0) {
-                    arcPath.moveTo(hx, hy)
+    private fun renderAgslIfSupported(
+        canvas: android.graphics.Canvas,
+        width: Float,
+        height: Float,
+        elapsedSec: Float,
+        orbOrigin: Offset,
+        boxBounds: Rect,
+        progress: Float,
+        isClosing: Boolean,
+        visibility: Float,
+        shadowColor: Color,
+        deepColor: Color,
+        coreColor: Color,
+        highlightColor: Color,
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        if (!canvas.isHardwareAccelerated || shaderInitFailed) return false
+
+        val shader = runtimeShader ?: runCatching {
+            RuntimeShader(AGSL_PLUME_SOURCE)
+        }.getOrNull().also { created ->
+            if (created == null) {
+                shaderInitFailed = true
+            } else {
+                runtimeShader = created
+            }
+        } ?: return false
+
+        return runCatching {
+            shader.setFloatUniform("resolution", width, height)
+            shader.setFloatUniform("time", elapsedSec)
+            shader.setFloatUniform("orbOrigin", orbOrigin.x, orbOrigin.y)
+            shader.setFloatUniform(
+                "boxBounds",
+                boxBounds.left,
+                boxBounds.top,
+                boxBounds.right,
+                boxBounds.bottom,
+            )
+            shader.setFloatUniform("progress", progress.coerceIn(0f, 1f))
+            shader.setFloatUniform("isClosing", if (isClosing) 1f else 0f)
+            shader.setFloatUniform("visibility", visibility.coerceIn(0f, 1f))
+            shader.setFloatUniform("shadowColor", shadowColor.red, shadowColor.green, shadowColor.blue)
+            shader.setFloatUniform("deepColor", deepColor.red, deepColor.green, deepColor.blue)
+            shader.setFloatUniform("coreColor", coreColor.red, coreColor.green, coreColor.blue)
+            shader.setFloatUniform("highlightColor", highlightColor.red, highlightColor.green, highlightColor.blue)
+            agslPaint.shader = shader
+            canvas.drawRect(0f, 0f, width, height, agslPaint)
+            agslPaint.shader = null
+            true
+        }.getOrElse {
+            agslPaint.shader = null
+            shaderInitFailed = true
+            false
+        }
+    }
+
+    private fun drawFeatheredCanvasFallback(
+        canvas: android.graphics.Canvas,
+        width: Float,
+        height: Float,
+        elapsedSec: Float,
+        orbOrigin: Offset,
+        boxBounds: Rect,
+        progress: Float,
+        isClosing: Boolean,
+        visibility: Float,
+        shadowColor: Color,
+        deepColor: Color,
+        coreColor: Color,
+        highlightColor: Color,
+    ) {
+        ensureFallbackShaders(shadowColor, deepColor, coreColor, highlightColor)
+        val shadowS = cachedShadowShader ?: return
+        val deepS = cachedDeepShader ?: return
+        val coreS = cachedCoreShader ?: return
+        val highlightS = cachedHighlightShader ?: return
+
+        val p = progress.coerceIn(0f, 1f)
+        val minDim = minOf(width, height)
+        val boxCenterX = boxBounds.center.x
+        val riseSpan = (orbOrigin.y + height * 0.08f).coerceAtLeast(height * 0.50f)
+        val activeCrestFrac = if (isClosing) {
+            (p * 1.15f).coerceIn(0.05f, 1.0f)
+        } else {
+            (p * 1.25f).coerceIn(0.08f, 1.0f)
+        }
+
+        val saveCount = canvas.saveLayer(0f, 0f, width, height, null)
+        try {
+            // 20 organic rising feathered wisp formations spanning continuously from orb past the top widgets.
+            val wispCount = 20
+            for (i in 0 until wispCount) {
+                val periodSec = 7.5f + (i % 5) * 1.35f
+                val rawLife = (elapsedSec / periodSec) + (i * 0.618034f)
+                val life = rawLife - kotlin.math.floor(rawLife) // [0, 1) — alpha is 0 at both ends!
+                if (life > activeCrestFrac + 0.14f) continue
+
+                val birthFade = (life / 0.16f).coerceIn(0f, 1f)
+                val topDissolve = (1f - ((life - 0.52f) / 0.48f)).coerceIn(0f, 1f)
+                val crestMask = if (life > activeCrestFrac) {
+                    (1f - (life - activeCrestFrac) / 0.14f).coerceIn(0f, 1f)
                 } else {
-                    arcPath.lineTo(hx, hy)
+                    1f
+                }
+                val lifeAlpha = birthFade * topDissolve * crestMask * visibility
+                if (lifeAlpha <= 0.01f) continue
+
+                val sideAlt = if (i % 2 == 0) -1f else 1f
+                val spreadX = (0.08f + 0.46f * life) * width * (0.45f + 0.55f * ((i % 3) / 2f))
+                val meander = sin(elapsedSec * 0.34f + i * 1.7f + life * 3.1f) * minDim * 0.07f
+                val axisX = orbOrigin.x + (boxCenterX - orbOrigin.x) * (life * 2.2f).coerceIn(0f, 1f)
+                val cx = axisX + sideAlt * spreadX * (if (isClosing) (0.40f + 0.60f * p) else 1f) + meander
+                val cy = orbOrigin.y - life * riseSpan * activeCrestFrac
+
+                // Elongated organic wispy lobes (never round dots)
+                val rx = minDim * (0.20f + 0.36f * life) * (0.85f + 0.18f * cos(i * 2.3f + elapsedSec * 0.25f))
+                val ry = minDim * (0.10f + 0.16f * life) * (0.88f + 0.16f * sin(i * 1.9f + elapsedSec * 0.28f))
+                val angleDeg = sideAlt * (8f + 16f * life) + sin(elapsedSec * 0.22f + i) * 9f
+
+                drawFeatheredEllipse(canvas, cx + rx * 0.06f, cy + ry * 0.16f, rx * 1.08f, ry * 1.12f, angleDeg, shadowS, (0.42f * lifeAlpha).coerceIn(0f, 0.50f))
+                drawFeatheredEllipse(canvas, cx, cy, rx, ry, angleDeg, deepS, (0.46f * lifeAlpha).coerceIn(0f, 0.54f))
+                drawFeatheredEllipse(canvas, cx - rx * 0.14f, cy - ry * 0.12f, rx * 0.78f, ry * 0.76f, angleDeg - sideAlt * 6f, coreS, (0.38f * lifeAlpha).coerceIn(0f, 0.44f))
+                if (i % 2 == 0) {
+                    drawFeatheredEllipse(canvas, cx - rx * 0.20f, cy - ry * 0.22f, rx * 0.54f, ry * 0.52f, angleDeg + 5f, highlightS, (0.30f * lifeAlpha).coerceIn(0f, 0.36f))
                 }
             }
 
-            // Pass 1: Wide glowing amber-orange outer bloom
-            drawPath(
-                path = arcPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        palette.smokeCore.copy(alpha = 0.56f * lightningAlpha),
-                        palette.smokeHighlight.copy(alpha = 0.72f * lightningAlpha),
-                        Color.Transparent,
-                    ),
-                    startY = minOf(funnelTopCenter.y, plumeStart.y),
-                    endY = maxOf(funnelTopCenter.y, plumeStart.y),
-                ),
-                style = Stroke(width = (8.5f - arcIdx * 1.1f).dp.toPx(), cap = StrokeCap.Round),
-                blendMode = BlendMode.Screen,
-            )
-            // Pass 2: Bright golden neon mid-arc
-            drawPath(
-                path = arcPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFFFB84D).copy(alpha = 0.82f * lightningAlpha),
-                        Color(0xFFFFD88A).copy(alpha = 0.90f * lightningAlpha),
-                        Color.Transparent,
-                    ),
-                    startY = minOf(funnelTopCenter.y, plumeStart.y),
-                    endY = maxOf(funnelTopCenter.y, plumeStart.y),
-                ),
-                style = Stroke(width = (3.1f - arcIdx * 0.35f).dp.toPx(), cap = StrokeCap.Round),
-                blendMode = BlendMode.Plus,
-            )
-            // Pass 3: Razor-sharp incandescent white-gold laser core
-            drawPath(
-                path = arcPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFFFFBEA).copy(alpha = 0.92f * lightningAlpha),
-                        Color(0xFFFFF4D1).copy(alpha = 0.95f * lightningAlpha),
-                        Color.Transparent,
-                    ),
-                    startY = minOf(funnelTopCenter.y, plumeStart.y),
-                    endY = maxOf(funnelTopCenter.y, plumeStart.y),
-                ),
-                style = Stroke(width = (1.35f - arcIdx * 0.15f).dp.toPx(), cap = StrokeCap.Round),
-                blendMode = BlendMode.Plus,
-            )
-        }
-
-        // Spiraling glowing ember sparks pulling down into the orb crown
-        val sparkCount = 14
-        for (i in 0 until sparkCount) {
-            val t = ((1f - progress) * 0.75f + i / sparkCount.toFloat()) % 1f
-            val yBase = funnelTopCenter.y + (plumeStart.y - funnelTopCenter.y) * t
-            val xAxis = funnelTopCenter.x + (plumeStart.x - funnelTopCenter.x) * t
-            val r = (neckTopHalfW * (1f - t) + neckBottomHalfW * t) * (1.08f + 0.32f * sin(i * 3.7f))
-            val ang = swirlPhase * 3.8f * PI.toFloat() + i * 2.1f
-            val sx = xAxis + cos(ang) * r
-            val sy = yBase + sin(ang) * r * 0.24f
-            val sparkAlpha = sin(t * PI.toFloat()).coerceIn(0f, 1f) * lightningAlpha
-            val sparkR = (1.5f + (i % 3) * 0.7f).dp.toPx()
-            drawCircle(
-                color = palette.smokeCore.copy(alpha = sparkAlpha * 0.85f),
-                radius = sparkR * 2.6f,
-                center = Offset(sx, sy),
-                blendMode = BlendMode.Screen,
-            )
-            drawCircle(
-                color = Color(0xFFFFF8E2).copy(alpha = sparkAlpha),
-                radius = sparkR,
-                center = Offset(sx, sy),
-                blendMode = BlendMode.Plus,
-            )
-        }
-    } else {
-        // Gentle golden swirl ribbons riding up the open smoke column
-        for (i in 0 until 2) {
-            val phaseOffset = i * PI.toFloat()
-            val twist = swirlPhase * 2f * PI.toFloat() + phaseOffset
-            val ampTop = boxBoundsPx.width * (0.18f + 0.08f * i) * (0.35f + 0.65f * progress) * neckScale
-            val ribbon = Path().apply {
-                val sx = plumeStart.x + sin(twist) * 12.dp.toPx()
-                moveTo(sx, plumeStart.y)
-                cubicTo(
-                    x1 = plumeStart.x + cos(twist + 1.0f) * ampTop * 0.45f,
-                    y1 = plumeStart.y + spanY * 0.32f,
-                    x2 = funnelTopCenter.x - sin(twist + 1.8f) * ampTop * 0.76f,
-                    y2 = plumeStart.y + spanY * 0.72f,
-                    x3 = funnelTopCenter.x + cos(twist + 2.4f) * ampTop * 0.54f,
-                    y3 = funnelTopCenter.y,
-                )
-            }
-            drawPath(
-                path = ribbon,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        palette.smokeHighlight.copy(alpha = (0.72f - i * 0.14f) * visibility),
-                        Color(0xFFFFF5DC).copy(alpha = (0.48f - i * 0.12f) * visibility),
-                        Color.Transparent,
-                    ),
-                    start = plumeStart,
-                    end = funnelTopCenter,
-                ),
-                style = Stroke(
-                    width = (if (isSettledOpen) 2.2f else 3.0f - i * 0.6f).dp.toPx(),
-                    cap = StrokeCap.Round,
-                ),
-                blendMode = BlendMode.Screen,
-            )
+            // Soft vertical top dissipation mask
+            fallbackMatrix.reset()
+            fallbackMatrix.setScale(1f, height)
+            verticalMaskShader.setLocalMatrix(fallbackMatrix)
+            fallbackMaskPaint.shader = verticalMaskShader
+            canvas.drawRect(0f, 0f, width, height, fallbackMaskPaint)
+        } finally {
+            canvas.restoreToCount(saveCount)
         }
     }
 
-    // 6) Luminous crown flare anchored at the top of the orb dome
-    val flareRadius = (if (isSettledOpen) 34.dp else 46.dp).toPx() + 18.dp.toPx() * (1f - progress)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to palette.smokeHighlight.copy(alpha = 0.62f * visibility),
-                0.45f to palette.smokeCore.copy(alpha = 0.34f * visibility),
-                1.00f to Color.Transparent,
-            ),
-            center = plumeStart,
-            radius = flareRadius,
-        ),
-        radius = flareRadius,
-        center = plumeStart,
-        blendMode = BlendMode.Plus,
-    )
+    private fun drawFeatheredEllipse(
+        canvas: android.graphics.Canvas,
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        angleDeg: Float,
+        shader: Shader,
+        alpha: Float,
+    ) {
+        val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        if (alphaByte <= 0 || rx <= 0.5f || ry <= 0.5f) return
+
+        fallbackPaint.shader = shader
+        fallbackPaint.color = android.graphics.Color.WHITE
+        fallbackPaint.alpha = alphaByte
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(angleDeg)
+        fallbackMatrix.reset()
+        fallbackMatrix.setScale(rx, ry)
+        shader.setLocalMatrix(fallbackMatrix)
+        canvas.drawOval(-rx, -ry, rx, ry, fallbackPaint)
+        canvas.restore()
+        fallbackPaint.shader = null
+    }
+
+    private fun ensureFallbackShaders(
+        shadowColor: Color,
+        deepColor: Color,
+        coreColor: Color,
+        highlightColor: Color,
+    ) {
+        val key = (shadowColor.value.toLong() xor (deepColor.value.toLong() shl 7) xor (coreColor.value.toLong() shl 15) xor (highlightColor.value.toLong() shl 23))
+        if (cachedFallbackKey == key && cachedShadowShader != null) return
+        cachedFallbackKey = key
+        cachedShadowShader = makeFeatheredRadial(shadowColor, intArrayOf(0xC8, 0x76, 0x26, 0x00), floatArrayOf(0f, 0.30f, 0.62f, 1f))
+        cachedDeepShader = makeFeatheredRadial(deepColor, intArrayOf(0xDC, 0x90, 0x38, 0x0C, 0x00), floatArrayOf(0f, 0.34f, 0.66f, 0.86f, 1f))
+        cachedCoreShader = makeFeatheredRadial(coreColor, intArrayOf(0xF2, 0xB0, 0x52, 0x14, 0x00), floatArrayOf(0f, 0.28f, 0.58f, 0.80f, 1f))
+        cachedHighlightShader = makeFeatheredRadial(highlightColor, intArrayOf(0xDC, 0x8E, 0x34, 0x0A, 0x00), floatArrayOf(0f, 0.28f, 0.60f, 0.84f, 1f))
+    }
+
+    private fun makeFeatheredRadial(
+        color: Color,
+        alphas: IntArray,
+        stops: FloatArray,
+    ): RadialGradient {
+        val r = (color.red * 255f).roundToInt().coerceIn(0, 255)
+        val g = (color.green * 255f).roundToInt().coerceIn(0, 255)
+        val b = (color.blue * 255f).roundToInt().coerceIn(0, 255)
+        val rgb = (r shl 16) or (g shl 8) or b
+        val colors = IntArray(alphas.size) { idx -> (alphas[idx] shl 24) or rgb }
+        return RadialGradient(0f, 0f, 1f, colors, stops, Shader.TileMode.CLAMP)
+    }
+
+    fun release() {
+        runtimeShader = null
+        cachedShadowShader = null
+        cachedDeepShader = null
+        cachedCoreShader = null
+        cachedHighlightShader = null
+        cachedFallbackKey = 0L
+    }
+
+    companion object {
+        /**
+         * Continuous domain-warped multi-octave rising smoke plume AGSL shader modeled directly
+         * after [com.example.wallpaper.VolumetricCloudShader.AGSL_SOURCE]. Outputs premultiplied
+         * RGBA over the full screen so wisps drift high over clock/weather widgets and dynamic
+         * weather before dissolving organically at the sides and upper crest.
+         */
+        private const val AGSL_PLUME_SOURCE: String = """
+            uniform float2 resolution;
+            uniform float time;
+            uniform float2 orbOrigin;
+            uniform float4 boxBounds;
+            uniform float progress;
+            uniform float isClosing;
+            uniform float visibility;
+            uniform float3 shadowColor;
+            uniform float3 deepColor;
+            uniform float3 coreColor;
+            uniform float3 highlightColor;
+
+            float hash12(float2 p) {
+                float3 p3 = fract(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+
+            float vnoise(float2 x) {
+                float2 i = floor(x);
+                float2 f = fract(x);
+                float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+                float a = hash12(i);
+                float b = hash12(i + float2(1.0, 0.0));
+                float c = hash12(i + float2(0.0, 1.0));
+                float d = hash12(i + float2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            float2 rotOctave(float2 v) {
+                return float2(v.x * 0.80 - v.y * 0.60, v.x * 0.60 + v.y * 0.80);
+            }
+
+            float smoothFbm3(float2 p) {
+                float sum = 0.0;
+                float amp = 0.54;
+                for (int i = 0; i < 3; i++) {
+                    sum += amp * vnoise(p);
+                    p = rotOctave(p) * 2.04 + float2(17.3, 9.7);
+                    amp *= 0.50;
+                }
+                return sum / 0.945;
+            }
+
+            float billowFbm3(float2 p) {
+                float sum = 0.0;
+                float amp = 0.54;
+                for (int i = 0; i < 3; i++) {
+                    float n = vnoise(p);
+                    float billow = 1.0 - abs(2.0 * n - 1.0);
+                    float shape = (i == 0) ? mix(n, billow, 0.28) : mix(n, billow, 0.58);
+                    sum += amp * shape;
+                    p = rotOctave(p) * 2.05 + float2(13.1, 7.4);
+                    amp *= 0.50;
+                }
+                return sum / 0.945;
+            }
+
+            float billowFbm5(float2 p) {
+                float sum = 0.0;
+                float amp = 0.48;
+                for (int i = 0; i < 5; i++) {
+                    float n = vnoise(p);
+                    float billow = 1.0 - abs(2.0 * n - 1.0);
+                    float shape = (i == 0) ? mix(n, billow, 0.25) : mix(n, billow * billow * 0.35 + billow * 0.65, 0.60);
+                    sum += amp * shape;
+                    p = rotOctave(p) * 2.05 + float2(13.1, 7.4);
+                    amp *= 0.50;
+                }
+                return sum / 0.93;
+            }
+
+            half4 main(float2 fragCoord) {
+                float2 res = max(resolution, float2(1.0));
+                float2 uv = fragCoord / res;
+                float minDim = min(res.x, res.y);
+                float aspect = res.x / res.y;
+
+                if (visibility <= 0.002) {
+                    return half4(0.0);
+                }
+
+                float boxW = max(boxBounds.z - boxBounds.x, minDim * 0.35);
+                float2 boxCenter = float2(0.5 * (boxBounds.x + boxBounds.z), 0.5 * (boxBounds.y + boxBounds.w));
+                float boxTop = boxBounds.y;
+                float2 origin = float2(orbOrigin.x, min(orbOrigin.y, res.y));
+
+                float prog = clamp(progress, 0.0, 1.0);
+                float closing = clamp(isClosing, 0.0, 1.0);
+                float crestReach = mix(smoothstep(0.0, 0.90, prog), sqrt(prog), closing);
+                float crestY = mix(origin.y, -0.05 * res.y, crestReach);
+
+                float risePx = origin.y - fragCoord.y;
+                float totalSpan = max(origin.y - crestY, res.y * 0.14);
+                float hNorm = risePx / max(origin.y, res.y * 0.25);
+                float activeH = risePx / totalSpan;
+
+                if (risePx < -minDim * 0.16 || activeH > 1.24) {
+                    return half4(0.0);
+                }
+
+                // Organic meandering centerline rising from orb through the box and up over widgets.
+                float hClamped = max(hNorm, 0.0);
+                float anchorBlend = smoothstep(0.0, 0.34, hClamped);
+                float baseAxisX = mix(origin.x, boxCenter.x, anchorBlend);
+                float sway = (
+                    sin(time * 0.31 + hClamped * 3.1) * 0.58 +
+                    sin(time * 0.17 - hClamped * 1.85 + 1.35) * 0.42
+                ) * minDim * (0.035 + 0.085 * smoothstep(0.0, 0.85, hClamped));
+                float axisX = baseAxisX + sway;
+
+                // Plume flares from narrow orb neck past box sides and billows freely across upper screen.
+                float boxNorm = clamp((origin.y - boxTop) / max(origin.y, 1.0), 0.18, 0.78);
+                float neckW = minDim * (0.12 + 0.05 * (1.0 - prog));
+                float boxFlareW = boxW * (0.68 + 0.18 * smoothstep(0.10, 0.75, prog));
+                float upperBillowW = res.x * 0.62;
+                float tToBox = smoothstep(0.0, boxNorm, clamp(hNorm, 0.0, 1.0));
+                float tAboveBox = smoothstep(boxNorm * 0.62, 1.02, clamp(hNorm, 0.0, 1.0));
+                float halfW = mix(neckW, boxFlareW, tToBox);
+                halfW = mix(halfW, upperBillowW, tAboveBox * 0.90);
+                // Funnel pinch smoothly back toward the orb while closing.
+                float closePinch = 0.38 + 0.62 * smoothstep(0.0, 0.85, prog);
+                halfW *= mix(1.0, closePinch, closing * smoothstep(0.05, 0.72, hClamped));
+
+                // Continuous upward-flowing, domain-warped FBM noise coordinates (zero modulo restart).
+                float2 p = float2((uv.x - 0.5) * aspect, uv.y) * float2(3.6, 3.15);
+                float riseSlow = time * 0.16;
+                float riseMain = time * 0.29;
+                float morph = time * 0.062;
+                float sideCoord = (fragCoord.x - axisX) / max(res.x * 0.45, 1.0);
+                float outwardCurl = sideCoord * (0.045 * smoothstep(0.16, 0.92, hClamped)) * (1.0 - closing * 0.5);
+
+                float2 warp1 = float2(
+                    smoothFbm3(p * 0.82 + float2(morph * 0.65 - outwardCurl, riseSlow + 1.3)),
+                    smoothFbm3(p * 0.82 + float2(4.7 - morph * 0.55 + outwardCurl, riseSlow * 0.86 + 3.9))
+                );
+                float2 warpedP = p + (warp1 - 0.5) * 1.18;
+                float2 warp2 = float2(
+                    smoothFbm3(warpedP * 1.32 + float2(2.1 - morph * 0.48, riseMain * 0.66)),
+                    smoothFbm3(warpedP * 1.32 + float2(7.3 + morph * 0.42, riseMain * 0.56 + 5.1))
+                );
+                float2 smokeP = warpedP + (warp2 - 0.5) * 0.74 + float2(-outwardCurl * 0.8, riseMain);
+
+                float cMain = billowFbm5(smokeP);
+                float cFar = smoothFbm3(p * 0.58 + float2(9.2 - outwardCurl * 0.5, riseSlow * 0.70 + 2.4));
+                float cWisp = vnoise(smokeP * 3.4 + float2(0.0, riseMain * 0.52));
+                float rawField = cMain * 0.58 + cFar * 0.26 + (cWisp - 0.5) * 0.16;
+
+                // Continuous asymmetric side erosion & wispy crest dissolution (no hard cone or circular blobs).
+                float sideErode = smoothFbm3(float2(sideCoord * 0.82 + 3.1, uv.y * 2.7 + riseSlow * 0.82));
+                float effHalfW = halfW * (0.70 + 0.62 * sideErode);
+                float horizDist = abs(fragCoord.x - axisX);
+                float sideMask = 1.0 - smoothstep(effHalfW * 0.24, effHalfW * 1.16, horizDist);
+
+                float bottomFade = smoothstep(-minDim * 0.08, minDim * 0.06, risePx);
+                float topFadeEnd = mix(0.96, 1.18, smoothstep(0.55, 1.0, prog));
+                float topFade = 1.0 - smoothstep(0.42, topFadeEnd, max(activeH, 0.0));
+                float env = sideMask * bottomFade * topFade;
+
+                float coreAnchor = (1.0 - smoothstep(0.0, 0.22, hClamped)) * sideMask * 0.20;
+                float erode = (1.0 - env) * 0.54;
+                float field = rawField + coreAnchor - erode;
+
+                float loThresh = mix(0.30, 0.45, smoothstep(0.52, 1.05, hClamped));
+                float hiThresh = 0.80;
+                float upperThinning = (1.0 - smoothstep(0.36, 1.10, hClamped)) * 0.34 + 0.66;
+                float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.24, env) * upperThinning;
+
+                // Directional self-shadowing gives sculpted 3D overcast-grade billowing ridges.
+                float2 lightStep = float2(0.056, -0.070);
+                float cLight1 = billowFbm3(smokeP + lightStep);
+                float cLight2 = billowFbm3(smokeP + lightStep * 2.15);
+                float slope = (cMain - cLight1) * 2.85 + (cMain - cLight2) * 1.25;
+
+                float2 dOrb = (fragCoord - origin) / (minDim * 0.46);
+                float orbGlow = exp(-dot(dOrb, dOrb) * 1.35);
+
+                float lit = clamp(0.42 + slope + orbGlow * 0.48 + (0.42 - uv.y) * 0.18, 0.0, 1.0);
+                float bellyShadow = smoothstep(0.32, 0.88, density) * (1.0 - smoothstep(0.24, 0.72, lit));
+                float rimGleam = smoothstep(0.50, 0.90, lit) * smoothstep(0.08, 0.60, density);
+                float riftEdge = smoothstep(0.16, 0.52, density) * (1.0 - smoothstep(0.50, 0.86, density)) * smoothstep(0.34, 0.82, lit);
+
+                float3 rgb = mix(shadowColor, deepColor, smoothstep(0.06, 0.42, lit));
+                rgb = mix(rgb, coreColor, smoothstep(0.34, 0.72, lit));
+                rgb = mix(rgb, highlightColor, clamp(rimGleam * 0.74 + riftEdge * 0.48 + orbGlow * 0.34, 0.0, 0.92));
+                rgb = mix(rgb, shadowColor * 0.82, bellyShadow * 0.34);
+
+                float heightAlphaFade = 1.0 - smoothstep(0.68, 1.08, hClamped) * 0.48;
+                float backingMist = 0.15 * env * smoothstep(0.24, 0.80, cFar) * heightAlphaFade;
+                float plumeAlpha = clamp((density * 0.78 + backingMist * (1.0 - density * 0.52)) * heightAlphaFade, 0.0, 0.88);
+                float outAlpha = clamp((plumeAlpha + orbGlow * 0.18 * (1.0 - closing * 0.3)) * visibility, 0.0, 0.94);
+
+                return half4(half3(clamp(rgb, 0.0, 1.0) * outAlpha), half(outAlpha));
+            }
+        """
+    }
 }
 
 /**
@@ -1714,8 +1934,9 @@ fun DrawScope.drawSwipeDismissSmokeTrail(
 }
 
 /**
- * Computes genie transform values (`scaleX`, `scaleY`, `translationX`, `translationY`, `alpha`)
- * for smoothly expanding out of [orbOriginPx] or pinching back into a swirling funnel toward it.
+ * Computes genie transform values (`scaleX`, `scaleY`, `translationX`, `translationY`, `rotationZ`,
+ * `alpha`) so the box visibly swirls/unwinds upward out of the rising smoke plume on open and
+ * funnels smoothly back down into the orb on close.
  */
 @Immutable
 data class GenieTransformState(
@@ -1723,6 +1944,7 @@ data class GenieTransformState(
     val scaleY: Float,
     val translationX: Float,
     val translationY: Float,
+    val rotationZ: Float = 0f,
     val alpha: Float,
 )
 
@@ -1736,32 +1958,39 @@ fun computeGenieTransform(
     val deltaX = orbOriginPx.x - boxBoundsPx.center.x
     val deltaY = orbOriginPx.y - boxBoundsPx.bottom
     val inv = 1f - p
+    val swirlDecay = inv * inv
     return if (isClosing) {
-        // Funnel pinch: horizontally narrows faster as it drops back into the Orb
+        // Swirling funnel retraction: narrows, tilts, and arcs smoothly back down into the orb.
         val pinch = (p * p).coerceIn(0f, 1f)
+        val spiralX = -sin(inv * PI.toFloat() * 1.45f) * 30f * (inv * (0.40f + 0.60f * p))
         GenieTransformState(
-            scaleX = 0.12f + 0.88f * pinch,
+            scaleX = 0.10f + 0.90f * pinch,
             scaleY = 0.08f + 0.92f * p,
-            translationX = deltaX * (inv * inv),
-            translationY = deltaY * inv,
-            alpha = (p * 1.35f).coerceIn(0f, 1f),
+            translationX = deltaX * swirlDecay + spiralX,
+            translationY = deltaY * (0.35f * inv + 0.65f * swirlDecay),
+            rotationZ = 10.5f * swirlDecay,
+            alpha = (p * 1.28f).coerceIn(0f, 1f),
         )
     } else {
-        // Surge expand: rises quickly out of the Orb and blooms open laterally
-        val bloom = (1f - inv * inv).coerceIn(0f, 1f)
+        // Smooth swirling emergence: unwinds vertically upward out of the rising plume and blooms open.
+        val bloom = (1f - inv * inv * inv).coerceIn(0f, 1f)
+        val rise = (1f - inv * inv).coerceIn(0f, 1f)
+        val spiralX = sin(inv * PI.toFloat() * 1.35f) * 34f * swirlDecay
+        val rotationZ = (-9.5f + sin(inv * PI.toFloat() * 1.6f) * 3.5f) * swirlDecay
         GenieTransformState(
-            scaleX = 0.16f + 0.84f * bloom,
-            scaleY = 0.10f + 0.90f * p,
-            translationX = deltaX * (inv * 0.85f),
-            translationY = deltaY * inv,
-            alpha = (p * 1.8f).coerceIn(0f, 1f),
+            scaleX = 0.14f + 0.86f * bloom,
+            scaleY = 0.10f + 0.90f * (0.35f * p + 0.65f * rise),
+            translationX = deltaX * (swirlDecay * 0.92f) + spiralX,
+            translationY = deltaY * (inv * 1.02f),
+            rotationZ = rotationZ,
+            alpha = ((p - 0.04f) / 0.62f).coerceIn(0f, 1f),
         )
     }
 }
 
 /**
- * Reusable Compose wrapper driving the genie open/close transition and swirling smoke funnel
- * between [orbOriginPx] and [boxBoundsPx].
+ * Reusable Compose wrapper driving the slower swirling genie open/close transition and continuous
+ * volumetric smoke plume between [orbOriginPx] and [boxBoundsPx] (rising freely over widgets).
  */
 @Composable
 fun VeilGenieTransitionContainer(
@@ -1785,7 +2014,7 @@ fun VeilGenieTransitionContainer(
         )
     }
 
-    val progressAnim = remember { Animatable(if (visible) 0f else 0f) }
+    val progressAnim = remember { Animatable(0f) }
     val isClosing = !visible
 
     LaunchedEffect(visible) {
@@ -1815,7 +2044,7 @@ fun VeilGenieTransitionContainer(
         Offset(boxBoundsPx.center.x, boxBoundsPx.bottom + 80f)
     }
 
-    val driftPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 7_500)
+    val elapsedTimeSecState = rememberContinuousSmokeTimeSeconds()
     val progress = progressAnim.value
     val isSettledOpen = visible && progress >= 0.99f
     val transform = computeGenieTransform(
@@ -1833,7 +2062,7 @@ fun VeilGenieTransitionContainer(
                 orbOriginPx = safeOrigin,
                 boxBoundsPx = boxBoundsPx,
                 palette = palette,
-                driftPhase = driftPhaseState.value,
+                elapsedTimeSec = elapsedTimeSecState.value,
                 isSettledOpen = isSettledOpen,
             )
         }
@@ -1844,6 +2073,7 @@ fun VeilGenieTransitionContainer(
                     scaleY = transform.scaleY
                     translationX = transform.translationX
                     translationY = transform.translationY
+                    rotationZ = transform.rotationZ
                     alpha = transform.alpha
                     transformOrigin = TransformOrigin(0.5f, 1.0f)
                 },
