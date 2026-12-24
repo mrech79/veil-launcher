@@ -1025,6 +1025,7 @@ class MainActivity : ComponentActivity() {
                             onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
                             onSwipeRightButton = viewModel::launchButtonSwipeRightOrOpenSettings,
                             onSetActionButtonPosition = viewModel::setActionButtonPosition,
+                            onSetMiniSearchOrbPosition = viewModel::setMiniSearchOrbPosition,
                             onRequestWeatherPermission = {
                                 locationPermissionLauncher.launch(
                                     Manifest.permission.ACCESS_COARSE_LOCATION,

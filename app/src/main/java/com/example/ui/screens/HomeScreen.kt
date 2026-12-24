@@ -278,6 +278,7 @@ fun HomeScreen(
     onSwipeDownButton: () -> Unit,
     onSwipeRightButton: () -> Unit,
     onSetActionButtonPosition: (Float, Float) -> Unit = { _, _ -> },
+    onSetMiniSearchOrbPosition: (Float, Float) -> Unit = { _, _ -> },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onOpenMusicApp: () -> Unit,
@@ -473,6 +474,23 @@ fun HomeScreen(
         if (!isButtonMoveMode) {
             liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
             liveVerticalBias = state.preferences.actionButtonVerticalBias.coerceIn(0f, 1f)
+        }
+    }
+    var isMiniSearchOrbDragging by remember { mutableStateOf(false) }
+    var liveMiniOrbHorizontalBias by remember {
+        mutableStateOf(state.preferences.miniSearchOrbHorizontalBias?.coerceIn(0f, 1f))
+    }
+    var liveMiniOrbVerticalBias by remember {
+        mutableStateOf(state.preferences.miniSearchOrbVerticalBias?.coerceIn(0f, 1f))
+    }
+    LaunchedEffect(
+        state.preferences.miniSearchOrbHorizontalBias,
+        state.preferences.miniSearchOrbVerticalBias,
+        isMiniSearchOrbDragging,
+    ) {
+        if (!isMiniSearchOrbDragging) {
+            liveMiniOrbHorizontalBias = state.preferences.miniSearchOrbHorizontalBias?.coerceIn(0f, 1f)
+            liveMiniOrbVerticalBias = state.preferences.miniSearchOrbVerticalBias?.coerceIn(0f, 1f)
         }
     }
     LaunchedEffect(state.actionButtonMoveRequestTick) {
@@ -683,7 +701,7 @@ fun HomeScreen(
     )
 
     val smokeBoxOvercastScrimAlpha by animateFloatAsState(
-        targetValue = if (isSmokeBoxOpen) 0.75f else 0f,
+        targetValue = if (isSmokeBoxOpen) 0.56f else 0f,
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "smoke_box_overcast_scrim_alpha",
     )
@@ -2478,7 +2496,7 @@ fun HomeScreen(
                         .testTag("smoke_box_overcast_scrim"),
                 ) {
                     VeilAmbientBackdropWispsLayer(
-                        alpha = (smokeBoxOvercastScrimAlpha / 0.75f).coerceIn(0f, 1f),
+                        alpha = (smokeBoxOvercastScrimAlpha / 0.56f).coerceIn(0f, 1f),
                     )
                 }
             }
@@ -2826,20 +2844,37 @@ fun HomeScreen(
                     val miniWindowDp = 56.dp
                     val miniWindowPx = with(density) { miniWindowDp.toPx() }
                     val miniGapPx = with(density) { 8.dp.toPx() }
-                    val rawMiniX = if (liveHorizontalBias >= 0.5f) {
-                        buttonXPx - miniWindowPx - miniGapPx
-                    } else {
-                        buttonXPx + buttonSizePx + miniGapPx
-                    }
-                    val rawMiniY = buttonYPx + (buttonSizePx - miniWindowPx) * 0.5f
                     val minMiniXPx = radialSafeInsets.leftPx
                     val maxMiniXPx = (constraints.maxWidth.toFloat() - radialSafeInsets.rightPx - miniWindowPx)
                         .coerceAtLeast(minMiniXPx)
                     val minMiniYPx = radialSafeInsets.topPx
                     val maxMiniYPx = (constraints.maxHeight.toFloat() - radialSafeInsets.bottomPx - miniWindowPx)
                         .coerceAtLeast(minMiniYPx)
-                    val miniXPx = rawMiniX.coerceIn(minMiniXPx, maxMiniXPx)
-                    val miniYPx = rawMiniY.coerceIn(minMiniYPx, maxMiniYPx)
+                    val travelMiniXPx = (maxMiniXPx - minMiniXPx).coerceAtLeast(0f)
+                    val travelMiniYPx = (maxMiniYPx - minMiniYPx).coerceAtLeast(0f)
+
+                    val defaultMiniXPx = (
+                        if (liveHorizontalBias >= 0.5f) {
+                            buttonXPx - miniWindowPx - miniGapPx
+                        } else {
+                            buttonXPx + buttonSizePx + miniGapPx
+                        }
+                        ).coerceIn(minMiniXPx, maxMiniXPx)
+                    val defaultMiniYPx = (buttonYPx + (buttonSizePx - miniWindowPx) * 0.5f)
+                        .coerceIn(minMiniYPx, maxMiniYPx)
+
+                    val activeMiniBiasX = liveMiniOrbHorizontalBias
+                    val activeMiniBiasY = liveMiniOrbVerticalBias
+                    val miniXPx = if (activeMiniBiasX != null) {
+                        (minMiniXPx + travelMiniXPx * activeMiniBiasX).coerceIn(minMiniXPx, maxMiniXPx)
+                    } else {
+                        defaultMiniXPx
+                    }
+                    val miniYPx = if (activeMiniBiasY != null) {
+                        (minMiniYPx + travelMiniYPx * activeMiniBiasY).coerceIn(minMiniYPx, maxMiniYPx)
+                    } else {
+                        defaultMiniYPx
+                    }
 
                     Box(
                         contentAlignment = Alignment.Center,
@@ -2857,9 +2892,59 @@ fun HomeScreen(
                     ) {
                         MiniGlassSmokeOrb(
                             contentDescription = stringResource(R.string.cd_mini_search_orb),
+                            isDragging = isMiniSearchOrbDragging,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onOpenQuickSearch()
+                            },
+                            onDragStart = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (liveMiniOrbHorizontalBias == null) {
+                                    liveMiniOrbHorizontalBias = if (travelMiniXPx > 0f) {
+                                        ((defaultMiniXPx - minMiniXPx) / travelMiniXPx).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                }
+                                if (liveMiniOrbVerticalBias == null) {
+                                    liveMiniOrbVerticalBias = if (travelMiniYPx > 0f) {
+                                        ((defaultMiniYPx - minMiniYPx) / travelMiniYPx).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                }
+                                isMiniSearchOrbDragging = true
+                            },
+                            onDragDelta = { delta ->
+                                val curX = liveMiniOrbHorizontalBias ?: if (travelMiniXPx > 0f) {
+                                    ((defaultMiniXPx - minMiniXPx) / travelMiniXPx).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                val curY = liveMiniOrbVerticalBias ?: if (travelMiniYPx > 0f) {
+                                    ((defaultMiniYPx - minMiniYPx) / travelMiniYPx).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                liveMiniOrbHorizontalBias = if (travelMiniXPx > 0f) {
+                                    (curX + delta.x / travelMiniXPx).coerceIn(0f, 1f)
+                                } else {
+                                    curX
+                                }
+                                liveMiniOrbVerticalBias = if (travelMiniYPx > 0f) {
+                                    (curY + delta.y / travelMiniYPx).coerceIn(0f, 1f)
+                                } else {
+                                    curY
+                                }
+                            },
+                            onDragEnd = {
+                                val finalX = liveMiniOrbHorizontalBias
+                                val finalY = liveMiniOrbVerticalBias
+                                if (finalX != null && finalY != null) {
+                                    onSetMiniSearchOrbPosition(finalX, finalY)
+                                }
+                                isMiniSearchOrbDragging = false
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             },
                         )
                     }

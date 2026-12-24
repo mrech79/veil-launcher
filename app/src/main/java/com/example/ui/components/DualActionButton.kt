@@ -16,10 +16,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -1160,7 +1158,11 @@ fun MiniGlassSmokeOrb(
     smokeIntensity: Float = 0.88f,
     rotationDurationMs: Int = 8_200,
     contentDescription: String? = null,
+    isDragging: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDragDelta: ((Offset) -> Unit)? = null,
+    onDragEnd: (() -> Unit)? = null,
 ) {
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -1202,20 +1204,131 @@ fun MiniGlassSmokeOrb(
         domePalette.causticGlowColor
     }
 
-    val orbContainerModifier = if (onClick != null) {
+    val isInteractive = onClick != null || onDragDelta != null
+    val enableDrag = onDragDelta != null
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    var orbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var isPressed by remember { mutableStateOf(false) }
+    val visualScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.18f
+            isPressed -> 0.90f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+        label = "mini_orb_visual_scale",
+    )
+
+    val orbContainerModifier = if (isInteractive) {
         modifier
             .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords ->
+                orbCoords = coords
+            }
             .semantics {
                 role = Role.Button
                 if (contentDescription != null) {
                     this.contentDescription = contentDescription
                 }
+                if (onClick != null) {
+                    semanticsOnClick(label = contentDescription) {
+                        latestOnClick?.invoke()
+                        true
+                    }
+                }
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = 24.dp),
-                onClick = onClick,
-            )
+            .pointerInput(enableDrag) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    var lastRootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(down.position)
+                    var releasedEarly = false
+                    var cancelled = false
+
+                    val endedBeforeTimeout = if (enableDrag) {
+                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || change.isConsumed) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (!change.pressed) {
+                                    change.consume()
+                                    releasedEarly = true
+                                    break
+                                }
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    cancelled = true
+                                    break
+                                }
+                            }
+                            true
+                        } != null
+                    } else {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                change.consume()
+                                releasedEarly = true
+                                break
+                            }
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                cancelled = true
+                                break
+                            }
+                        }
+                        true
+                    }
+
+                    if (releasedEarly && !cancelled) {
+                        isPressed = false
+                        latestOnClick?.invoke()
+                        return@awaitEachGesture
+                    }
+
+                    if (enableDrag && !endedBeforeTimeout && !cancelled) {
+                        isPressed = false
+                        latestOnDragStart?.invoke()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val currentRoot = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
+                                val delta = if (currentRoot != null && lastRootPos != null) {
+                                    currentRoot - lastRootPos
+                                } else {
+                                    change.positionChange()
+                                }
+                                if (currentRoot != null) {
+                                    lastRootPos = currentRoot
+                                }
+                                if (delta != Offset.Zero) {
+                                    change.consume()
+                                    latestOnDragDelta?.invoke(delta)
+                                }
+                            }
+                        } finally {
+                            latestOnDragEnd?.invoke()
+                        }
+                    } else {
+                        isPressed = false
+                    }
+                }
+            }
             .testTag("mini_blue_smoke_orb")
     } else {
         modifier
@@ -1227,7 +1340,14 @@ fun MiniGlassSmokeOrb(
         contentAlignment = Alignment.Center,
         modifier = orbContainerModifier,
     ) {
-        Canvas(modifier = Modifier.size(size)) {
+        Canvas(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = visualScale
+                    scaleY = visualScale
+                },
+        ) {
             val radius = this.size.minDimension * 0.5f
             val domeCenter = center
 
