@@ -129,6 +129,9 @@ fun WallpaperStyleDialog(
     onRemoveVideoFromCollection: (Int) -> Unit = {},
     onShuffleVideos: () -> Unit = {},
     onClearSavedVideos: () -> Unit = {},
+    onPickDirectSlotMedia: (WallpaperTarget, android.net.Uri) -> Unit = { _, _ -> },
+    onSetPhotoShuffleTarget: (WallpaperTarget) -> Unit = {},
+    onSetVideoShuffleTarget: (WallpaperTarget) -> Unit = {},
     onSetDayNightSplitPercent: (Int) -> Unit = {},
     onSetTwilightOffsetMinutes: (Int) -> Unit = {},
     dynamicWeatherEffectsEnabled: Boolean = true,
@@ -248,6 +251,22 @@ fun WallpaperStyleDialog(
     ) { uris ->
         if (uris.isNotEmpty()) {
             onAppendVideoUris(uris)
+        }
+    }
+
+    val directHomeMediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onPickDirectSlotMedia(WallpaperTarget.HOME, uri)
+        }
+    }
+
+    val directLockMediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onPickDirectSlotMedia(WallpaperTarget.LOCK, uri)
         }
     }
 
@@ -463,6 +482,20 @@ fun WallpaperStyleDialog(
                                         )
                                     }
                                 }
+                                val handlePickDirectHome = remember(directHomeMediaPickerLauncher) {
+                                    {
+                                        directHomeMediaPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                        )
+                                    }
+                                }
+                                val handlePickDirectLock = remember(directLockMediaPickerLauncher) {
+                                    {
+                                        directLockMediaPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                        )
+                                    }
+                                }
                                 WallpaperOverviewBody(
                                     homeSpec = homeSpec,
                                     lockSpec = lockSpec,
@@ -493,6 +526,10 @@ fun WallpaperStyleDialog(
                                     onSetTwilightOffsetMinutes = onSetTwilightOffsetMinutes,
                                     onCyclePreviewWeather = onCyclePreviewWeather,
                                     onRequestWeatherPermission = onRequestWeatherPermission,
+                                    onPickDirectHome = handlePickDirectHome,
+                                    onPickDirectLock = handlePickDirectLock,
+                                    onSetPhotoShuffleTarget = onSetPhotoShuffleTarget,
+                                    onSetVideoShuffleTarget = onSetVideoShuffleTarget,
                                     onClearSlot = onClearSlot,
                                     onActivateSystemLiveWallpaper = onActivateSystemLiveWallpaper,
                                     modifier = Modifier.weight(1f),

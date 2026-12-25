@@ -184,6 +184,10 @@ internal fun WallpaperOverviewBody(
     onSetTwilightOffsetMinutes: (Int) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
+    onPickDirectHome: () -> Unit = {},
+    onPickDirectLock: () -> Unit = {},
+    onSetPhotoShuffleTarget: (WallpaperTarget) -> Unit = {},
+    onSetVideoShuffleTarget: (WallpaperTarget) -> Unit = {},
     onClearSlot: (WallpaperTarget) -> Unit,
     onActivateSystemLiveWallpaper: () -> Unit,
     modifier: Modifier = Modifier,
@@ -311,6 +315,9 @@ internal fun WallpaperOverviewBody(
             weatherOverlayIsPreviewOverride = isPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
+            isBusy = isBusy,
+            onPickDirectHome = onPickDirectHome,
+            onPickDirectLock = onPickDirectLock,
             onClearSlot = onClearSlot,
         )
 
@@ -324,11 +331,13 @@ internal fun WallpaperOverviewBody(
             onShufflePhotos = onShufflePhotos,
             onOpenPhotoCollectionManager = onOpenPhotoCollectionManager,
             onRequestDeleteAllPhotos = { pendingDeleteAllKind = WallpaperCollectionKind.PHOTOS },
+            onSelectPhotoTarget = onSetPhotoShuffleTarget,
             onUploadVideo = onUploadVideo,
             onSelectSavedVideos = onSelectSavedVideos,
             onShuffleVideos = onShuffleVideos,
             onOpenVideoCollectionManager = onOpenVideoCollectionManager,
             onRequestDeleteAllVideos = { pendingDeleteAllKind = WallpaperCollectionKind.VIDEOS },
+            onSelectVideoTarget = onSetVideoShuffleTarget,
         )
 
         // Single Unified "Dynamic Weather & Time Effects" Card
@@ -445,6 +454,9 @@ private fun WallpaperDualPreviewRow(
     weatherOverlayIsPreviewOverride: Boolean,
     weatherTimeMeta: WeatherOverlayTimeMeta,
     isPreviewAnimating: Boolean,
+    isBusy: Boolean,
+    onPickDirectHome: () -> Unit,
+    onPickDirectLock: () -> Unit,
     onClearSlot: (WallpaperTarget) -> Unit,
 ) {
     val clearHome = remember(onClearSlot) { { onClearSlot(WallpaperTarget.HOME) } }
@@ -465,7 +477,7 @@ private fun WallpaperDualPreviewRow(
             weatherOverlayIsPreviewOverride = weatherOverlayIsPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
-            onClick = null,
+            onClick = if (!isBusy) onPickDirectHome else null,
             onClear = clearHome,
             modifier = Modifier
                 .weight(1f)
@@ -481,7 +493,7 @@ private fun WallpaperDualPreviewRow(
             accentColor = accentColor,
             isPreviewAnimating = isPreviewAnimating,
             isLockScreen = true,
-            onClick = null,
+            onClick = if (!isBusy) onPickDirectLock else null,
             onClear = clearLock,
             modifier = Modifier
                 .weight(1f)
@@ -500,16 +512,20 @@ private fun WallpaperSourceSelectorRow(
     onShufflePhotos: () -> Unit,
     onOpenPhotoCollectionManager: () -> Unit,
     onRequestDeleteAllPhotos: () -> Unit,
+    onSelectPhotoTarget: (WallpaperTarget) -> Unit,
     onUploadVideo: () -> Unit,
     onSelectSavedVideos: () -> Unit,
     onShuffleVideos: () -> Unit,
     onOpenVideoCollectionManager: () -> Unit,
     onRequestDeleteAllVideos: () -> Unit,
+    onSelectVideoTarget: (WallpaperTarget) -> Unit,
 ) {
     val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
     val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO
     val photoCount = hubState.photoPoolPaths.size
     val videoCount = hubState.effectiveVideoPaths().size
+    val photoTarget = hubState.resolvedPhotoShuffleTarget()
+    val videoTarget = hubState.resolvedVideoShuffleTarget()
 
     val onPhotoCardClick = remember(isPhotosSelected, photoCount, onSelectSavedPhotos, onUploadPhoto, onOpenPhotoCollectionManager) {
         {
@@ -544,13 +560,16 @@ private fun WallpaperSourceSelectorRow(
             itemCount = photoCount,
             isSolarShuffle = hubState.isPhotoSolarShuffle,
             selected = isPhotosSelected,
+            selectedTarget = photoTarget,
             accentColor = accentColor,
             enabled = !isBusy,
             onCardClick = onPhotoCardClick,
+            onSelectTarget = onSelectPhotoTarget,
             onShuffleClick = onShufflePhotos,
             onChangeClick = onOpenPhotoCollectionManager,
             onDeleteAllClick = onRequestDeleteAllPhotos,
             cardTestTag = "wallpaper_upload_photo_btn",
+            targetTestTagPrefix = "wallpaper_photo_target",
             shuffleTestTag = "wallpaper_photo_shuffle_btn",
             changeTestTag = "wallpaper_photo_change_btn",
             deleteAllTestTag = "wallpaper_photo_delete_all_btn",
@@ -566,13 +585,16 @@ private fun WallpaperSourceSelectorRow(
             itemCount = videoCount,
             isSolarShuffle = hubState.isVideoSolarShuffle,
             selected = isVideoSelected,
+            selectedTarget = videoTarget,
             accentColor = accentColor,
             enabled = !isBusy,
             onCardClick = onVideoCardClick,
+            onSelectTarget = onSelectVideoTarget,
             onShuffleClick = onShuffleVideos,
             onChangeClick = onOpenVideoCollectionManager,
             onDeleteAllClick = onRequestDeleteAllVideos,
             cardTestTag = "wallpaper_upload_video_btn",
+            targetTestTagPrefix = "wallpaper_video_target",
             shuffleTestTag = "wallpaper_video_shuffle_btn",
             changeTestTag = "wallpaper_video_change_btn",
             deleteAllTestTag = "wallpaper_video_delete_all_btn",
@@ -591,13 +613,16 @@ private fun CollectionSourceCard(
     itemCount: Int,
     isSolarShuffle: Boolean,
     selected: Boolean,
+    selectedTarget: WallpaperTarget,
     accentColor: Color,
     enabled: Boolean,
     onCardClick: () -> Unit,
+    onSelectTarget: (WallpaperTarget) -> Unit,
     onShuffleClick: () -> Unit,
     onChangeClick: () -> Unit,
     onDeleteAllClick: () -> Unit,
     cardTestTag: String,
+    targetTestTagPrefix: String,
     shuffleTestTag: String,
     changeTestTag: String,
     deleteAllTestTag: String,
@@ -718,7 +743,17 @@ private fun CollectionSourceCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Compact Home / Lock / Both shuffle target selector inside each upload card
+            ShuffleTargetChipRow(
+                sourceTitle = title,
+                selectedTarget = selectedTarget,
+                accentColor = accentColor,
+                enabled = enabled,
+                testTagPrefix = targetTestTagPrefix,
+                onSelectTarget = onSelectTarget,
+            )
 
             // Compact controls footer: Shuffle (row 1), Change + Delete All (row 2)
             Column(
@@ -827,6 +862,77 @@ private fun CollectionSourceCard(
                             modifier = Modifier.size(15.dp),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShuffleTargetChipRow(
+    sourceTitle: String,
+    selectedTarget: WallpaperTarget,
+    accentColor: Color,
+    enabled: Boolean,
+    testTagPrefix: String,
+    onSelectTarget: (WallpaperTarget) -> Unit,
+) {
+    val onAccentColor = remember(accentColor) {
+        if (accentColor.luminance() > 0.45f) Color(0xFF070C14) else Color.White
+    }
+    val options = listOf(
+        Triple(WallpaperTarget.HOME, R.string.wallpaper_target_chip_home, "home"),
+        Triple(WallpaperTarget.LOCK, R.string.wallpaper_target_chip_lock, "lock"),
+        Triple(WallpaperTarget.BOTH, R.string.wallpaper_target_chip_both, "both"),
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        options.forEach { (target, labelRes, tagSuffix) ->
+            val isSelected = selectedTarget == target
+            val label = stringResource(labelRes)
+            val cdText = stringResource(R.string.wallpaper_target_selector_cd, sourceTitle, label)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = enabled) { onSelectTarget(target) }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = cdText
+                    }
+                    .testTag("${testTagPrefix}_$tagSuffix"),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isSelected) accentColor else Color.White.copy(alpha = 0.06f),
+                        )
+                        .border(
+                            width = if (isSelected) 0.dp else 1.dp,
+                            color = if (isSelected) Color.Transparent else VeilHairline,
+                            shape = RoundedCornerShape(8.dp),
+                        ),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                        ),
+                        color = if (isSelected) onAccentColor else VeilMutedSilver,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
                 }
             }
         }
@@ -1467,12 +1573,17 @@ private fun WallpaperSlotPreviewCard(
     weatherOverlayIsPreviewOverride: Boolean = false,
     weatherTimeMeta: WeatherOverlayTimeMeta = WeatherOverlayTimeMeta(),
 ) {
-    val kindLabel = when (spec.kind) {
-        WallpaperKind.PHOTO -> stringResource(R.string.wallpaper_kind_photo)
-        WallpaperKind.VIDEO -> stringResource(R.string.wallpaper_kind_video)
-        WallpaperKind.DARK_GRADIENT -> stringResource(R.string.wallpaper_kind_dark_gradient)
+    val isDirectOverride = !spec.tracksHubSource &&
+        (spec.kind == WallpaperKind.PHOTO || spec.kind == WallpaperKind.VIDEO)
+    val kindLabel = when {
+        spec.kind == WallpaperKind.PHOTO && isDirectOverride -> stringResource(R.string.wallpaper_kind_photo_direct)
+        spec.kind == WallpaperKind.VIDEO && isDirectOverride -> stringResource(R.string.wallpaper_kind_video_direct)
+        spec.kind == WallpaperKind.PHOTO -> stringResource(R.string.wallpaper_kind_photo)
+        spec.kind == WallpaperKind.VIDEO -> stringResource(R.string.wallpaper_kind_video)
+        spec.kind == WallpaperKind.DARK_GRADIENT -> stringResource(R.string.wallpaper_kind_dark_gradient)
         else -> stringResource(R.string.wallpaper_kind_system)
     }
+    val pickContentDescription = stringResource(R.string.wallpaper_preview_pick_cd, title)
     val usesVideoSurface = spec.usesLiveVideoSurface()
     val layerCompositingStrategy = if (usesVideoSurface) {
         CompositingStrategy.Auto
@@ -1484,9 +1595,13 @@ private fun WallpaperSlotPreviewCard(
         tier = VeilSurfaceTier.ELEVATED,
         contentPadding = PaddingValues(8.dp),
         onClick = onClick,
-        modifier = modifier.graphicsLayer {
-            compositingStrategy = layerCompositingStrategy
-        },
+        modifier = modifier
+            .graphicsLayer {
+                compositingStrategy = layerCompositingStrategy
+            }
+            .semantics {
+                contentDescription = pickContentDescription
+            },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -1586,6 +1701,12 @@ private fun WallpaperSlotPreviewCard(
                             text = stringResource(R.string.wallpaper_kind_system),
                             style = MaterialTheme.typography.labelSmall,
                             color = VeilMutedSilver,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.wallpaper_preview_tap_to_pick),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = accentColor.copy(alpha = 0.88f),
                             textAlign = TextAlign.Center,
                         )
                     }

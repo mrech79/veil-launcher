@@ -10,7 +10,15 @@ import kotlin.math.roundToInt
 enum class WallpaperTarget {
     HOME,
     LOCK,
-    BOTH,
+    BOTH;
+
+    fun appliesTo(slot: WallpaperTarget): Boolean =
+        this == BOTH || this == slot
+
+    companion object {
+        fun fromStored(raw: String?): WallpaperTarget =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BOTH
+    }
 }
 
 object WallpaperKind {
@@ -425,7 +433,20 @@ data class WallpaperHubState(
     val isVideoPinned: Boolean = false,
     val dayNightSplitPercent: Int = WallpaperShuffleResolver.DEFAULT_DAY_SPLIT_PERCENT,
     val twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
+    val photoShuffleTarget: String = WallpaperTarget.BOTH.name,
+    val videoShuffleTarget: String = WallpaperTarget.BOTH.name,
 ) {
+    fun resolvedPhotoShuffleTarget(): WallpaperTarget =
+        WallpaperTarget.fromStored(photoShuffleTarget)
+
+    fun resolvedVideoShuffleTarget(): WallpaperTarget =
+        WallpaperTarget.fromStored(videoShuffleTarget)
+
+    fun shuffleTargetFor(kind: String): WallpaperTarget = when (kind) {
+        WallpaperSourceKind.UPLOADED_PHOTOS -> resolvedPhotoShuffleTarget()
+        WallpaperSourceKind.VIDEO -> resolvedVideoShuffleTarget()
+        else -> WallpaperTarget.BOTH
+    }
     val isPhotoSolarShuffle: Boolean
         get() = photoPoolPaths.size > 1 && !isPhotoPinned
 
@@ -461,12 +482,20 @@ data class WallpaperHubState(
             WallpaperSourceKind.SYSTEM
         }
         val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(twilightOffsetMinutes)
-        return if (safeSource == sourceKind && safeOffset == twilightOffsetMinutes) {
+        val safePhotoTarget = WallpaperTarget.fromStored(photoShuffleTarget).name
+        val safeVideoTarget = WallpaperTarget.fromStored(videoShuffleTarget).name
+        return if (safeSource == sourceKind &&
+            safeOffset == twilightOffsetMinutes &&
+            safePhotoTarget == photoShuffleTarget &&
+            safeVideoTarget == videoShuffleTarget
+        ) {
             this
         } else {
             copy(
                 sourceKind = safeSource,
                 twilightOffsetMinutes = safeOffset,
+                photoShuffleTarget = safePhotoTarget,
+                videoShuffleTarget = safeVideoTarget,
             )
         }
     }

@@ -705,8 +705,13 @@ object WallpaperMediaManager {
         context: Context,
         uri: Uri,
         fitMode: String = WallpaperFitMode.COVER,
+        tracksHubSource: Boolean = true,
     ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
-        val imported = importPhotoToFile(context, uri, prefix = "photo_src") ?: return@withContext null
+        val imported = importPhotoToFile(
+            context,
+            uri,
+            prefix = if (tracksHubSource) "photo_src" else "direct_photo",
+        ) ?: return@withContext null
         val (targetW, targetH) = computeTargetWallpaperSize(context)
         PendingWallpaperDraft(
             kind = WallpaperKind.PHOTO,
@@ -715,7 +720,7 @@ object WallpaperMediaManager {
             fitMode = fitMode,
             sourceDimensions = "${imported.dimensions.first}×${imported.dimensions.second}",
             formattedDimensions = "${targetW}×${targetH}",
-            tracksHubSource = true,
+            tracksHubSource = tracksHubSource,
             brightnessScore = imported.brightnessScore,
         )
     }
@@ -763,9 +768,11 @@ object WallpaperMediaManager {
         context: Context,
         uri: Uri,
         fitMode: String = WallpaperFitMode.COVER,
+        tracksHubSource: Boolean = true,
     ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
         val displayName = resolveDisplayName(context, uri) ?: "Wallpaper video"
-        val outFile = File(wallpapersDir(context), "video_${UUID.randomUUID()}.mp4")
+        val filePrefix = if (tracksHubSource) "video" else "direct_video"
+        val outFile = File(wallpapersDir(context), "${filePrefix}_${UUID.randomUUID()}.mp4")
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output ->
@@ -833,8 +840,50 @@ object WallpaperMediaManager {
             fitMode = fitMode,
             sourceDimensions = dimsLabel,
             durationLabel = durationLabel,
-            tracksHubSource = true,
+            tracksHubSource = tracksHubSource,
             brightnessScore = brightnessScore,
+        )
+    }
+
+    private fun isVideoUri(context: Context, uri: Uri): Boolean {
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        if (mime != null) {
+            if (mime.startsWith("video/", ignoreCase = true)) return true
+            if (mime.startsWith("image/", ignoreCase = true)) return false
+        }
+        val name = resolveDisplayName(context, uri).orEmpty().lowercase(java.util.Locale.US)
+        val path = uri.lastPathSegment.orEmpty().lowercase(java.util.Locale.US)
+        val videoExts = listOf(".mp4", ".mov", ".mkv", ".webm", ".3gp", ".m4v")
+        return videoExts.any { ext -> name.endsWith(ext) || path.endsWith(ext) }
+    }
+
+    /**
+     * Imports a single photo or video directly into app-internal storage (avoiding transient
+     * picker URI permissions) and applies it strictly to [target] with `tracksHubSource = false`,
+     * leaving the uploaded photo/video shuffle pools intact.
+     */
+    suspend fun importDirectMediaForTarget(
+        context: Context,
+        uri: Uri,
+        target: WallpaperTarget,
+        currentHome: WallpaperSlotSpec,
+        currentLock: WallpaperSlotSpec,
+        prefsRepository: LauncherPreferencesRepository,
+    ): WallpaperApplyResult? = withContext(Dispatchers.IO) {
+        val draft = if (isVideoUri(context, uri)) {
+            importVideoDraft(context, uri, tracksHubSource = false)
+        } else {
+            importPhotoDraft(context, uri, tracksHubSource = false)
+        } ?: return@withContext null
+
+        applyWallpaperDraft(
+            context = context,
+            draft = draft,
+            target = target,
+            fitMode = draft.fitMode,
+            currentHome = currentHome,
+            currentLock = currentLock,
+            prefsRepository = prefsRepository,
         )
     }
 
@@ -1175,8 +1224,10 @@ object WallpaperMediaManager {
         val resolvedImagePath = if (!isVideoSource) sanitizedHub.activeImagePath() else null
         val resolvedName = sanitizedHub.activeSourceSummary()
 
-        fun updateSlot(spec: WallpaperSlotSpec): WallpaperSlotSpec {
+        val activeShuffleTarget = sanitizedHub.shuffleTargetFor(sanitizedHub.sourceKind)
+        fun updateSlot(slotTarget: WallpaperTarget, spec: WallpaperSlotSpec): WallpaperSlotSpec {
             if (!spec.tracksHubSource) return spec
+            if (!activeShuffleTarget.appliesTo(slotTarget)) return spec
             if (isVideoSource) {
                 val videoPath = resolvedVideoPath ?: return spec
                 return spec.copy(
@@ -1185,11 +1236,11 @@ object WallpaperMediaManager {
                     displayName = resolvedName,
                     updatedAtMs = now,
                     tracksHubSource = true,
-                    brightnessScore = hubState.videoBrightnessScores[videoPath],
+                    brightnessScore = sanitizedHub.videoBrightnessScores[videoPath],
                 )
             }
             if (resolvedImagePath == null) return spec
-            val imageBrightness = hubState.photoBrightnessScores[resolvedImagePath]
+            val imageBrightness = sanitizedHub.photoBrightnessScores[resolvedImagePath]
             return when (spec.kind) {
                 WallpaperKind.PHOTO,
                 WallpaperKind.VIDEO,
@@ -1206,8 +1257,8 @@ object WallpaperMediaManager {
             }
         }
 
-        val nextHome = updateSlot(currentHome)
-        val nextLock = updateSlot(currentLock)
+        val nextHome = updateSlot(WallpaperTarget.HOME, currentHome)
+        val nextLock = updateSlot(WallpaperTarget.LOCK, currentLock)
         prefsRepository.setWallpaperSpecs(
             homeSpec = nextHome,
             lockSpec = nextLock,
@@ -1216,15 +1267,16 @@ object WallpaperMediaManager {
         )
 
         val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
         val (targetW, targetH) = computeTargetWallpaperSize(context)
         if (wm != null && resolvedImagePath != null) {
-            val updateHomeStatic = nextHome != currentHome && nextHome.kind == WallpaperKind.PHOTO
+            val lockIsLiveVideo = nextLock.isVideoType() && liveServiceAlreadyActive
+            val updateHomeStatic = nextHome != currentHome &&
+                nextHome.kind == WallpaperKind.PHOTO &&
+                !lockIsLiveVideo
             val updateLockStatic = nextLock != currentLock && nextLock.kind == WallpaperKind.PHOTO
             if (updateHomeStatic || updateLockStatic) {
-                val targetFitMode = when {
-                    updateHomeStatic -> nextHome.fitMode
-                    else -> nextLock.fitMode
-                }
+                val targetFitMode = if (updateHomeStatic) nextHome.fitMode else nextLock.fitMode
                 val bmp = decodeScaledBitmapFromFile(
                     path = resolvedImagePath,
                     maxDimPx = max(targetW, targetH),
@@ -1242,6 +1294,10 @@ object WallpaperMediaManager {
                     if (!bmp.isRecycled) bmp.recycle()
                 }
             }
+        } else if (wm != null && isVideoSource && nextLock.isVideoType() &&
+            liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)
+        ) {
+            runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
         }
 
         cleanupOrphanedFiles(

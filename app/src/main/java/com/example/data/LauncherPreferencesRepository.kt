@@ -45,7 +45,9 @@ import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
 import com.example.model.SurfaceStyleId
 import com.example.model.WallpaperHubState
+import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WallpaperTarget
 import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
@@ -220,6 +222,10 @@ class LauncherPreferencesRepository(
         val HOME_WALLPAPER_SPEC_JSON = stringPreferencesKey("home_wallpaper_spec_json")
         val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
         val WALLPAPER_HUB_STATE_JSON = stringPreferencesKey("wallpaper_hub_state_json")
+        val PHOTO_SHUFFLE_TARGET = stringPreferencesKey("photo_shuffle_target")
+        val VIDEO_SHUFFLE_TARGET = stringPreferencesKey("video_shuffle_target")
+        val HOME_DIRECT_OVERRIDE_URI = stringPreferencesKey("home_direct_override_uri")
+        val LOCK_DIRECT_OVERRIDE_URI = stringPreferencesKey("lock_direct_override_uri")
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
         val BACK_TAP_ENABLED = booleanPreferencesKey("back_tap_enabled")
         val BACK_TAP_TOLERANCE = stringPreferencesKey("back_tap_tolerance")
@@ -514,9 +520,35 @@ class LauncherPreferencesRepository(
             lockWallpaperSpec = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec(),
-            wallpaperHubState = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
-                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
-            } ?: WallpaperHubState(),
+            wallpaperHubState = run {
+                val parsedHub = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                    runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
+                } ?: WallpaperHubState()
+                val photoTarget = prefs[Keys.PHOTO_SHUFFLE_TARGET]
+                    ?.let { WallpaperTarget.fromStored(it) }
+                    ?: parsedHub.resolvedPhotoShuffleTarget()
+                val videoTarget = prefs[Keys.VIDEO_SHUFFLE_TARGET]
+                    ?.let { WallpaperTarget.fromStored(it) }
+                    ?: parsedHub.resolvedVideoShuffleTarget()
+                parsedHub.copy(
+                    photoShuffleTarget = photoTarget.name,
+                    videoShuffleTarget = videoTarget.name,
+                )
+            },
+            photoShuffleTarget = prefs[Keys.PHOTO_SHUFFLE_TARGET]
+                ?.let { WallpaperTarget.fromStored(it) }
+                ?: prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                    runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.resolvedPhotoShuffleTarget()
+                }
+                ?: WallpaperTarget.BOTH,
+            videoShuffleTarget = prefs[Keys.VIDEO_SHUFFLE_TARGET]
+                ?.let { WallpaperTarget.fromStored(it) }
+                ?: prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                    runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.resolvedVideoShuffleTarget()
+                }
+                ?: WallpaperTarget.BOTH,
+            homeDirectOverrideUri = prefs[Keys.HOME_DIRECT_OVERRIDE_URI]?.takeIf { it.isNotBlank() },
+            lockDirectOverrideUri = prefs[Keys.LOCK_DIRECT_OVERRIDE_URI]?.takeIf { it.isNotBlank() },
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
@@ -1082,9 +1114,24 @@ class LauncherPreferencesRepository(
                 EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
             )
             prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
+            val sanitizedHub = parsed.wallpaperHubState.sanitized()
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.homeWallpaperSpec)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.lockWallpaperSpec)
-            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(parsed.wallpaperHubState.sanitized())
+            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(sanitizedHub)
+            prefs[Keys.PHOTO_SHUFFLE_TARGET] = sanitizedHub.resolvedPhotoShuffleTarget().name
+            prefs[Keys.VIDEO_SHUFFLE_TARGET] = sanitizedHub.resolvedVideoShuffleTarget().name
+            val importedHomeOverride = parsed.homeWallpaperSpec.directOverrideUriOrNull()
+            val importedLockOverride = parsed.lockWallpaperSpec.directOverrideUriOrNull()
+            if (importedHomeOverride != null) {
+                prefs[Keys.HOME_DIRECT_OVERRIDE_URI] = importedHomeOverride
+            } else {
+                prefs.remove(Keys.HOME_DIRECT_OVERRIDE_URI)
+            }
+            if (importedLockOverride != null) {
+                prefs[Keys.LOCK_DIRECT_OVERRIDE_URI] = importedLockOverride
+            } else {
+                prefs.remove(Keys.LOCK_DIRECT_OVERRIDE_URI)
+            }
             prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
@@ -2474,6 +2521,20 @@ class LauncherPreferencesRepository(
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedHome)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedLock)
             prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(resolvedHub)
+            prefs[Keys.PHOTO_SHUFFLE_TARGET] = resolvedHub.resolvedPhotoShuffleTarget().name
+            prefs[Keys.VIDEO_SHUFFLE_TARGET] = resolvedHub.resolvedVideoShuffleTarget().name
+            val homeOverride = resolvedHome.directOverrideUriOrNull()
+            val lockOverride = resolvedLock.directOverrideUriOrNull()
+            if (homeOverride != null) {
+                prefs[Keys.HOME_DIRECT_OVERRIDE_URI] = homeOverride
+            } else {
+                prefs.remove(Keys.HOME_DIRECT_OVERRIDE_URI)
+            }
+            if (lockOverride != null) {
+                prefs[Keys.LOCK_DIRECT_OVERRIDE_URI] = lockOverride
+            } else {
+                prefs.remove(Keys.LOCK_DIRECT_OVERRIDE_URI)
+            }
         }
         WallpaperConfigStore.write(
             context = context,
@@ -2487,6 +2548,56 @@ class LauncherPreferencesRepository(
     suspend fun setWallpaperHubState(hubState: WallpaperHubState) {
         setWallpaperSpecs(hubState = hubState, notifyService = true)
     }
+
+    suspend fun setPhotoShuffleTarget(target: WallpaperTarget) {
+        val currentHub = preferencesFlow.first().wallpaperHubState
+        setWallpaperSpecs(
+            hubState = currentHub.copy(photoShuffleTarget = target.name),
+            notifyService = true,
+        )
+    }
+
+    suspend fun setVideoShuffleTarget(target: WallpaperTarget) {
+        val currentHub = preferencesFlow.first().wallpaperHubState
+        setWallpaperSpecs(
+            hubState = currentHub.copy(videoShuffleTarget = target.name),
+            notifyService = true,
+        )
+    }
+
+    suspend fun setDirectOverrideUri(target: WallpaperTarget, uri: String?) {
+        val normalized = uri?.takeIf { it.isNotBlank() }
+        context.launcherDataStore.edit { prefs ->
+            when (target) {
+                WallpaperTarget.HOME -> if (normalized != null) {
+                    prefs[Keys.HOME_DIRECT_OVERRIDE_URI] = normalized
+                } else {
+                    prefs.remove(Keys.HOME_DIRECT_OVERRIDE_URI)
+                }
+                WallpaperTarget.LOCK -> if (normalized != null) {
+                    prefs[Keys.LOCK_DIRECT_OVERRIDE_URI] = normalized
+                } else {
+                    prefs.remove(Keys.LOCK_DIRECT_OVERRIDE_URI)
+                }
+                WallpaperTarget.BOTH -> {
+                    if (normalized != null) {
+                        prefs[Keys.HOME_DIRECT_OVERRIDE_URI] = normalized
+                        prefs[Keys.LOCK_DIRECT_OVERRIDE_URI] = normalized
+                    } else {
+                        prefs.remove(Keys.HOME_DIRECT_OVERRIDE_URI)
+                        prefs.remove(Keys.LOCK_DIRECT_OVERRIDE_URI)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun WallpaperSlotSpec.directOverrideUriOrNull(): String? =
+        if (!tracksHubSource && (kind == WallpaperKind.PHOTO || kind == WallpaperKind.VIDEO)) {
+            mediaPath?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
 
     suspend fun setHomeDoubleTapAction(action: String) {
         val normalized = action.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }

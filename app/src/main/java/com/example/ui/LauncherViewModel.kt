@@ -2181,6 +2181,130 @@ class LauncherViewModel(
         }
     }
 
+    fun setPhotoShuffleTarget(target: WallpaperTarget) {
+        setShuffleTargetForSource(
+            sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+            target = target,
+        )
+    }
+
+    fun setVideoShuffleTarget(
+        target: WallpaperTarget,
+        onNeedLiveWallpaperActivation: () -> Unit = {},
+    ) {
+        setShuffleTargetForSource(
+            sourceKind = WallpaperSourceKind.VIDEO,
+            target = target,
+            onNeedLiveWallpaperActivation = onNeedLiveWallpaperActivation,
+        )
+    }
+
+    private fun setShuffleTargetForSource(
+        sourceKind: String,
+        target: WallpaperTarget,
+        onNeedLiveWallpaperActivation: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val prefs = sharedPreferencesFlow.first()
+            val weather = weatherStateFlow.value
+            val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
+            val isPhoto = sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
+            val hasMedia = if (isPhoto) {
+                currentHub.photoPoolPaths.isNotEmpty()
+            } else {
+                currentHub.effectiveVideoPaths().isNotEmpty()
+            }
+            val updatedHub = if (isPhoto) {
+                currentHub.copy(
+                    photoShuffleTarget = target.name,
+                    sourceKind = if (hasMedia) WallpaperSourceKind.UPLOADED_PHOTOS else currentHub.sourceKind,
+                )
+            } else {
+                currentHub.copy(
+                    videoShuffleTarget = target.name,
+                    sourceKind = if (hasMedia) WallpaperSourceKind.VIDEO else currentHub.sourceKind,
+                )
+            }
+            if (!hasMedia) {
+                if (updatedHub != currentHub) {
+                    prefsRepository.setWallpaperHubState(updatedHub)
+                }
+                return@launch
+            }
+
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = sourceKind,
+                target = target,
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+            )
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weather,
+                currentHome = homeForSync,
+                currentLock = lockForSync,
+                prefsRepository = prefsRepository,
+            )
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+            if (!isPhoto) {
+                val homeLive = withContext(Dispatchers.Default) {
+                    WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+                }
+                val lockLive = withContext(Dispatchers.Default) {
+                    WallpaperMediaManager.isLockScreenLiveWallpaperActive(appContext)
+                }
+                val requiresLive = WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
+                    homeIsVideo = target.appliesTo(WallpaperTarget.HOME),
+                    lockIsVideo = target.appliesTo(WallpaperTarget.LOCK),
+                    isHomeLiveActive = homeLive,
+                    isLockLiveActive = lockLive,
+                )
+                interactionStateFlow.update { it.copy(isVeilLiveWallpaperActive = homeLive) }
+                if (requiresLive) onNeedLiveWallpaperActivation()
+            }
+        }
+    }
+
+    fun pickDirectMediaForSlot(
+        target: WallpaperTarget,
+        uri: Uri,
+        onNeedLiveWallpaperActivation: () -> Unit = {},
+    ) {
+        if (target == WallpaperTarget.BOTH) return
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = sharedPreferencesFlow.first()
+            val result = runCatching {
+                WallpaperMediaManager.importDirectMediaForTarget(
+                    context = appContext,
+                    uri = uri,
+                    target = target,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_applied)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+            if (result?.needsLiveWallpaperActivation == true) {
+                onNeedLiveWallpaperActivation()
+            }
+        }
+    }
+
     fun pickPhotosForWallpaper(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
@@ -2188,82 +2312,55 @@ class LauncherViewModel(
             val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val baseHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
-            if (uris.size == 1) {
-                val draft = WallpaperMediaManager.importPhotoDraft(appContext, uris.first())
-                if (draft != null && draft.mediaPath != null) {
-                    val windowInfo = TwilightScheduleResolver.resolveSolarWindowForState(
-                        weatherState = weather,
-                        cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
-                        cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
-                    )
-                    val score = draft.brightnessScore ?: WallpaperBrightnessScorer.DEFAULT_BRIGHTNESS_SCORE
-                    val updatedHub = baseHub.copy(
-                        sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
-                        photoPoolPaths = listOf(draft.mediaPath),
-                        photoPoolNames = listOf(draft.displayName),
-                        photoBrightnessScores = mapOf(draft.mediaPath to score),
-                        activePhotoIndex = 0,
-                        isPhotoPinned = true,
-                        lastSolarWindowKey = windowInfo.windowKey,
-                    )
-                    prefsRepository.setWallpaperHubState(updatedHub)
-                    SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            pendingWallpaperDraft = draft,
-                        )
-                    }
-                } else {
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
-                        )
-                    }
-                }
-            } else {
-                val imported = WallpaperMediaManager.importMultiPhotoPool(appContext, uris)
-                if (imported.paths.isEmpty()) {
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
-                        )
-                    }
-                    return@launch
-                }
-                val (initialIdx, windowInfo) = WallpaperShuffleResolver.pickInitialIndexForCurrentWindow(
-                    paths = imported.paths,
-                    brightnessScores = imported.brightnessScores,
-                    weatherState = weather,
-                    cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
-                    cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
-                    daySplitPercent = baseHub.dayNightSplitPercent,
-                )
-                val updatedHub = baseHub.copy(
-                    sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
-                    photoPoolPaths = imported.paths,
-                    photoPoolNames = imported.names,
-                    photoBrightnessScores = imported.brightnessScores,
-                    activePhotoIndex = initialIdx,
-                    isPhotoPinned = imported.paths.size <= 1,
-                    lastSolarWindowKey = windowInfo.windowKey,
-                )
-                prefsRepository.setWallpaperHubState(updatedHub)
-                SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-                val firstDraft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
-                    context = appContext,
-                    mediaPath = imported.paths[initialIdx],
-                    displayName = updatedHub.activeSourceSummary(),
-                    tracksHubSource = true,
-                )
+            val target = baseHub.resolvedPhotoShuffleTarget()
+            val imported = WallpaperMediaManager.importMultiPhotoPool(appContext, uris)
+            if (imported.paths.isEmpty()) {
                 interactionStateFlow.update {
                     it.copy(
                         isWallpaperBusy = false,
-                        pendingWallpaperDraft = firstDraft,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
                     )
                 }
+                return@launch
+            }
+            val (initialIdx, windowInfo) = WallpaperShuffleResolver.pickInitialIndexForCurrentWindow(
+                paths = imported.paths,
+                brightnessScores = imported.brightnessScores,
+                weatherState = weather,
+                cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
+                cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
+                daySplitPercent = baseHub.dayNightSplitPercent,
+            )
+            val updatedHub = baseHub.copy(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                photoPoolPaths = imported.paths,
+                photoPoolNames = imported.names,
+                photoBrightnessScores = imported.brightnessScores,
+                activePhotoIndex = initialIdx,
+                isPhotoPinned = imported.paths.size <= 1,
+                lastSolarWindowKey = windowInfo.windowKey,
+            )
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                target = target,
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = true,
+            )
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weather,
+                currentHome = homeForSync,
+                currentLock = lockForSync,
+                prefsRepository = prefsRepository,
+            )
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    statusMessage = appContext.getString(R.string.wallpaper_status_applied),
+                )
             }
         }
     }
@@ -2333,13 +2430,19 @@ class LauncherViewModel(
                 lastSolarWindowKey = currentHub.lastSolarWindowKey ?: windowInfo.windowKey,
             )
             if (updatedHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
-                val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+                val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                    sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                    target = updatedHub.resolvedPhotoShuffleTarget(),
+                    homeSpec = prefs.homeWallpaperSpec,
+                    lockSpec = prefs.lockWallpaperSpec,
+                    overrideDirect = false,
+                )
                 WallpaperMediaManager.syncTrackingSlotsWithHub(
                     context = appContext,
                     hubState = updatedHub,
                     weatherState = weather,
                     currentHome = homeForSync,
-                    currentLock = prefs.lockWallpaperSpec,
+                    currentLock = lockForSync,
                     prefsRepository = prefsRepository,
                 )
             } else {
@@ -2438,13 +2541,19 @@ class LauncherViewModel(
                 activePhotoIndex = index,
                 isPhotoPinned = true,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                target = updatedHub.resolvedPhotoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = updatedHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
@@ -2461,13 +2570,19 @@ class LauncherViewModel(
                 state = currentHub,
                 weatherState = weather,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                target = nextHub.resolvedPhotoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = nextHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, nextHub, weather)
@@ -2491,37 +2606,22 @@ class LauncherViewModel(
                 state = switchedHub,
                 weatherState = weather,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                target = updatedHub.resolvedPhotoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = updatedHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-        }
-    }
-
-    fun applyActiveSavedPhotoAsStaticDraft() {
-        viewModelScope.launch {
-            val prefs = sharedPreferencesFlow.first()
-            val weather = weatherStateFlow.value
-            val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
-            val activePath = currentHub.activePhotoPath() ?: return@launch
-            val updatedHub = currentHub.copy(
-                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
-            )
-            prefsRepository.setWallpaperHubState(updatedHub)
-            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-            val draft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
-                context = appContext,
-                mediaPath = activePath,
-                displayName = updatedHub.activeSourceSummary(),
-                tracksHubSource = true,
-            )
-            interactionStateFlow.update { it.copy(pendingWallpaperDraft = draft) }
         }
     }
 
@@ -2561,94 +2661,82 @@ class LauncherViewModel(
         pickVideosForWallpaper(listOf(uri))
     }
 
-    fun pickVideosForWallpaper(uris: List<Uri>) {
+    fun pickVideosForWallpaper(
+        uris: List<Uri>,
+        onNeedLiveWallpaperActivation: () -> Unit = {},
+    ) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
             val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val baseHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
-            if (uris.size == 1) {
-                val draft = WallpaperMediaManager.importVideoDraft(appContext, uris.first())
-                if (draft != null && draft.mediaPath != null) {
-                    val windowInfo = TwilightScheduleResolver.resolveSolarWindowForState(
-                        weatherState = weather,
-                        cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
-                        cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
-                    )
-                    val score = draft.brightnessScore ?: WallpaperBrightnessScorer.DEFAULT_BRIGHTNESS_SCORE
-                    val updatedHub = baseHub.copy(
-                        sourceKind = WallpaperSourceKind.VIDEO,
-                        activeVideoPath = draft.mediaPath,
-                        activeVideoName = draft.displayName,
-                        videoPoolPaths = listOf(draft.mediaPath),
-                        videoPoolNames = listOf(draft.displayName),
-                        videoBrightnessScores = mapOf(draft.mediaPath to score),
-                        activeVideoIndex = 0,
-                        isVideoPinned = true,
-                        lastSolarWindowKey = windowInfo.windowKey,
-                    )
-                    prefsRepository.setWallpaperHubState(updatedHub)
-                    SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            pendingWallpaperDraft = draft,
-                        )
-                    }
-                } else {
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
-                        )
-                    }
-                }
-            } else {
-                val imported = WallpaperMediaManager.importMultiVideoPool(appContext, uris)
-                if (imported.paths.isEmpty()) {
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
-                        )
-                    }
-                    return@launch
-                }
-                val (initialIdx, windowInfo) = WallpaperShuffleResolver.pickInitialIndexForCurrentWindow(
-                    paths = imported.paths,
-                    brightnessScores = imported.brightnessScores,
-                    weatherState = weather,
-                    cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
-                    cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
-                    daySplitPercent = baseHub.dayNightSplitPercent,
-                )
-                val updatedHub = baseHub.copy(
-                    sourceKind = WallpaperSourceKind.VIDEO,
-                    activeVideoPath = imported.paths[initialIdx],
-                    activeVideoName = imported.names.getOrNull(initialIdx),
-                    videoPoolPaths = imported.paths,
-                    videoPoolNames = imported.names,
-                    videoBrightnessScores = imported.brightnessScores,
-                    activeVideoIndex = initialIdx,
-                    isVideoPinned = imported.paths.size <= 1,
-                    lastSolarWindowKey = windowInfo.windowKey,
-                )
-                prefsRepository.setWallpaperHubState(updatedHub)
-                SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-                val firstDraft = WallpaperMediaManager.buildVideoDraftFromPath(
-                    context = appContext,
-                    mediaPath = imported.paths[initialIdx],
-                    displayName = updatedHub.activeSourceSummary(),
-                    tracksHubSource = true,
-                )
+            val target = baseHub.resolvedVideoShuffleTarget()
+            val imported = WallpaperMediaManager.importMultiVideoPool(appContext, uris)
+            if (imported.paths.isEmpty()) {
                 interactionStateFlow.update {
                     it.copy(
                         isWallpaperBusy = false,
-                        pendingWallpaperDraft = firstDraft,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
                     )
                 }
+                return@launch
             }
+            val (initialIdx, windowInfo) = WallpaperShuffleResolver.pickInitialIndexForCurrentWindow(
+                paths = imported.paths,
+                brightnessScores = imported.brightnessScores,
+                weatherState = weather,
+                cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
+                cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
+                daySplitPercent = baseHub.dayNightSplitPercent,
+            )
+            val updatedHub = baseHub.copy(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                activeVideoPath = imported.paths[initialIdx],
+                activeVideoName = imported.names.getOrNull(initialIdx),
+                videoPoolPaths = imported.paths,
+                videoPoolNames = imported.names,
+                videoBrightnessScores = imported.brightnessScores,
+                activeVideoIndex = initialIdx,
+                isVideoPinned = imported.paths.size <= 1,
+                lastSolarWindowKey = windowInfo.windowKey,
+            )
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                target = target,
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = true,
+            )
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weather,
+                currentHome = homeForSync,
+                currentLock = lockForSync,
+                prefsRepository = prefsRepository,
+            )
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+            val homeLive = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            val lockLive = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isLockScreenLiveWallpaperActive(appContext)
+            }
+            val requiresLive = WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
+                homeIsVideo = target.appliesTo(WallpaperTarget.HOME),
+                lockIsVideo = target.appliesTo(WallpaperTarget.LOCK),
+                isHomeLiveActive = homeLive,
+                isLockLiveActive = lockLive,
+            )
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = homeLive,
+                    statusMessage = appContext.getString(R.string.wallpaper_status_applied),
+                )
+            }
+            if (requiresLive) onNeedLiveWallpaperActivation()
         }
     }
 
@@ -2718,13 +2806,19 @@ class LauncherViewModel(
                 lastSolarWindowKey = currentHub.lastSolarWindowKey ?: windowInfo.windowKey,
             )
             if (updatedHub.sourceKind == WallpaperSourceKind.VIDEO) {
-                val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+                val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                    sourceKind = WallpaperSourceKind.VIDEO,
+                    target = updatedHub.resolvedVideoShuffleTarget(),
+                    homeSpec = prefs.homeWallpaperSpec,
+                    lockSpec = prefs.lockWallpaperSpec,
+                    overrideDirect = false,
+                )
                 WallpaperMediaManager.syncTrackingSlotsWithHub(
                     context = appContext,
                     hubState = updatedHub,
                     weatherState = weather,
                     currentHome = homeForSync,
-                    currentLock = prefs.lockWallpaperSpec,
+                    currentLock = lockForSync,
                     prefsRepository = prefsRepository,
                 )
             } else {
@@ -2832,13 +2926,19 @@ class LauncherViewModel(
                 activeVideoName = existingNames.getOrNull(index),
                 isVideoPinned = true,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                target = updatedHub.resolvedVideoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = updatedHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
@@ -2855,13 +2955,19 @@ class LauncherViewModel(
                 state = currentHub,
                 weatherState = weather,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                target = nextHub.resolvedVideoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = nextHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, nextHub, weather)
@@ -2891,13 +2997,19 @@ class LauncherViewModel(
                 state = switchedHub,
                 weatherState = weather,
             )
-            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            val (homeForSync, lockForSync) = applyTargetTrackingForSource(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                target = updatedHub.resolvedVideoShuffleTarget(),
+                homeSpec = prefs.homeWallpaperSpec,
+                lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = false,
+            )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = updatedHub,
                 weatherState = weather,
                 currentHome = homeForSync,
-                currentLock = prefs.lockWallpaperSpec,
+                currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
             SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
@@ -2938,15 +3050,49 @@ class LauncherViewModel(
         }
     }
 
-    private fun ensureTrackingSlotIfNeeded(
+    private fun WallpaperSlotSpec.matchesSourceKind(sourceKind: String): Boolean = when (sourceKind) {
+        WallpaperSourceKind.UPLOADED_PHOTOS -> kind == WallpaperKind.PHOTO
+        WallpaperSourceKind.VIDEO -> kind == WallpaperKind.VIDEO
+        else -> false
+    }
+
+    private fun WallpaperSlotSpec.isDirectOverride(): Boolean =
+        !tracksHubSource && (kind == WallpaperKind.PHOTO || kind == WallpaperKind.VIDEO)
+
+    private fun applyTargetTrackingForSource(
+        sourceKind: String,
+        target: WallpaperTarget,
         homeSpec: WallpaperSlotSpec,
         lockSpec: WallpaperSlotSpec,
-    ): WallpaperSlotSpec =
-        if (homeSpec.tracksHubSource || lockSpec.tracksHubSource) {
-            homeSpec
-        } else {
-            homeSpec.copy(tracksHubSource = true)
+        overrideDirect: Boolean = true,
+    ): Pair<WallpaperSlotSpec, WallpaperSlotSpec> {
+        fun enableIfAllowed(spec: WallpaperSlotSpec): WallpaperSlotSpec =
+            if (!overrideDirect && spec.isDirectOverride()) spec else spec.copy(tracksHubSource = true)
+
+        return when (target) {
+            WallpaperTarget.HOME -> {
+                val nextHome = enableIfAllowed(homeSpec)
+                val nextLock = if (lockSpec.tracksHubSource && lockSpec.matchesSourceKind(sourceKind)) {
+                    lockSpec.copy(tracksHubSource = false)
+                } else {
+                    lockSpec
+                }
+                nextHome to nextLock
+            }
+            WallpaperTarget.LOCK -> {
+                val nextHome = if (homeSpec.tracksHubSource && homeSpec.matchesSourceKind(sourceKind)) {
+                    homeSpec.copy(tracksHubSource = false)
+                } else {
+                    homeSpec
+                }
+                val nextLock = enableIfAllowed(lockSpec)
+                nextHome to nextLock
+            }
+            WallpaperTarget.BOTH -> {
+                enableIfAllowed(homeSpec) to enableIfAllowed(lockSpec)
+            }
         }
+    }
 
     private suspend fun applyEmptyCollectionFallback(
         prefs: LauncherPreferences,
@@ -2957,14 +3103,8 @@ class LauncherViewModel(
         val wasActiveCollection = prefs.wallpaperHubState.sourceKind == emptiedSourceKind
         fun slotUsesEmptiedCollection(spec: WallpaperSlotSpec): Boolean {
             if (spec.mediaPath != null && spec.mediaPath in removedPaths) return true
-            if (!wasActiveCollection) return false
-            return when (emptiedSourceKind) {
-                WallpaperSourceKind.UPLOADED_PHOTOS ->
-                    spec.kind == WallpaperKind.PHOTO
-                WallpaperSourceKind.VIDEO ->
-                    spec.kind == WallpaperKind.VIDEO
-                else -> false
-            }
+            if (!wasActiveCollection || !spec.tracksHubSource) return false
+            return spec.matchesSourceKind(emptiedSourceKind)
         }
 
         val fallbackSpec = WallpaperMediaManager.buildDarkGradientFallbackSpec()
