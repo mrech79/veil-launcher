@@ -14,6 +14,7 @@ import com.squareup.moshi.Moshi
  */
 object WallpaperConfigStore {
     const val ACTION_WALLPAPER_CONFIG_UPDATED = "com.example.ACTION_VEIL_WALLPAPER_CONFIG_UPDATED"
+    const val EXTRA_FORCE_RELOAD = "com.example.EXTRA_FORCE_RELOAD"
     private const val PREFS_NAME = "veil_wallpaper_runtime_config"
     private const val KEY_DUAL_CONFIG_JSON = "dual_config_json"
 
@@ -39,11 +40,20 @@ object WallpaperConfigStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_DUAL_CONFIG_JSON, dualAdapter.toJson(config)).apply()
         if (notifyService) {
-            runCatching {
-                context.sendBroadcast(
-                    Intent(ACTION_WALLPAPER_CONFIG_UPDATED).setPackage(context.packageName),
-                )
-            }
+            broadcastReload(context, forceReload = true)
+        }
+    }
+
+    fun broadcastReload(
+        context: Context,
+        forceReload: Boolean = true,
+    ) {
+        runCatching {
+            context.sendBroadcast(
+                Intent(ACTION_WALLPAPER_CONFIG_UPDATED)
+                    .setPackage(context.packageName)
+                    .putExtra(EXTRA_FORCE_RELOAD, forceReload),
+            )
         }
     }
 }

@@ -323,6 +323,8 @@ internal fun WallpaperOverviewBody(
 
         // 2-Column Photo & Video Collection Cards
         WallpaperSourceSelectorRow(
+            homeSpec = homeSpec,
+            lockSpec = lockSpec,
             hubState = hubState,
             accentColor = accentColor,
             isBusy = isBusy,
@@ -502,8 +504,28 @@ private fun WallpaperDualPreviewRow(
     }
 }
 
+private fun resolveDisplayedCardBadgeAndTarget(
+    isSourceSelected: Boolean,
+    itemCount: Int,
+    configuredTarget: WallpaperTarget,
+    homeMatchesKind: Boolean,
+    lockMatchesKind: Boolean,
+): Pair<Boolean, WallpaperTarget?> {
+    if (isSourceSelected) {
+        return (itemCount > 0) to configuredTarget
+    }
+    return when {
+        homeMatchesKind && lockMatchesKind -> (itemCount > 0) to WallpaperTarget.BOTH
+        homeMatchesKind -> (itemCount > 0) to WallpaperTarget.HOME
+        lockMatchesKind -> (itemCount > 0) to WallpaperTarget.LOCK
+        else -> false to null
+    }
+}
+
 @Composable
 private fun WallpaperSourceSelectorRow(
+    homeSpec: WallpaperSlotSpec,
+    lockSpec: WallpaperSlotSpec,
     hubState: WallpaperHubState,
     accentColor: Color,
     isBusy: Boolean,
@@ -526,6 +548,20 @@ private fun WallpaperSourceSelectorRow(
     val videoCount = hubState.effectiveVideoPaths().size
     val photoTarget = hubState.resolvedPhotoShuffleTarget()
     val videoTarget = hubState.resolvedVideoShuffleTarget()
+    val (showPhotoModeBadge, displayedPhotoTarget) = resolveDisplayedCardBadgeAndTarget(
+        isSourceSelected = isPhotosSelected,
+        itemCount = photoCount,
+        configuredTarget = photoTarget,
+        homeMatchesKind = homeSpec.kind == WallpaperKind.PHOTO,
+        lockMatchesKind = lockSpec.kind == WallpaperKind.PHOTO,
+    )
+    val (showVideoModeBadge, displayedVideoTarget) = resolveDisplayedCardBadgeAndTarget(
+        isSourceSelected = isVideoSelected,
+        itemCount = videoCount,
+        configuredTarget = videoTarget,
+        homeMatchesKind = homeSpec.kind == WallpaperKind.VIDEO,
+        lockMatchesKind = lockSpec.kind == WallpaperKind.VIDEO,
+    )
 
     val onPhotoCardClick = remember(isPhotosSelected, photoCount, onSelectSavedPhotos, onUploadPhoto, onOpenPhotoCollectionManager) {
         {
@@ -558,9 +594,10 @@ private fun WallpaperSourceSelectorRow(
             title = stringResource(R.string.wallpaper_upload_photo),
             icon = Icons.Outlined.PhotoLibrary,
             itemCount = photoCount,
+            showModeBadge = showPhotoModeBadge,
             isSolarShuffle = hubState.isPhotoSolarShuffle,
             selected = isPhotosSelected,
-            selectedTarget = photoTarget,
+            selectedTarget = displayedPhotoTarget,
             accentColor = accentColor,
             enabled = !isBusy,
             onCardClick = onPhotoCardClick,
@@ -583,9 +620,10 @@ private fun WallpaperSourceSelectorRow(
             title = stringResource(R.string.wallpaper_upload_video),
             icon = Icons.Outlined.VideoLibrary,
             itemCount = videoCount,
+            showModeBadge = showVideoModeBadge,
             isSolarShuffle = hubState.isVideoSolarShuffle,
             selected = isVideoSelected,
-            selectedTarget = videoTarget,
+            selectedTarget = displayedVideoTarget,
             accentColor = accentColor,
             enabled = !isBusy,
             onCardClick = onVideoCardClick,
@@ -611,9 +649,10 @@ private fun CollectionSourceCard(
     title: String,
     icon: ImageVector,
     itemCount: Int,
+    showModeBadge: Boolean,
     isSolarShuffle: Boolean,
     selected: Boolean,
-    selectedTarget: WallpaperTarget,
+    selectedTarget: WallpaperTarget?,
     accentColor: Color,
     enabled: Boolean,
     onCardClick: () -> Unit,
@@ -709,7 +748,7 @@ private fun CollectionSourceCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (itemCount > 0) {
+                if (showModeBadge) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -871,7 +910,7 @@ private fun CollectionSourceCard(
 @Composable
 private fun ShuffleTargetChipRow(
     sourceTitle: String,
-    selectedTarget: WallpaperTarget,
+    selectedTarget: WallpaperTarget?,
     accentColor: Color,
     enabled: Boolean,
     testTagPrefix: String,

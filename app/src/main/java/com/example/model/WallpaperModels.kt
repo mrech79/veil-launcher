@@ -447,6 +447,55 @@ data class WallpaperHubState(
         WallpaperSourceKind.VIDEO -> resolvedVideoShuffleTarget()
         else -> WallpaperTarget.BOTH
     }
+
+    /**
+     * Replaces conflicting pinned/target state on the opposing media source when [activeSourceKind]
+     * takes over [activeTarget], instead of stacking stale "Pinned" badges across Home/Lock/Both.
+     */
+    fun clearingConflictingModeFor(
+        activeSourceKind: String,
+        activeTarget: WallpaperTarget,
+    ): WallpaperHubState = when (activeSourceKind) {
+        WallpaperSourceKind.VIDEO -> {
+            val photoTarget = resolvedPhotoShuffleTarget()
+            val nextPhotoPinned = when {
+                activeTarget == WallpaperTarget.BOTH -> false
+                activeTarget == photoTarget -> false
+                else -> isPhotoPinned
+            }
+            val nextPhotoTarget = when {
+                activeTarget == WallpaperTarget.HOME && photoTarget == WallpaperTarget.BOTH ->
+                    WallpaperTarget.LOCK.name
+                activeTarget == WallpaperTarget.LOCK && photoTarget == WallpaperTarget.BOTH ->
+                    WallpaperTarget.HOME.name
+                else -> photoTarget.name
+            }
+            copy(
+                isPhotoPinned = nextPhotoPinned,
+                photoShuffleTarget = nextPhotoTarget,
+            )
+        }
+        WallpaperSourceKind.UPLOADED_PHOTOS -> {
+            val videoTarget = resolvedVideoShuffleTarget()
+            val nextVideoPinned = when {
+                activeTarget == WallpaperTarget.BOTH -> false
+                activeTarget == videoTarget -> false
+                else -> isVideoPinned
+            }
+            val nextVideoTarget = when {
+                activeTarget == WallpaperTarget.HOME && videoTarget == WallpaperTarget.BOTH ->
+                    WallpaperTarget.LOCK.name
+                activeTarget == WallpaperTarget.LOCK && videoTarget == WallpaperTarget.BOTH ->
+                    WallpaperTarget.HOME.name
+                else -> videoTarget.name
+            }
+            copy(
+                isVideoPinned = nextVideoPinned,
+                videoShuffleTarget = nextVideoTarget,
+            )
+        }
+        else -> this
+    }
     val isPhotoSolarShuffle: Boolean
         get() = photoPoolPaths.size > 1 && !isPhotoPinned
 
@@ -817,6 +866,9 @@ object WallpaperShuffleResolver {
             activePhotoIndex = nextIdx,
             isPhotoPinned = count <= 1,
             lastSolarWindowKey = windowInfo.windowKey,
+        ).clearingConflictingModeFor(
+            activeSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+            activeTarget = synced.resolvedPhotoShuffleTarget(),
         )
     }
 
@@ -857,6 +909,9 @@ object WallpaperShuffleResolver {
             activeVideoName = videoNames.getOrNull(nextIdx),
             isVideoPinned = count <= 1,
             lastSolarWindowKey = windowInfo.windowKey,
+        ).clearingConflictingModeFor(
+            activeSourceKind = WallpaperSourceKind.VIDEO,
+            activeTarget = synced.resolvedVideoShuffleTarget(),
         )
     }
 

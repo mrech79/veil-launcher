@@ -1209,6 +1209,32 @@ object WallpaperMediaManager {
         )
     }
 
+    internal fun resolveValidVideoFile(rawPath: String?): File? {
+        if (rawPath.isNullOrBlank()) return null
+        if (rawPath.startsWith("content://", ignoreCase = true) ||
+            rawPath.startsWith("android.resource://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val normalized = if (rawPath.startsWith("file://", ignoreCase = true)) {
+            runCatching { Uri.parse(rawPath).path }.getOrNull() ?: return null
+        } else {
+            rawPath
+        }
+        if (normalized.isBlank()) return null
+        return File(normalized).takeIf { it.exists() && it.isFile && it.length() > 0L }
+    }
+
+    internal fun resolveValidVideoPath(
+        hubState: WallpaperHubState,
+        preferredPath: String? = null,
+    ): String? {
+        resolveValidVideoFile(preferredPath)?.let { return it.absolutePath }
+        resolveValidVideoFile(hubState.activeVideoPoolPath())?.let { return it.absolutePath }
+        return hubState.effectiveVideoPaths()
+            .firstNotNullOfOrNull { candidate -> resolveValidVideoFile(candidate)?.absolutePath }
+    }
+
     suspend fun syncTrackingSlotsWithHub(
         context: Context,
         hubState: WallpaperHubState,
@@ -1218,9 +1244,23 @@ object WallpaperMediaManager {
         prefsRepository: LauncherPreferencesRepository,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val sanitizedHub = hubState.sanitized()
-        val isVideoSource = sanitizedHub.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
-        val resolvedVideoPath = if (isVideoSource) sanitizedHub.activeVideoPoolPath() else null
+        val rawSanitizedHub = hubState.sanitized()
+        val isVideoSource = rawSanitizedHub.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
+        val resolvedVideoPath = if (isVideoSource) resolveValidVideoPath(rawSanitizedHub) else null
+        val sanitizedHub = if (isVideoSource && resolvedVideoPath != null && rawSanitizedHub.activeVideoPath != resolvedVideoPath) {
+            val matchedIndex = rawSanitizedHub.effectiveVideoPaths().indexOf(resolvedVideoPath)
+            rawSanitizedHub.copy(
+                activeVideoPath = resolvedVideoPath,
+                activeVideoIndex = if (matchedIndex >= 0) matchedIndex else rawSanitizedHub.activeVideoIndex,
+                activeVideoName = if (matchedIndex >= 0) {
+                    rawSanitizedHub.effectiveVideoNames().getOrNull(matchedIndex)
+                } else {
+                    rawSanitizedHub.activeVideoName
+                },
+            )
+        } else {
+            rawSanitizedHub
+        }
         val resolvedImagePath = if (!isVideoSource) sanitizedHub.activeImagePath() else null
         val resolvedName = sanitizedHub.activeSourceSummary()
 
@@ -1259,17 +1299,26 @@ object WallpaperMediaManager {
 
         val nextHome = updateSlot(WallpaperTarget.HOME, currentHome)
         val nextLock = updateSlot(WallpaperTarget.LOCK, currentLock)
+
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
+        if (wm != null && isVideoSource && nextLock.isVideoType() &&
+            liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)
+        ) {
+            runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
+        }
+
         prefsRepository.setWallpaperSpecs(
             homeSpec = nextHome,
             lockSpec = nextLock,
             hubState = sanitizedHub,
-            notifyService = true,
+            notifyService = !isVideoSource,
         )
 
-        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
-        val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
-        val (targetW, targetH) = computeTargetWallpaperSize(context)
-        if (wm != null && resolvedImagePath != null) {
+        if (isVideoSource) {
+            WallpaperConfigStore.broadcastReload(context, forceReload = true)
+        } else if (wm != null && resolvedImagePath != null) {
+            val (targetW, targetH) = computeTargetWallpaperSize(context)
             val lockIsLiveVideo = nextLock.isVideoType() && liveServiceAlreadyActive
             val updateHomeStatic = nextHome != currentHome &&
                 nextHome.kind == WallpaperKind.PHOTO &&
@@ -1294,10 +1343,6 @@ object WallpaperMediaManager {
                     if (!bmp.isRecycled) bmp.recycle()
                 }
             }
-        } else if (wm != null && isVideoSource && nextLock.isVideoType() &&
-            liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)
-        ) {
-            runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
         }
 
         cleanupOrphanedFiles(

@@ -1655,11 +1655,7 @@ class MainActivity : ComponentActivity() {
             onShufflePhotos = viewModel::shufflePhotoCollection,
             onClearSavedPhotos = viewModel::clearSavedUploadedPhotos,
             onPickVideoUri = viewModel::pickVideoForWallpaper,
-            onPickVideoUris = { uris ->
-                viewModel.pickVideosForWallpaper(uris) {
-                    launchSystemLiveWallpaperChooser()
-                }
-            },
+            onPickVideoUris = viewModel::pickVideosForWallpaper,
             onAppendVideoUris = viewModel::appendVideosToCollection,
             onSelectSavedVideos = viewModel::selectSavedVideos,
             onSelectVideoFromCollection = viewModel::selectVideoFromCollection,
@@ -1672,11 +1668,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             onSetPhotoShuffleTarget = viewModel::setPhotoShuffleTarget,
-            onSetVideoShuffleTarget = { target ->
-                viewModel.setVideoShuffleTarget(target) {
-                    launchSystemLiveWallpaperChooser()
-                }
-            },
+            onSetVideoShuffleTarget = viewModel::setVideoShuffleTarget,
             onSetDayNightSplitPercent = viewModel::setDayNightSplitPercent,
             onSetTwilightOffsetMinutes = viewModel::setTwilightOffsetMinutes,
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,

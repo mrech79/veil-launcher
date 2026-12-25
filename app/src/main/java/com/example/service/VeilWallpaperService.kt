@@ -42,7 +42,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
@@ -138,17 +137,34 @@ class VeilWallpaperService : WallpaperService() {
 
         private val configUpdateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED) {
+                if (intent?.action != WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED) return
+                val forceReload = intent.getBooleanExtra(WallpaperConfigStore.EXTRA_FORCE_RELOAD, true)
+                val reloadTask = Runnable {
                     isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                     if (canRenderActively()) {
                         pendingSpecRefresh = false
-                        refreshActiveSpec(forceReload = true)
+                        refreshActiveSpec(forceReload = forceReload)
                     } else {
                         pendingSpecRefresh = true
                         if (!isScreenCurrentlyInteractive()) {
                             hardStopRendering()
+                        } else {
+                            val (nextSpec, _) = resolveSpecForCurrentState()
+                            if (nextSpec.kind == WallpaperKind.VIDEO) {
+                                cancelStaticDimmingRefresh()
+                                lastStaticNightDimmingStrength = -1f
+                                synchronized(renderLock) {
+                                    recycleBitmaps()
+                                }
+                            }
                         }
                     }
+                }
+                val handler = renderHandler
+                if (handler != null) {
+                    handler.post(reloadTask)
+                } else {
+                    reloadTask.run()
                 }
             }
         }
@@ -465,20 +481,25 @@ class VeilWallpaperService : WallpaperService() {
         }
 
         private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec) {
-            val videoFile = spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-
-            if (videoFile != null && spec.kind == WallpaperKind.VIDEO) {
+            if (spec.kind == WallpaperKind.VIDEO) {
                 cancelStaticDimmingRefresh()
+                lastStaticNightDimmingStrength = -1f
                 releaseMediaPlayer()
                 synchronized(renderLock) {
                     recycleBitmaps()
                 }
-                if (startVideoPlayback(videoFile.absolutePath, spec.fitMode)) {
+                val videoPath = WallpaperMediaManager.resolveValidVideoPath(
+                    hubState = activeHubState,
+                    preferredPath = spec.mediaPath,
+                )
+                if (videoPath != null && startVideoPlayback(videoPath, spec.fitMode)) {
                     return
                 }
+                drawStaticCurrentSurface()
+                return
             }
 
-            if (spec.kind == WallpaperKind.PHOTO && spec.mediaPath != null) {
+            if (spec.kind == WallpaperKind.PHOTO && !spec.mediaPath.isNullOrBlank()) {
                 releaseMediaPlayer()
                 val nextBitmap = decodeEngineWallpaperBitmap(spec.mediaPath, spec.fitMode)
                 var outgoingStatic: Bitmap?
@@ -493,6 +514,7 @@ class VeilWallpaperService : WallpaperService() {
             }
 
             cancelStaticDimmingRefresh()
+            lastStaticNightDimmingStrength = -1f
             releaseMediaPlayer()
             synchronized(renderLock) {
                 recycleBitmaps()
@@ -501,13 +523,14 @@ class VeilWallpaperService : WallpaperService() {
         }
 
         private fun startVideoPlayback(path: String, fitMode: String): Boolean {
+            val validFile = WallpaperMediaManager.resolveValidVideoFile(path) ?: return false
             val surface = runCatching { surfaceHolder.surface }.getOrNull()
             if (surface == null || !surface.isValid) return false
 
             return runCatching {
                 val player = MediaPlayer()
                 player.setSurface(surface)
-                player.setDataSource(path)
+                player.setDataSource(validFile.absolutePath)
                 player.isLooping = true
                 player.setVolume(0f, 0f)
                 player.setVideoScalingMode(

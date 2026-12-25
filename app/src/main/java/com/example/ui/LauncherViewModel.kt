@@ -2190,21 +2190,16 @@ class LauncherViewModel(
         )
     }
 
-    fun setVideoShuffleTarget(
-        target: WallpaperTarget,
-        onNeedLiveWallpaperActivation: () -> Unit = {},
-    ) {
+    fun setVideoShuffleTarget(target: WallpaperTarget) {
         setShuffleTargetForSource(
             sourceKind = WallpaperSourceKind.VIDEO,
             target = target,
-            onNeedLiveWallpaperActivation = onNeedLiveWallpaperActivation,
         )
     }
 
     private fun setShuffleTargetForSource(
         sourceKind: String,
         target: WallpaperTarget,
-        onNeedLiveWallpaperActivation: () -> Unit = {},
     ) {
         viewModelScope.launch {
             val prefs = sharedPreferencesFlow.first()
@@ -2214,18 +2209,22 @@ class LauncherViewModel(
             val hasMedia = if (isPhoto) {
                 currentHub.photoPoolPaths.isNotEmpty()
             } else {
-                currentHub.effectiveVideoPaths().isNotEmpty()
+                WallpaperMediaManager.resolveValidVideoPath(currentHub) != null
             }
             val updatedHub = if (isPhoto) {
                 currentHub.copy(
                     photoShuffleTarget = target.name,
                     sourceKind = if (hasMedia) WallpaperSourceKind.UPLOADED_PHOTOS else currentHub.sourceKind,
-                )
+                ).let { hub ->
+                    if (hasMedia) hub.clearingConflictingModeFor(WallpaperSourceKind.UPLOADED_PHOTOS, target) else hub
+                }
             } else {
                 currentHub.copy(
                     videoShuffleTarget = target.name,
                     sourceKind = if (hasMedia) WallpaperSourceKind.VIDEO else currentHub.sourceKind,
-                )
+                ).let { hub ->
+                    if (hasMedia) hub.clearingConflictingModeFor(WallpaperSourceKind.VIDEO, target) else hub
+                }
             }
             if (!hasMedia) {
                 if (updatedHub != currentHub) {
@@ -2239,6 +2238,7 @@ class LauncherViewModel(
                 target = target,
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
@@ -2253,17 +2253,7 @@ class LauncherViewModel(
                 val homeLive = withContext(Dispatchers.Default) {
                     WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
                 }
-                val lockLive = withContext(Dispatchers.Default) {
-                    WallpaperMediaManager.isLockScreenLiveWallpaperActive(appContext)
-                }
-                val requiresLive = WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
-                    homeIsVideo = target.appliesTo(WallpaperTarget.HOME),
-                    lockIsVideo = target.appliesTo(WallpaperTarget.LOCK),
-                    isHomeLiveActive = homeLive,
-                    isLockLiveActive = lockLive,
-                )
                 interactionStateFlow.update { it.copy(isVeilLiveWallpaperActive = homeLive) }
-                if (requiresLive) onNeedLiveWallpaperActivation()
             }
         }
     }
@@ -2341,6 +2331,9 @@ class LauncherViewModel(
                 activePhotoIndex = initialIdx,
                 isPhotoPinned = imported.paths.size <= 1,
                 lastSolarWindowKey = windowInfo.windowKey,
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                activeTarget = target,
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
@@ -2542,13 +2535,16 @@ class LauncherViewModel(
                 sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
                 activePhotoIndex = index,
                 isPhotoPinned = true,
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                activeTarget = currentHub.resolvedPhotoShuffleTarget(),
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
                 target = updatedHub.resolvedPhotoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
@@ -2577,7 +2573,7 @@ class LauncherViewModel(
                 target = nextHub.resolvedPhotoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
@@ -2607,13 +2603,16 @@ class LauncherViewModel(
             val updatedHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
                 state = switchedHub,
                 weatherState = weather,
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                activeTarget = switchedHub.resolvedPhotoShuffleTarget(),
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
                 target = updatedHub.resolvedPhotoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
@@ -2663,10 +2662,7 @@ class LauncherViewModel(
         pickVideosForWallpaper(listOf(uri))
     }
 
-    fun pickVideosForWallpaper(
-        uris: List<Uri>,
-        onNeedLiveWallpaperActivation: () -> Unit = {},
-    ) {
+    fun pickVideosForWallpaper(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
@@ -2702,6 +2698,9 @@ class LauncherViewModel(
                 activeVideoIndex = initialIdx,
                 isVideoPinned = imported.paths.size <= 1,
                 lastSolarWindowKey = windowInfo.windowKey,
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.VIDEO,
+                activeTarget = target,
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.VIDEO,
@@ -2722,15 +2721,6 @@ class LauncherViewModel(
             val homeLive = withContext(Dispatchers.Default) {
                 WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
             }
-            val lockLive = withContext(Dispatchers.Default) {
-                WallpaperMediaManager.isLockScreenLiveWallpaperActive(appContext)
-            }
-            val requiresLive = WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
-                homeIsVideo = target.appliesTo(WallpaperTarget.HOME),
-                lockIsVideo = target.appliesTo(WallpaperTarget.LOCK),
-                isHomeLiveActive = homeLive,
-                isLockLiveActive = lockLive,
-            )
             interactionStateFlow.update {
                 it.copy(
                     isWallpaperBusy = false,
@@ -2738,7 +2728,6 @@ class LauncherViewModel(
                     statusMessage = appContext.getString(R.string.wallpaper_status_applied),
                 )
             }
-            if (requiresLive) onNeedLiveWallpaperActivation()
         }
     }
 
@@ -2919,21 +2908,29 @@ class LauncherViewModel(
             val existingPaths = currentHub.effectiveVideoPaths()
             val existingNames = currentHub.effectiveVideoNames()
             if (index !in existingPaths.indices) return@launch
+            val validPath = WallpaperMediaManager.resolveValidVideoPath(
+                hubState = currentHub,
+                preferredPath = existingPaths[index],
+            ) ?: return@launch
+            val validIdx = existingPaths.indexOf(validPath).takeIf { it >= 0 } ?: index
             val updatedHub = currentHub.copy(
                 sourceKind = WallpaperSourceKind.VIDEO,
                 videoPoolPaths = existingPaths,
                 videoPoolNames = existingNames,
-                activeVideoIndex = index,
-                activeVideoPath = existingPaths[index],
-                activeVideoName = existingNames.getOrNull(index),
+                activeVideoIndex = validIdx,
+                activeVideoPath = validPath,
+                activeVideoName = existingNames.getOrNull(validIdx),
                 isVideoPinned = true,
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.VIDEO,
+                activeTarget = currentHub.resolvedVideoShuffleTarget(),
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.VIDEO,
                 target = updatedHub.resolvedVideoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
@@ -2957,22 +2954,37 @@ class LauncherViewModel(
                 state = currentHub,
                 weatherState = weather,
             )
+            val validPath = WallpaperMediaManager.resolveValidVideoPath(nextHub) ?: return@launch
+            val safeHub = if (nextHub.activeVideoPath != validPath) {
+                val matchedIdx = nextHub.effectiveVideoPaths().indexOf(validPath)
+                nextHub.copy(
+                    activeVideoPath = validPath,
+                    activeVideoIndex = if (matchedIdx >= 0) matchedIdx else nextHub.activeVideoIndex,
+                    activeVideoName = if (matchedIdx >= 0) {
+                        nextHub.effectiveVideoNames().getOrNull(matchedIdx)
+                    } else {
+                        nextHub.activeVideoName
+                    },
+                )
+            } else {
+                nextHub
+            }
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.VIDEO,
-                target = nextHub.resolvedVideoShuffleTarget(),
+                target = safeHub.resolvedVideoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
-                hubState = nextHub,
+                hubState = safeHub,
                 weatherState = weather,
                 currentHome = homeForSync,
                 currentLock = lockForSync,
                 prefsRepository = prefsRepository,
             )
-            SolarShuffleScheduler.syncSchedule(appContext, nextHub, weather)
+            SolarShuffleScheduler.syncSchedule(appContext, safeHub, weather)
         }
     }
 
@@ -2995,16 +3007,30 @@ class LauncherViewModel(
                 activeVideoPath = existingPaths[safeIdx],
                 activeVideoName = existingNames.getOrNull(safeIdx),
             )
-            val updatedHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
+            val rotatedHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
                 state = switchedHub,
                 weatherState = weather,
+            )
+            val validPath = WallpaperMediaManager.resolveValidVideoPath(rotatedHub) ?: return@launch
+            val matchedIdx = rotatedHub.effectiveVideoPaths().indexOf(validPath)
+            val updatedHub = rotatedHub.copy(
+                activeVideoPath = validPath,
+                activeVideoIndex = if (matchedIdx >= 0) matchedIdx else rotatedHub.activeVideoIndex,
+                activeVideoName = if (matchedIdx >= 0) {
+                    rotatedHub.effectiveVideoNames().getOrNull(matchedIdx)
+                } else {
+                    rotatedHub.activeVideoName
+                },
+            ).clearingConflictingModeFor(
+                activeSourceKind = WallpaperSourceKind.VIDEO,
+                activeTarget = rotatedHub.resolvedVideoShuffleTarget(),
             )
             val (homeForSync, lockForSync) = applyTargetTrackingForSource(
                 sourceKind = WallpaperSourceKind.VIDEO,
                 target = updatedHub.resolvedVideoShuffleTarget(),
                 homeSpec = prefs.homeWallpaperSpec,
                 lockSpec = prefs.lockWallpaperSpec,
-                overrideDirect = false,
+                overrideDirect = true,
             )
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,

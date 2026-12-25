@@ -154,7 +154,7 @@ internal fun WallpaperCollectionManagerModal(
         },
     )
     val countLabel = formatCollectionCount(kind = kind, count = itemPaths.size)
-    val modeLabel = if (itemPaths.isEmpty()) {
+    val modeLabel = if (itemPaths.isEmpty() || !isCollectionActive) {
         null
     } else if (isSolarShuffle) {
         stringResource(R.string.wallpaper_mode_solar_shuffle)
@@ -426,7 +426,7 @@ internal fun WallpaperCollectionManagerModal(
                                         brightnessScore = score,
                                         isDaySection = true,
                                         isActive = isCurrentItem,
-                                        isPinned = !isSolarShuffle,
+                                        isPinned = isCollectionActive && !isSolarShuffle,
                                         accentColor = accentColor,
                                         enabled = !isBusy,
                                         index = originalIndex,
@@ -464,7 +464,7 @@ internal fun WallpaperCollectionManagerModal(
                                         brightnessScore = score,
                                         isDaySection = false,
                                         isActive = isCurrentItem,
-                                        isPinned = !isSolarShuffle,
+                                        isPinned = isCollectionActive && !isSolarShuffle,
                                         accentColor = accentColor,
                                         enabled = !isBusy,
                                         index = originalIndex,
