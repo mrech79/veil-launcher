@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -505,20 +504,20 @@ private fun WallpaperDualPreviewRow(
 }
 
 private fun resolveDisplayedCardBadgeAndTarget(
-    isSourceSelected: Boolean,
     itemCount: Int,
-    configuredTarget: WallpaperTarget,
-    homeMatchesKind: Boolean,
-    lockMatchesKind: Boolean,
+    homeTracksSource: Boolean,
+    lockTracksSource: Boolean,
 ): Pair<Boolean, WallpaperTarget?> {
-    if (isSourceSelected) {
-        return (itemCount > 0) to configuredTarget
+    val activeTarget = when {
+        homeTracksSource && lockTracksSource -> WallpaperTarget.BOTH
+        homeTracksSource -> WallpaperTarget.HOME
+        lockTracksSource -> WallpaperTarget.LOCK
+        else -> null
     }
-    return when {
-        homeMatchesKind && lockMatchesKind -> (itemCount > 0) to WallpaperTarget.BOTH
-        homeMatchesKind -> (itemCount > 0) to WallpaperTarget.HOME
-        lockMatchesKind -> (itemCount > 0) to WallpaperTarget.LOCK
-        else -> false to null
+    return if (activeTarget != null && itemCount > 0) {
+        true to activeTarget
+    } else {
+        false to null
     }
 }
 
@@ -542,25 +541,25 @@ private fun WallpaperSourceSelectorRow(
     onRequestDeleteAllVideos: () -> Unit,
     onSelectVideoTarget: (WallpaperTarget) -> Unit,
 ) {
-    val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
-    val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO
+    val homeTracksPhoto = homeSpec.tracksHubSource && homeSpec.kind == WallpaperKind.PHOTO
+    val lockTracksPhoto = lockSpec.tracksHubSource && lockSpec.kind == WallpaperKind.PHOTO
+    val homeTracksVideo = homeSpec.tracksHubSource && homeSpec.kind == WallpaperKind.VIDEO
+    val lockTracksVideo = lockSpec.tracksHubSource && lockSpec.kind == WallpaperKind.VIDEO
+    val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS &&
+        (homeTracksPhoto || lockTracksPhoto)
+    val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO &&
+        (homeTracksVideo || lockTracksVideo)
     val photoCount = hubState.photoPoolPaths.size
     val videoCount = hubState.effectiveVideoPaths().size
-    val photoTarget = hubState.resolvedPhotoShuffleTarget()
-    val videoTarget = hubState.resolvedVideoShuffleTarget()
     val (showPhotoModeBadge, displayedPhotoTarget) = resolveDisplayedCardBadgeAndTarget(
-        isSourceSelected = isPhotosSelected,
         itemCount = photoCount,
-        configuredTarget = photoTarget,
-        homeMatchesKind = homeSpec.kind == WallpaperKind.PHOTO,
-        lockMatchesKind = lockSpec.kind == WallpaperKind.PHOTO,
+        homeTracksSource = homeTracksPhoto,
+        lockTracksSource = lockTracksPhoto,
     )
     val (showVideoModeBadge, displayedVideoTarget) = resolveDisplayedCardBadgeAndTarget(
-        isSourceSelected = isVideoSelected,
         itemCount = videoCount,
-        configuredTarget = videoTarget,
-        homeMatchesKind = homeSpec.kind == WallpaperKind.VIDEO,
-        lockMatchesKind = lockSpec.kind == WallpaperKind.VIDEO,
+        homeTracksSource = homeTracksVideo,
+        lockTracksSource = lockTracksVideo,
     )
 
     val onPhotoCardClick = remember(isPhotosSelected, photoCount, onSelectSavedPhotos, onUploadPhoto, onOpenPhotoCollectionManager) {

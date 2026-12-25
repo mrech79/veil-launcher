@@ -41,7 +41,6 @@ import com.example.ui.rememberIsForegroundInteractive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Renders an interactive or launcher-hosted wallpaper layer inside Compose surfaces
@@ -187,7 +186,7 @@ fun WallpaperSpecCanvas(
 
         WallpaperKind.VIDEO -> {
             val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
-                spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+                WallpaperMediaManager.resolveValidVideoFile(spec.mediaPath)
             }
             var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
                 mutableStateOf(false)

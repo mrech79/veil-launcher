@@ -496,6 +496,57 @@ data class WallpaperHubState(
         }
         else -> this
     }
+
+    /**
+     * Reconciles [sourceKind], shuffle targets, and pinned flags against the actual Home and Lock
+     * slot specs so direct overrides (`tracksHubSource = false`) never leave conflicting pool
+     * badges or "Both" targets active for the overridden screen.
+     */
+    fun reconcilingWithSlots(
+        home: WallpaperSlotSpec,
+        lock: WallpaperSlotSpec,
+    ): WallpaperHubState {
+        val homeTracksPhoto = home.tracksHubSource && home.kind == WallpaperKind.PHOTO
+        val lockTracksPhoto = lock.tracksHubSource && lock.kind == WallpaperKind.PHOTO
+        val homeTracksVideo = home.tracksHubSource && home.kind == WallpaperKind.VIDEO
+        val lockTracksVideo = lock.tracksHubSource && lock.kind == WallpaperKind.VIDEO
+        val anyPhotoTracked = homeTracksPhoto || lockTracksPhoto
+        val anyVideoTracked = homeTracksVideo || lockTracksVideo
+
+        val nextPhotoTarget = when {
+            homeTracksPhoto && lockTracksPhoto -> WallpaperTarget.BOTH.name
+            homeTracksPhoto -> WallpaperTarget.HOME.name
+            lockTracksPhoto -> WallpaperTarget.LOCK.name
+            else -> resolvedPhotoShuffleTarget().name
+        }
+        val nextVideoTarget = when {
+            homeTracksVideo && lockTracksVideo -> WallpaperTarget.BOTH.name
+            homeTracksVideo -> WallpaperTarget.HOME.name
+            lockTracksVideo -> WallpaperTarget.LOCK.name
+            else -> resolvedVideoShuffleTarget().name
+        }
+        val nextSourceKind = when (sourceKind) {
+            WallpaperSourceKind.VIDEO -> when {
+                anyVideoTracked -> WallpaperSourceKind.VIDEO
+                anyPhotoTracked -> WallpaperSourceKind.UPLOADED_PHOTOS
+                else -> WallpaperSourceKind.SYSTEM
+            }
+            WallpaperSourceKind.UPLOADED_PHOTOS -> when {
+                anyPhotoTracked -> WallpaperSourceKind.UPLOADED_PHOTOS
+                anyVideoTracked -> WallpaperSourceKind.VIDEO
+                else -> WallpaperSourceKind.SYSTEM
+            }
+            else -> sourceKind
+        }
+        return copy(
+            sourceKind = nextSourceKind,
+            photoShuffleTarget = nextPhotoTarget,
+            videoShuffleTarget = nextVideoTarget,
+            isPhotoPinned = if (anyPhotoTracked) isPhotoPinned else false,
+            isVideoPinned = if (anyVideoTracked) isVideoPinned else false,
+        )
+    }
+
     val isPhotoSolarShuffle: Boolean
         get() = photoPoolPaths.size > 1 && !isPhotoPinned
 

@@ -2277,6 +2277,10 @@ class LauncherViewModel(
                     prefsRepository = prefsRepository,
                 )
             }.getOrNull()
+            if (result != null) {
+                val updatedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
+                SolarShuffleScheduler.syncSchedule(appContext, updatedHub)
+            }
             val active = withContext(Dispatchers.Default) {
                 WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
             }
@@ -3275,6 +3279,8 @@ class LauncherViewModel(
                 currentLock = prefs.lockWallpaperSpec,
                 prefsRepository = prefsRepository,
             )
+            val updatedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub)
             val active = withContext(Dispatchers.Default) {
                 WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
             }

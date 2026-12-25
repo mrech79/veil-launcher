@@ -42,6 +42,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.io.FileInputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
@@ -104,6 +105,7 @@ class VeilWallpaperService : WallpaperService() {
         private var activeSpec: WallpaperSlotSpec = WallpaperSlotSpec()
         private var activeHubState: WallpaperHubState = WallpaperHubState()
         private var mediaPlayer: MediaPlayer? = null
+        @Volatile private var surfaceLockedForCanvas = false
         private var staticBitmap: Bitmap? = null
         private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val staticNightDimmingPass = AdaptiveNightDimmingCanvasPass()
@@ -220,6 +222,7 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
+            surfaceLockedForCanvas = false
             screenInteractive = powerManager?.isInteractive != false
             isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
             if (isScreenCurrentlyInteractive()) {
@@ -242,7 +245,10 @@ class VeilWallpaperService : WallpaperService() {
                 hardStopRendering()
                 return
             }
-            if (mediaPlayer == null && visible) {
+            // Never call lockHardwareCanvas() while a VIDEO spec is active unless the surface
+            // is already canvas-bound; locking a Surface permanently prevents MediaPlayer from
+            // attaching to it until the system recreates the Surface.
+            if (mediaPlayer == null && visible && (activeSpec.kind != WallpaperKind.VIDEO || surfaceLockedForCanvas)) {
                 drawStaticCurrentSurface()
             }
         }
@@ -266,6 +272,7 @@ class VeilWallpaperService : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             super.onSurfaceDestroyed(holder)
             visible = false
+            surfaceLockedForCanvas = false
             hardStopRendering()
             releaseMediaPlayer()
             synchronized(renderLock) {
@@ -360,8 +367,10 @@ class VeilWallpaperService : WallpaperService() {
                 hardStopRendering()
                 return
             }
+            val shouldForceReload = forceSpecReload ||
+                (activeSpec.kind == WallpaperKind.VIDEO && mediaPlayer == null)
             pendingSpecRefresh = false
-            refreshActiveSpec(forceReload = forceSpecReload)
+            refreshActiveSpec(forceReload = shouldForceReload)
             maybeRotateSolarWindowShuffle()
             if (!canRenderActively()) {
                 hardStopRendering()
@@ -491,11 +500,28 @@ class VeilWallpaperService : WallpaperService() {
                 val videoPath = WallpaperMediaManager.resolveValidVideoPath(
                     hubState = activeHubState,
                     preferredPath = spec.mediaPath,
+                    allowPoolFallback = spec.tracksHubSource,
                 )
-                if (videoPath != null && startVideoPlayback(videoPath, spec.fitMode)) {
+                if (videoPath != null && !surfaceLockedForCanvas && startVideoPlayback(videoPath, spec.fitMode)) {
                     return
                 }
-                drawStaticCurrentSurface()
+                if (videoPath != null && surfaceLockedForCanvas) {
+                    val frameBmp = WallpaperMediaManager.decodeVideoThumbnail(
+                        path = videoPath,
+                        maxDimPx = max(surfaceWidth, surfaceHeight).coerceIn(280, 1080),
+                    )
+                    if (frameBmp != null) {
+                        synchronized(renderLock) {
+                            recycleBitmaps()
+                            staticBitmap = frameBmp
+                        }
+                    }
+                    drawStaticCurrentSurface()
+                    return
+                }
+                if (surfaceHolder.surface?.isValid == true) {
+                    drawStaticCurrentSurface()
+                }
                 return
             }
 
@@ -530,7 +556,9 @@ class VeilWallpaperService : WallpaperService() {
             return runCatching {
                 val player = MediaPlayer()
                 player.setSurface(surface)
-                player.setDataSource(validFile.absolutePath)
+                FileInputStream(validFile).use { fis ->
+                    player.setDataSource(fis.fd)
+                }
                 player.isLooping = true
                 player.setVolume(0f, 0f)
                 player.setVideoScalingMode(
@@ -551,6 +579,8 @@ class VeilWallpaperService : WallpaperService() {
                 player.prepare()
                 if (canRenderActively()) {
                     player.start()
+                } else {
+                    runCatching { player.seekTo(1) }
                 }
                 mediaPlayer = player
                 true
@@ -570,6 +600,7 @@ class VeilWallpaperService : WallpaperService() {
                     holder.lockCanvas()
                 }
             }.getOrNull() ?: return
+            surfaceLockedForCanvas = true
             try {
                 val bmp = staticBitmap
                 if (bmp != null && !bmp.isRecycled) {

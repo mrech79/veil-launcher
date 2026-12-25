@@ -772,11 +772,14 @@ object WallpaperMediaManager {
     ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
         val displayName = resolveDisplayName(context, uri) ?: "Wallpaper video"
         val filePrefix = if (tracksHubSource) "video" else "direct_video"
-        val outFile = File(wallpapersDir(context), "${filePrefix}_${UUID.randomUUID()}.mp4")
+        val ext = resolveVideoFileExtension(context, uri, displayName)
+        val outFile = File(wallpapersDir(context), "${filePrefix}_${UUID.randomUUID()}$ext")
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output ->
                     input.copyTo(output, bufferSize = 64 * 1024)
+                    output.flush()
+                    runCatching { output.fd.sync() }
                 }
             }
             outFile.exists() && outFile.length() > 0L
@@ -855,6 +858,22 @@ object WallpaperMediaManager {
         val path = uri.lastPathSegment.orEmpty().lowercase(java.util.Locale.US)
         val videoExts = listOf(".mp4", ".mov", ".mkv", ".webm", ".3gp", ".m4v")
         return videoExts.any { ext -> name.endsWith(ext) || path.endsWith(ext) }
+    }
+
+    private fun resolveVideoFileExtension(context: Context, uri: Uri, displayName: String): String {
+        val supported = listOf(".mp4", ".mov", ".mkv", ".webm", ".3gp", ".m4v")
+        val lowerName = displayName.lowercase(java.util.Locale.US)
+        supported.firstOrNull { lowerName.endsWith(it) }?.let { return it }
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()?.lowercase(java.util.Locale.US)
+        return when {
+            mime == null -> ".mp4"
+            mime.contains("webm") -> ".webm"
+            mime.contains("quicktime") || mime.contains("mov") -> ".mov"
+            mime.contains("matroska") || mime.contains("mkv") -> ".mkv"
+            mime.contains("3gpp") -> ".3gp"
+            mime.contains("m4v") -> ".m4v"
+            else -> ".mp4"
+        }
     }
 
     /**
@@ -1186,10 +1205,20 @@ object WallpaperMediaManager {
             formattedPhotoForSystem = null
         }
 
-        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
+        val nextHub = if (!draft.tracksHubSource) {
+            storedHub.reconcilingWithSlots(home = nextHome, lock = nextLock)
+        } else {
+            storedHub
+        }
+        prefsRepository.setWallpaperSpecs(
+            homeSpec = nextHome,
+            lockSpec = nextLock,
+            hubState = nextHub,
+            notifyService = true,
+        )
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(nextHome, nextLock, storedHub),
+            keepPaths = collectReferencedPaths(nextHome, nextLock, nextHub),
         )
 
         val homeLiveActive = isVeilLiveWallpaperActive(context)
@@ -1228,8 +1257,10 @@ object WallpaperMediaManager {
     internal fun resolveValidVideoPath(
         hubState: WallpaperHubState,
         preferredPath: String? = null,
+        allowPoolFallback: Boolean = true,
     ): String? {
         resolveValidVideoFile(preferredPath)?.let { return it.absolutePath }
+        if (!allowPoolFallback) return null
         resolveValidVideoFile(hubState.activeVideoPoolPath())?.let { return it.absolutePath }
         return hubState.effectiveVideoPaths()
             .firstNotNullOfOrNull { candidate -> resolveValidVideoFile(candidate)?.absolutePath }
@@ -1362,10 +1393,16 @@ object WallpaperMediaManager {
         val nextHome = if (target == WallpaperTarget.HOME || target == WallpaperTarget.BOTH) cleared else currentHome
         val nextLock = if (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) cleared else currentLock
         val storedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
-        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
+        val nextHub = storedHub.reconcilingWithSlots(home = nextHome, lock = nextLock)
+        prefsRepository.setWallpaperSpecs(
+            homeSpec = nextHome,
+            lockSpec = nextLock,
+            hubState = nextHub,
+            notifyService = true,
+        )
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(nextHome, nextLock, storedHub),
+            keepPaths = collectReferencedPaths(nextHome, nextLock, nextHub),
         )
     }
 

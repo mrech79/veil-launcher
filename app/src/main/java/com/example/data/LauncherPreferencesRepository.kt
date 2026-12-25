@@ -2594,7 +2594,9 @@ class LauncherPreferencesRepository(
 
     private fun WallpaperSlotSpec.directOverrideUriOrNull(): String? =
         if (!tracksHubSource && (kind == WallpaperKind.PHOTO || kind == WallpaperKind.VIDEO)) {
-            mediaPath?.takeIf { it.isNotBlank() }
+            mediaPath?.takeIf {
+                it.isNotBlank() && !it.startsWith("content://", ignoreCase = true)
+            }
         } else {
             null
         }

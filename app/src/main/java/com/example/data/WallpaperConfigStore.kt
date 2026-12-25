@@ -38,7 +38,7 @@ object WallpaperConfigStore {
     ) {
         val config = DualWallpaperConfig(home = home, lock = lock, hubState = hubState)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_DUAL_CONFIG_JSON, dualAdapter.toJson(config)).apply()
+        prefs.edit().putString(KEY_DUAL_CONFIG_JSON, dualAdapter.toJson(config)).commit()
         if (notifyService) {
             broadcastReload(context, forceReload = true)
         }
