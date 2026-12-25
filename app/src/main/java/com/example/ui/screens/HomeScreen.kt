@@ -241,7 +241,6 @@ import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
-import com.example.ui.theme.VeilAmbientBackdropWispsLayer
 import com.example.ui.theme.VeilGenieAnimationSpecs
 import com.example.ui.theme.VeilGenieSmokeFunnelLayer
 import com.example.ui.theme.VeilOvercastBackdropTint
@@ -2536,13 +2535,7 @@ fun HomeScreen(
                         .fillMaxSize()
                         .background(VeilOvercastBackdropTint.copy(alpha = smokeBoxOvercastScrimAlpha))
                         .testTag("smoke_box_overcast_scrim"),
-                ) {
-                    if (isSmokeBoxOpen) {
-                        VeilAmbientBackdropWispsLayer(
-                            alpha = (smokeBoxOvercastScrimAlpha / 0.56f).coerceIn(0f, 1f),
-                        )
-                    }
-                }
+                )
             }
 
             // Entire home orb cluster (main DualActionButton, mini blue Quick Search orb,
@@ -3767,7 +3760,9 @@ fun HomeScreen(
 
         val quickSearchPlumeProgress = quickSearchPlumeProgressAnim.value
         if (isQuickSearchBackdropVisible || quickSearchPlumeProgress > 0.005f) {
-            val quickSearchPlumeTimeSecState = rememberContinuousSmokeTimeSeconds()
+            val quickSearchPlumeTimeSecState = rememberContinuousSmokeTimeSeconds(
+                active = isQuickSearchBackdropVisible || quickSearchPlumeProgress > 0.005f,
+            )
             val screenW = homeScreenSizePx.width.toFloat().coerceAtLeast(1f)
             val screenH = homeScreenSizePx.height.toFloat().coerceAtLeast(1f)
             val quickSearchOrbOriginPx = when {

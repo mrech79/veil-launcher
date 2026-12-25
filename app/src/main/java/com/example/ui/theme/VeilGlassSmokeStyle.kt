@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,10 +68,6 @@ val VeilNotificationOrangeShadow = Color(0xFF3E1200)
 
 // Sheer velvet-charcoal tint layered behind the smoke ribbons and frameless glass stack
 val VeilOvercastBackdropTint = Color(0xFF0E1013)
-
-// Default sheer ambient backdrop wisp colors (warm amber/copper silk for Notification/Message boxes)
-val VeilBackdropWarmWispAccent = Color(0xFFD69E70)
-val VeilBackdropWarmWispSecondary = Color(0xFF384D6B)
 
 // High-contrast luminous cyan-blue smoke palette for Quick Search via the shared VeilGenieSmokeFunnelLayer
 val VeilQuickSearchBlueSmokePalette = VeilGlassSmokePalette(
@@ -121,7 +116,8 @@ val LocalGlassBoxEffectEnabled = compositionLocalOf { true }
 object VeilGenieAnimationSpecs {
     const val OPEN_DURATION_MS = 600
     const val CLOSE_DURATION_MS = 520
-    val OpenEasing = CubicBezierEasing(0.20f, 0.82f, 0.24f, 1.0f)
+    // Exact symmetric reverse of CloseEasing so opening swirls out as smoothly as closing retracts.
+    val OpenEasing = CubicBezierEasing(0.22f, 0.62f, 0.62f, 1.0f)
     val CloseEasing = CubicBezierEasing(0.38f, 0.0f, 0.78f, 0.38f)
 }
 
@@ -524,12 +520,13 @@ fun rememberOrbSmokeRotationPhase(
 @Composable
 fun rememberContinuousSmokeTimeSeconds(
     speedScale: Float = 1f,
+    active: Boolean = true,
 ): State<Double> {
     val isRunning by VeilOrbSmokeAnimationController.isAnimationRunningFlow.collectAsState()
     val elapsedState = remember { mutableDoubleStateOf(0.0) }
 
-    LaunchedEffect(isRunning, speedScale) {
-        if (!isRunning || speedScale <= 0f) return@LaunchedEffect
+    LaunchedEffect(isRunning, active, speedScale) {
+        if (!isRunning || !active || speedScale <= 0f) return@LaunchedEffect
         var lastFrameNanos = 0L
         while (true) {
             withFrameNanos { frameTimeNanos ->
@@ -1119,6 +1116,8 @@ fun VeilGenieSmokeFunnelLayer(
     modifier: Modifier = Modifier,
     elapsedTimeSec: Double = 0.0,
     isSettledOpen: Boolean = false,
+    showAmberPlume: Boolean = palette.isNotificationOrange,
+    amberPlumeTimeSec: Double = elapsedTimeSec,
 ) {
     if (progress <= 0.005f) return
     val p = progress.coerceIn(0f, 1f)
@@ -1162,8 +1161,7 @@ fun VeilGenieSmokeFunnelLayer(
             )
         }
 
-        // 2) Fine wispy silk tendrils curling softly from the orb rim into the lower ribbon fold
-        //    (no glowing fireball core or ember sparks, preserving Screenshot 1's ethereal look).
+        // 2) Fine wispy silk tendrils curling softly from the orb rim into the lower ribbon fold.
         val orbDomeR = 30.dp.toPx()
         val tendrilCount = 4
         val tendrilAlphaScale = plumeVisibility * (0.24f + 0.76f * p)
@@ -1173,7 +1171,7 @@ fun VeilGenieSmokeFunnelLayer(
             val side = if (tIdx % 2 == 0) -1f else 1f
             val baseAngle = -PI.toFloat() * 0.5f + side * (0.22f + (tIdx / 2) * 0.34f)
             val swayPhase = timeSec * (0.62f + (tIdx % 3) * 0.14f) + tIdx * 1.63f
-            val startR = orbDomeR * (0.30f + 0.22f * ((tIdx % 2)))
+            val startR = orbDomeR * (0.30f + 0.22f * (tIdx % 2))
             val startPt = Offset(
                 x = origin.x + cos(baseAngle) * startR,
                 y = origin.y + sin(baseAngle) * startR * 0.65f,
@@ -1211,15 +1209,37 @@ fun VeilGenieSmokeFunnelLayer(
             )
         }
 
-        // 4) Closing vortex helical arcs spiraling the retreating plume smoothly back into the orb.
-        if (isClosing) {
+        // 3) Restored rising amber plume & floating embers layered between the orange swirl
+        //    backdrop and the notification cards / Dismiss All button.
+        if (showAmberPlume && palette.isNotificationOrange) {
+            drawRisingAmberPlumeAndEmbers(
+                orbOrigin = origin,
+                boxBounds = boxBoundsPx,
+                progress = p,
+                visibility = plumeVisibility,
+                elapsedSec = amberPlumeTimeSec.toFloat(),
+            )
+        }
+
+        // 4) Opening & closing vortex helical arcs spiraling out of the orb on open and smoothly
+        //    back into the orb on close.
+        val showSwirlVortex = isClosing || (!isSettledOpen && p > 0.01f && p < 0.99f)
+        if (showSwirlVortex) {
             val plumeStart = Offset(origin.x, (origin.y - 22.dp.toPx()).coerceAtLeast(boxBoundsPx.center.y))
             val funnelTopY = boxBoundsPx.top + boxBoundsPx.height * (0.35f + 0.45f * (1f - p))
             val funnelTopCenter = Offset(boxCenter.x, funnelTopY)
             val neckTopHalfW = boxBoundsPx.width * (0.12f + 0.34f * p) * 1.05f
             val neckBottomHalfW = 18.dp.toPx() * (0.58f + 0.42f * (1f - p))
-            val lightningAlpha = (burstCurve * 0.78f + p * 0.35f).coerceIn(0f, 1f)
-            val vortexAngle = timeSec * 4.2f + (1f - p) * 8.5f
+            val lightningAlpha = if (isClosing) {
+                (burstCurve * 0.78f + p * 0.35f).coerceIn(0f, 1f)
+            } else {
+                (burstCurve * 0.88f).coerceIn(0f, 1f)
+            }
+            val vortexAngle = if (isClosing) {
+                timeSec * 4.2f + (1f - p) * 8.5f
+            } else {
+                timeSec * 4.2f - (1f - p) * 8.5f
+            }
             val ringCount = 3
             val steps = 36
 
@@ -1282,6 +1302,196 @@ fun VeilGenieSmokeFunnelLayer(
                 )
             }
         }
+    }
+}
+
+/**
+ * Draws the rising amber mystic-smoke plume and floating ember sparks emerging from [orbOrigin]
+ * directly behind the active notification stack and Dismiss All pill.
+ */
+private fun DrawScope.drawRisingAmberPlumeAndEmbers(
+    orbOrigin: Offset,
+    boxBounds: Rect,
+    progress: Float,
+    visibility: Float,
+    elapsedSec: Float,
+) {
+    val p = progress.coerceIn(0f, 1f)
+    val safeTime = if (elapsedSec.isFinite()) elapsedSec else 0f
+    val alphaScale = (visibility * (0.28f + 0.72f * p)).coerceIn(0f, 1f)
+    if (alphaScale <= 0.01f || size.width <= 1f || size.height <= 1f) return
+
+    val baseCenterX = orbOrigin.x.coerceIn(0f, size.width)
+    val stackCenterX = boxBounds.center.x.coerceIn(0f, size.width)
+    val baseY = (orbOrigin.y - 8.dp.toPx()).coerceIn(0f, size.height)
+    val fullTopY = (boxBounds.top - 56.dp.toPx()).coerceAtLeast(0f)
+    val spanY = (baseY - fullTopY).coerceAtLeast(120.dp.toPx())
+    val activeSpanY = spanY * (0.22f + 0.78f * p)
+    val stackHalfW = (boxBounds.width * 0.56f).coerceAtLeast(96.dp.toPx())
+
+    // 1) Warm glowing amber column anchoring the plume above the orb behind Dismiss All & cards.
+    val coreCenter = Offset(
+        x = baseCenterX + (stackCenterX - baseCenterX) * 0.35f,
+        y = baseY - activeSpanY * 0.36f,
+    )
+    val coreRadius = maxOf(stackHalfW * 1.15f, activeSpanY * 0.62f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to VeilNotificationAmberHighlight.copy(alpha = 0.24f * alphaScale),
+                0.34f to VeilNotificationOrangeCore.copy(alpha = 0.20f * alphaScale),
+                0.68f to VeilNotificationOrangeDeep.copy(alpha = 0.11f * alphaScale),
+                1.00f to Color.Transparent,
+            ),
+            center = coreCenter,
+            radius = coreRadius,
+        ),
+        radius = coreRadius,
+        center = coreCenter,
+        blendMode = BlendMode.Screen,
+    )
+
+    // Soft bright amber bloom right at the orb neck where the plume escapes.
+    val neckRadius = 68.dp.toPx() * (0.55f + 0.45f * p)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to VeilNotificationAmberGlow.copy(alpha = 0.34f * alphaScale),
+                0.42f to VeilNotificationOrangeCore.copy(alpha = 0.22f * alphaScale),
+                1.00f to Color.Transparent,
+            ),
+            center = Offset(baseCenterX, baseY),
+            radius = neckRadius,
+        ),
+        radius = neckRadius,
+        center = Offset(baseCenterX, baseY),
+        blendMode = BlendMode.Screen,
+    )
+
+    // 2) Rising billowing amber smoke puffs drifting upward along a gentle S-curve.
+    val puffCount = 14
+    for (i in 0 until puffCount) {
+        val periodSec = 4.2f + (i % 4) * 0.95f
+        val rawLife = (safeTime / periodSec) + i * 0.618034f
+        val life = rawLife - kotlin.math.floor(rawLife)
+        if (life > (p * 1.15f + 0.08f)) continue
+
+        val birthFade = (life / 0.14f).coerceIn(0f, 1f)
+        val topFade = (1f - ((life - 0.72f) / 0.28f)).coerceIn(0f, 1f)
+        val lifeAlpha = birthFade * topFade * alphaScale
+        if (lifeAlpha <= 0.01f) continue
+
+        val spreadFraction = (0.14f + 0.86f * life) * (0.45f + 0.55f * p)
+        val laneOffset = ((i * 37 % 100) / 50f - 1f) * stackHalfW * 0.72f * spreadFraction
+        val sway = sin(life * 5.2f + safeTime * 0.55f + i * 1.37f) * 20.dp.toPx() * spreadFraction
+        val cx = baseCenterX + (stackCenterX - baseCenterX) * life + laneOffset + sway
+        val cy = baseY - life * activeSpanY
+        val puffR = (34.dp.toPx() + 56.dp.toPx() * life) * (0.72f + 0.30f * ((i % 3) / 2f))
+
+        // Deep warm underbody for volumetric layering over the silk swirl backdrop.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to VeilNotificationOrangeDeep.copy(alpha = 0.20f * lifeAlpha),
+                    0.56f to VeilNotificationOrangeShadow.copy(alpha = 0.12f * lifeAlpha),
+                    1.00f to Color.Transparent,
+                ),
+                center = Offset(cx + puffR * 0.08f, cy + puffR * 0.14f),
+                radius = puffR * 1.08f,
+            ),
+            radius = puffR * 1.08f,
+            center = Offset(cx + puffR * 0.08f, cy + puffR * 0.14f),
+        )
+
+        // Luminous amber highlight body lifted cleanly with Screen blending.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to VeilNotificationAmberGlow.copy(alpha = 0.18f * lifeAlpha),
+                    0.36f to VeilNotificationAmberHighlight.copy(alpha = 0.16f * lifeAlpha),
+                    0.72f to VeilNotificationOrangeCore.copy(alpha = 0.09f * lifeAlpha),
+                    1.00f to Color.Transparent,
+                ),
+                center = Offset(cx - puffR * 0.10f, cy - puffR * 0.10f),
+                radius = puffR * 0.94f,
+            ),
+            radius = puffR * 0.94f,
+            center = Offset(cx, cy),
+            blendMode = BlendMode.Screen,
+        )
+    }
+
+    // 3) Two sinuous amber smoke spine ribbons weaving upward behind the cards.
+    val ribbonCount = 2
+    for (rIdx in 0 until ribbonCount) {
+        val side = if (rIdx == 0) -1f else 1f
+        val swayA = sin(safeTime * (0.72f + rIdx * 0.16f) + rIdx * 1.9f)
+        val swayB = cos(safeTime * (0.58f + rIdx * 0.14f) + rIdx * 2.7f)
+        val topY = baseY - activeSpanY * (0.86f + rIdx * 0.08f)
+        val ribbonPath = Path().apply {
+            moveTo(baseCenterX + side * 6.dp.toPx(), baseY)
+            cubicTo(
+                x1 = baseCenterX + side * stackHalfW * (0.42f + 0.16f * swayA),
+                y1 = baseY - activeSpanY * 0.28f,
+                x2 = stackCenterX - side * stackHalfW * (0.36f + 0.16f * swayB),
+                y2 = baseY - activeSpanY * 0.64f,
+                x3 = stackCenterX + side * stackHalfW * 0.24f * swayA,
+                y3 = topY,
+            )
+        }
+        drawPath(
+            path = ribbonPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    VeilNotificationAmberHighlight.copy(alpha = 0.20f * alphaScale),
+                    VeilNotificationOrangeCore.copy(alpha = 0.22f * alphaScale),
+                    Color.Transparent,
+                ),
+                startY = topY,
+                endY = baseY,
+            ),
+            style = Stroke(width = (22f - rIdx * 5f).dp.toPx(), cap = StrokeCap.Round),
+            blendMode = BlendMode.Screen,
+        )
+    }
+
+    // 4) Floating glowing ember particles ascending through the amber plume.
+    val emberCount = 22
+    for (e in 0 until emberCount) {
+        val periodSec = 3.1f + (e % 5) * 0.68f
+        val rawLife = (safeTime / periodSec) + e * 0.381966f
+        val life = rawLife - kotlin.math.floor(rawLife)
+        if (life > (p * 1.12f + 0.06f)) continue
+
+        val birthFade = (life / 0.10f).coerceIn(0f, 1f)
+        val topFade = (1f - ((life - 0.74f) / 0.26f)).coerceIn(0f, 1f)
+        val flicker = 0.66f + 0.34f * sin(safeTime * (4.8f + (e % 4) * 1.35f) + e * 2.13f)
+        val emberAlpha = (birthFade * topFade * flicker * alphaScale).coerceIn(0f, 1f)
+        if (emberAlpha <= 0.02f) continue
+
+        val coneSpread = (0.12f + 0.88f * life) * (0.45f + 0.55f * p)
+        val laneSeed = ((e * 53 % 100) / 50f - 1f)
+        val driftX = sin(life * 7.4f + safeTime * (1.1f + (e % 3) * 0.32f) + e * 1.71f) * 16.dp.toPx() * coneSpread
+        val ex = baseCenterX + (stackCenterX - baseCenterX) * life +
+            laneSeed * stackHalfW * 0.92f * coneSpread + driftX
+        val ey = baseY - life * activeSpanY * (0.94f + (e % 3) * 0.08f)
+        val er = (1.35f + (e % 3) * 0.62f).dp.toPx() * (0.78f + 0.28f * (1f - life * 0.45f))
+
+        // Soft warm amber halo
+        drawCircle(
+            color = VeilNotificationOrangeCore.copy(alpha = 0.68f * emberAlpha),
+            radius = er * 3.1f,
+            center = Offset(ex, ey),
+            blendMode = BlendMode.Screen,
+        )
+        // Incandescent pale-gold spark core
+        drawCircle(
+            color = Color(0xFFFFF8E2).copy(alpha = 0.92f * emberAlpha),
+            radius = er,
+            center = Offset(ex, ey),
+            blendMode = BlendMode.Plus,
+        )
     }
 }
 
@@ -1515,8 +1725,9 @@ private class GenieSmokePlumeRenderer {
                 val sCurveX = sin(life * 5.2f + i * 0.9f) * width * 0.18f +
                     cos(elapsedSec * 0.22f + i * 1.7f) * width * 0.08f
                 val spreadX = sideAlt * width * (0.06f + 0.22f * ((i % 4) / 3f))
-                val cx = (width * 0.50f + spreadX + sCurveX) * (if (isClosing) (0.45f + 0.55f * p) else 1f) +
-                    orbOrigin.x * (if (isClosing) (0.55f * (1f - p)) else 0f)
+                val pinchFactor = if (isClosing || p < 0.99f) (0.45f + 0.55f * p) else 1f
+                val cx = (width * 0.50f + spreadX + sCurveX) * pinchFactor +
+                    orbOrigin.x * (1f - pinchFactor)
                 val cy = height * (1.06f - life * 1.18f * activeCrestFrac)
 
                 // Slender angled veil lobes rather than thick round cloud blobs
@@ -1709,11 +1920,12 @@ private class GenieSmokePlumeRenderer {
                 float topLimitY = mix(res.y * 1.04, -res.y * 0.08, crestReach);
                 float topReveal = smoothstep(topLimitY - res.y * 0.14, topLimitY + res.y * 0.12, fragCoord.y);
 
-                // Smoothly pull the full-height ribbons inward toward the orb only while closing.
+                // Smoothly unfold ribbons outward from the orb on open and pinch back inward on close.
                 float boxCenterX = 0.5 * (boxBounds.x + boxBounds.z);
                 float openAnchorX = mix(res.x * 0.50, boxCenterX, 0.18);
-                float closePinch = mix(1.0, 0.36 + 0.64 * smoothstep(0.0, 0.88, prog), closing);
-                float anchorX = mix(openAnchorX, origin.x, closing * (1.0 - smoothstep(0.15, 0.95, prog)) * 0.65);
+                float closePinch = 0.36 + 0.64 * smoothstep(0.0, 0.88, prog);
+                float originPull = (1.0 - smoothstep(0.15, 0.95, prog)) * 0.65;
+                float anchorX = mix(openAnchorX, origin.x, originPull);
 
                 // Tall graceful S-curve centerline flowing from bottom up past the top crest.
                 float rise = time * 0.105;
@@ -1794,9 +2006,9 @@ private class GenieSmokePlumeRenderer {
                     1.0
                 ) * env;
 
-                // Very faint rim connection near the orb when emerging/closing (no bright fireball glow).
+                // Soft rim connection near the orb during both opening emergence and closing retraction.
                 float2 dOrb = (fragCoord - float2(origin.x, origin.y - 8.0 * d)) / (min(res.x, res.y) * 0.24);
-                float orbSoftKiss = exp(-dot(dOrb, dOrb) * 2.2) * (0.28 + 0.34 * closing) *
+                float orbSoftKiss = exp(-dot(dOrb, dOrb) * 2.2) * (0.28 + 0.34 * max(closing, sin(prog * 3.14159265))) *
                     (1.0 - smoothstep(-20.0 * d, 24.0 * d, fragCoord.y - origin.y));
 
                 // Slate-blue shadow wisps peak in the upper center crest and mid-lower folds.
@@ -2109,6 +2321,7 @@ fun VeilGenieTransitionContainer(
     boxBoundsPx: Rect,
     isNotificationOrange: Boolean,
     onExited: () -> Unit = {},
+    showAmberPlume: Boolean = isNotificationOrange,
     content: @Composable (Modifier) -> Unit,
 ) {
     val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
@@ -2154,9 +2367,16 @@ fun VeilGenieTransitionContainer(
         Offset(boxBoundsPx.center.x, boxBoundsPx.bottom + 80f)
     }
 
-    val elapsedTimeSecState = rememberContinuousSmokeTimeSeconds()
     val progress = progressAnim.value
     val isSettledOpen = visible && progress >= 0.99f
+    val elapsedTimeSecState = rememberContinuousSmokeTimeSeconds(
+        active = glassBoxEnabled && (visible || progress > 0.005f),
+    )
+    // Run the amber plume & ember animation clock strictly while the orange notification overlay
+    // is actively open, pausing immediately on close or ACTION_SCREEN_OFF.
+    val amberPlumeTimeSecState = rememberContinuousSmokeTimeSeconds(
+        active = glassBoxEnabled && showAmberPlume && visible,
+    )
     val transform = computeGenieTransform(
         progress = progress,
         isClosing = isClosing,
@@ -2174,6 +2394,8 @@ fun VeilGenieTransitionContainer(
                 palette = palette,
                 elapsedTimeSec = elapsedTimeSecState.value,
                 isSettledOpen = isSettledOpen,
+                showAmberPlume = showAmberPlume,
+                amberPlumeTimeSec = amberPlumeTimeSecState.value,
             )
         }
         if (progress > 0.01f || visible) {
@@ -2189,296 +2411,5 @@ fun VeilGenieTransitionContainer(
                 },
             )
         }
-    }
-}
-
-/**
- * Sheer, whisper-thin atmospheric backdrop wisps drifting gently across the dark charcoal-gray
- * [VeilOvercastBackdropTint] tint whenever the Notification, Message, or Quick Search overlay is
- * open. Uses a very low-contrast AGSL gossamer wisp shader on API 33+ hardware canvases and a
- * feathered Canvas fallback on API < 33 or software canvases so it never competes with the
- * foreground UI or central moving plume. Defaults to warm amber/copper silk tones and accepts
- * custom wisp colors (such as soft blue for Quick Search).
- */
-@Composable
-fun VeilAmbientBackdropWispsLayer(
-    alpha: Float,
-    modifier: Modifier = Modifier,
-    smokeAccentColor: Color = VeilBackdropWarmWispAccent,
-    smokeSecondaryColor: Color = VeilBackdropWarmWispSecondary,
-) {
-    val safeAlpha = alpha.coerceIn(0f, 1f)
-    if (safeAlpha <= 0.005f) return
-
-    val renderer = remember { AmbientBackdropWispsRenderer() }
-    DisposableEffect(renderer) {
-        onDispose { renderer.release() }
-    }
-    val elapsedTimeSecState = rememberContinuousSmokeTimeSeconds(speedScale = 0.42f)
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawIntoCanvas { composeCanvas ->
-            renderer.drawWisps(
-                canvas = composeCanvas.nativeCanvas,
-                width = size.width,
-                height = size.height,
-                elapsedSec = elapsedTimeSecState.value.toFloat(),
-                masterAlpha = safeAlpha,
-                accentColor = smokeAccentColor,
-                secondaryColor = smokeSecondaryColor,
-            )
-        }
-    }
-}
-
-private class AmbientBackdropWispsRenderer {
-    private var runtimeShader: RuntimeShader? = null
-    private var shaderInitFailed = false
-    private val agslPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        isDither = true
-        color = android.graphics.Color.WHITE
-        alpha = 255
-    }
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        isDither = true
-    }
-    private val fallbackMatrix = Matrix()
-    private var cachedAccentColor: Color = Color.Unspecified
-    private var cachedSecondaryColor: Color = Color.Unspecified
-    private var accentWispShader: RadialGradient? = null
-    private var secondaryWispShader: RadialGradient? = null
-
-    fun drawWisps(
-        canvas: android.graphics.Canvas,
-        width: Float,
-        height: Float,
-        elapsedSec: Float,
-        masterAlpha: Float,
-        accentColor: Color,
-        secondaryColor: Color,
-    ) {
-        if (masterAlpha <= 0.005f || width <= 1f || height <= 1f) return
-        val safeTime = if (elapsedSec.isFinite()) elapsedSec else 0f
-
-        if (renderAgslIfSupported(canvas, width, height, safeTime, masterAlpha, accentColor, secondaryColor)) {
-            return
-        }
-        drawCanvasFallback(canvas, width, height, safeTime, masterAlpha, accentColor, secondaryColor)
-    }
-
-    private fun ensureFallbackShaders(
-        accentColor: Color,
-        secondaryColor: Color,
-    ): Pair<RadialGradient, RadialGradient> {
-        val currentAccent = accentWispShader
-        val currentSecondary = secondaryWispShader
-        if (currentAccent != null &&
-            currentSecondary != null &&
-            cachedAccentColor == accentColor &&
-            cachedSecondaryColor == secondaryColor
-        ) {
-            return currentAccent to currentSecondary
-        }
-        cachedAccentColor = accentColor
-        cachedSecondaryColor = secondaryColor
-        val accentHighlight = lerp(accentColor, Color.White, 0.22f)
-        val accentMid = lerp(accentColor, Color.Black, 0.20f)
-        val accentEdge = lerp(accentColor, Color.Black, 0.65f)
-        val createdAccent = RadialGradient(
-            0f,
-            0f,
-            1f,
-            intArrayOf(
-                accentHighlight.copy(alpha = 0.133f).toArgb(),
-                accentMid.copy(alpha = 0.063f).toArgb(),
-                accentEdge.copy(alpha = 0f).toArgb(),
-            ),
-            floatArrayOf(0f, 0.48f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        val secondaryHighlight = lerp(secondaryColor, Color.White, 0.16f)
-        val secondaryMid = lerp(secondaryColor, Color.Black, 0.28f)
-        val secondaryEdge = lerp(secondaryColor, Color.Black, 0.72f)
-        val createdSecondary = RadialGradient(
-            0f,
-            0f,
-            1f,
-            intArrayOf(
-                secondaryHighlight.copy(alpha = 0.118f).toArgb(),
-                secondaryMid.copy(alpha = 0.055f).toArgb(),
-                secondaryEdge.copy(alpha = 0f).toArgb(),
-            ),
-            floatArrayOf(0f, 0.52f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        accentWispShader = createdAccent
-        secondaryWispShader = createdSecondary
-        return createdAccent to createdSecondary
-    }
-
-    private fun renderAgslIfSupported(
-        canvas: android.graphics.Canvas,
-        width: Float,
-        height: Float,
-        elapsedSec: Float,
-        masterAlpha: Float,
-        accentColor: Color,
-        secondaryColor: Color,
-    ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        if (!canvas.isHardwareAccelerated || shaderInitFailed) return false
-
-        val shader = runtimeShader ?: runCatching {
-            RuntimeShader(AGSL_AMBIENT_WISPS_SOURCE)
-        }.getOrNull().also { created ->
-            if (created == null) {
-                shaderInitFailed = true
-            } else {
-                runtimeShader = created
-            }
-        } ?: return false
-
-        return runCatching {
-            shader.setFloatUniform("resolution", width, height)
-            shader.setFloatUniform("time", elapsedSec)
-            shader.setFloatUniform("alpha", masterAlpha.coerceIn(0f, 1f))
-            shader.setFloatUniform(
-                "primaryColor",
-                accentColor.red.coerceIn(0f, 1f),
-                accentColor.green.coerceIn(0f, 1f),
-                accentColor.blue.coerceIn(0f, 1f),
-            )
-            shader.setFloatUniform(
-                "secondaryColor",
-                secondaryColor.red.coerceIn(0f, 1f),
-                secondaryColor.green.coerceIn(0f, 1f),
-                secondaryColor.blue.coerceIn(0f, 1f),
-            )
-            agslPaint.shader = shader
-            canvas.drawRect(0f, 0f, width, height, agslPaint)
-            agslPaint.shader = null
-            true
-        }.getOrElse {
-            agslPaint.shader = null
-            shaderInitFailed = true
-            false
-        }
-    }
-
-    private fun drawCanvasFallback(
-        canvas: android.graphics.Canvas,
-        width: Float,
-        height: Float,
-        elapsedSec: Float,
-        masterAlpha: Float,
-        accentColor: Color,
-        secondaryColor: Color,
-    ) {
-        val (accentShader, secondaryShader) = ensureFallbackShaders(accentColor, secondaryColor)
-        val wispSpecs = 5
-        for (i in 0 until wispSpecs) {
-            val phase = elapsedSec * (0.14f + (i % 3) * 0.04f) + i * 1.42f
-            val cx = width * (0.18f + 0.64f * ((i + 0.5f) / wispSpecs.toFloat()) + 0.08f * sin(phase))
-            val cy = height * (0.16f + 0.68f * ((i * 3 % wispSpecs) / wispSpecs.toFloat()) + 0.07f * cos(phase * 0.85f))
-            val rx = width * (0.42f + 0.14f * sin(phase * 0.7f))
-            val ry = height * (0.12f + 0.05f * cos(phase * 0.9f))
-            val angleDeg = -22f + i * 12f + 6f * sin(phase * 0.5f)
-            val shader = if (i % 2 == 0) accentShader else secondaryShader
-            val alphaByte = ((0.42f + 0.18f * (i % 2)) * masterAlpha * 255f).roundToInt().coerceIn(0, 255)
-            if (alphaByte <= 0) continue
-
-            fallbackPaint.shader = shader
-            fallbackPaint.color = android.graphics.Color.WHITE
-            fallbackPaint.alpha = alphaByte
-            canvas.save()
-            canvas.translate(cx, cy)
-            canvas.rotate(angleDeg)
-            fallbackMatrix.reset()
-            fallbackMatrix.setScale(rx, ry)
-            shader.setLocalMatrix(fallbackMatrix)
-            canvas.drawOval(-rx, -ry, rx, ry, fallbackPaint)
-            canvas.restore()
-            fallbackPaint.shader = null
-        }
-    }
-
-    fun release() {
-        runtimeShader = null
-        accentWispShader = null
-        secondaryWispShader = null
-        cachedAccentColor = Color.Unspecified
-        cachedSecondaryColor = Color.Unspecified
-    }
-
-    companion object {
-        private const val AGSL_AMBIENT_WISPS_SOURCE: String = """
-            uniform float2 resolution;
-            uniform float time;
-            uniform float alpha;
-            uniform float3 primaryColor;
-            uniform float3 secondaryColor;
-
-            float hash12(float2 p) {
-                float3 p3 = fract(float3(p.xyx) * 0.1031);
-                p3 += dot(p3, p3.yzx + 33.33);
-                return fract((p3.x + p3.y) * p3.z);
-            }
-
-            float vnoise(float2 x) {
-                float2 i = floor(x);
-                float2 f = fract(x);
-                float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-                float a = hash12(i);
-                float b = hash12(i + float2(1.0, 0.0));
-                float c = hash12(i + float2(0.0, 1.0));
-                float d = hash12(i + float2(1.0, 1.0));
-                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-            }
-
-            float2 rot(float2 v) {
-                return float2(v.x * 0.80 - v.y * 0.60, v.x * 0.60 + v.y * 0.80);
-            }
-
-            float fbm3(float2 p) {
-                float sum = 0.0;
-                float amp = 0.54;
-                for (int i = 0; i < 3; i++) {
-                    sum += amp * vnoise(p);
-                    p = rot(p) * 2.02 + float2(11.3, 6.7);
-                    amp *= 0.50;
-                }
-                return sum / 0.945;
-            }
-
-            half4 main(float2 fragCoord) {
-                float2 res = max(resolution, float2(1.0));
-                float aspect = res.x / res.y;
-                float2 uv = fragCoord / res;
-                float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5) * 2.6;
-
-                float drift = time * 0.085;
-                float2 w1 = float2(
-                    fbm3(p * 0.95 + float2(drift, -drift * 0.42)),
-                    fbm3(p * 0.95 + float2(4.2 - drift * 0.6, drift * 0.55 + 2.1))
-                );
-                float2 wp = p + (w1 - 0.5) * 1.15;
-
-                // Whisper-thin folded ambient silk wisps harmonizing with the active orb palette
-                float n1 = fbm3(wp * float2(1.45, 1.95) + float2(-drift * 0.72, drift * 0.34 + 1.4));
-                float n2 = fbm3(wp * float2(1.75, 1.25) + float2(drift * 0.54 + 5.7, -drift * 0.30));
-
-                float fold1 = pow(clamp(1.0 - abs(2.0 * n1 - 1.0), 0.0001, 1.0), 3.6);
-                float fold2 = smoothstep(0.46, 0.84, n2);
-                float silk = clamp(fold1 * 0.80 + fold2 * 0.28, 0.0, 1.0);
-
-                // Soft perimeter fade keeping the edges airy and sheer
-                float radialMask = 1.0 - smoothstep(0.36, 0.96, length(float2((uv.x - 0.5) * 1.08, (uv.y - 0.5) * 0.94)));
-                float wispAlpha = silk * (0.34 + 0.66 * radialMask) * 0.11 * clamp(alpha, 0.0, 1.0);
-
-                float3 rgb = mix(secondaryColor, primaryColor, smoothstep(0.30, 0.82, fold1));
-
-                return half4(half3(rgb * wispAlpha), half(wispAlpha));
-            }
-        """
     }
 }
