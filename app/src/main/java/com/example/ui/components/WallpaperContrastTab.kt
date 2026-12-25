@@ -95,6 +95,7 @@ import com.example.wallpaper.GlassPaneRainShader
 import com.example.wallpaper.RainStormBehindGlassCanvas
 import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.TopLuminanceWeatherRules
+import com.example.wallpaper.WallpaperMediaManager
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.wallpaper.glassPaneRainEffect
 import com.example.wallpaper.rememberActiveTopLuminance
@@ -282,6 +283,64 @@ internal fun WallpaperOverviewBody(
         }
     }
 
+    val resolvedHomeVideoPath = remember(
+        homeSpec.kind,
+        homeSpec.mediaPath,
+        homeSpec.tracksHubSource,
+        hubState.activeVideoPath,
+        hubState.videoPoolPaths,
+    ) {
+        if (homeSpec.kind == WallpaperKind.VIDEO) {
+            WallpaperMediaManager.resolveValidVideoPath(
+                hubState = hubState,
+                preferredPath = homeSpec.mediaPath,
+                allowPoolFallback = homeSpec.tracksHubSource,
+            )
+        } else {
+            null
+        }
+    }
+    val resolvedLockVideoPath = remember(
+        lockSpec.kind,
+        lockSpec.mediaPath,
+        lockSpec.tracksHubSource,
+        hubState.activeVideoPath,
+        hubState.videoPoolPaths,
+    ) {
+        if (lockSpec.kind == WallpaperKind.VIDEO) {
+            WallpaperMediaManager.resolveValidVideoPath(
+                hubState = hubState,
+                preferredPath = lockSpec.mediaPath,
+                allowPoolFallback = lockSpec.tracksHubSource,
+            )
+        } else {
+            null
+        }
+    }
+    val lockSharesHomeVideo = resolvedHomeVideoPath != null &&
+        resolvedLockVideoPath != null &&
+        resolvedHomeVideoPath == resolvedLockVideoPath
+    val weatherPreviewSharesActiveVideo = remember(
+        previewBackdropSpec.kind,
+        previewBackdropSpec.mediaPath,
+        previewBackdropSpec.tracksHubSource,
+        resolvedHomeVideoPath,
+        resolvedLockVideoPath,
+        hubState.activeVideoPath,
+        hubState.videoPoolPaths,
+    ) {
+        if (previewBackdropSpec.kind != WallpaperKind.VIDEO) {
+            false
+        } else {
+            val previewPath = WallpaperMediaManager.resolveValidVideoPath(
+                hubState = hubState,
+                preferredPath = previewBackdropSpec.mediaPath,
+                allowPoolFallback = previewBackdropSpec.tracksHubSource,
+            )
+            previewPath != null && (previewPath == resolvedHomeVideoPath || previewPath == resolvedLockVideoPath)
+        }
+    }
+
     val isPreviewAnimating = isScrollSettled
 
     Column(
@@ -314,6 +373,7 @@ internal fun WallpaperOverviewBody(
             weatherOverlayIsPreviewOverride = isPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
+            lockUsesStaticVideoPreview = lockSharesHomeVideo,
             isBusy = isBusy,
             onPickDirectHome = onPickDirectHome,
             onPickDirectLock = onPickDirectLock,
@@ -356,6 +416,7 @@ internal fun WallpaperOverviewBody(
             weatherTimeMeta = weatherTimeMeta,
             isPreviewOverride = isPreviewOverride,
             isPreviewAnimating = isPreviewAnimating,
+            useStaticVideoPreview = weatherPreviewSharesActiveVideo,
             onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
             onCyclePreviewWeather = onCyclePreviewWeather,
             onRequestWeatherPermission = onRequestWeatherPermission,
@@ -455,6 +516,7 @@ private fun WallpaperDualPreviewRow(
     weatherOverlayIsPreviewOverride: Boolean,
     weatherTimeMeta: WeatherOverlayTimeMeta,
     isPreviewAnimating: Boolean,
+    lockUsesStaticVideoPreview: Boolean,
     isBusy: Boolean,
     onPickDirectHome: () -> Unit,
     onPickDirectLock: () -> Unit,
@@ -494,6 +556,7 @@ private fun WallpaperDualPreviewRow(
             accentColor = accentColor,
             isPreviewAnimating = isPreviewAnimating,
             isLockScreen = true,
+            useStaticVideoPreview = lockUsesStaticVideoPreview,
             onClick = if (!isBusy) onPickDirectLock else null,
             onClear = clearLock,
             modifier = Modifier
@@ -992,11 +1055,12 @@ private fun DynamicWeatherEffectsCard(
     weatherTimeMeta: WeatherOverlayTimeMeta,
     isPreviewOverride: Boolean,
     isPreviewAnimating: Boolean,
+    useStaticVideoPreview: Boolean = false,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit,
     onCyclePreviewWeather: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
 ) {
-    val usesVideoSurface = previewBackdropSpec.usesLiveVideoSurface()
+    val usesVideoSurface = previewBackdropSpec.usesLiveVideoSurface() && !useStaticVideoPreview
     val cardCompositingStrategy = if (usesVideoSurface) {
         CompositingStrategy.Auto
     } else {
@@ -1196,6 +1260,7 @@ private fun DynamicWeatherEffectsCard(
                                     hubState = hubState,
                                     weatherState = weatherState,
                                     suppressInternalRainEffect = previewUsesAgslRain,
+                                    useStaticVideoPreview = useStaticVideoPreview,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 if (previewUsesAgslRain) {
@@ -1607,6 +1672,7 @@ private fun WallpaperSlotPreviewCard(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
     isLockScreen: Boolean = false,
+    useStaticVideoPreview: Boolean = false,
     weatherOverlayProfile: WeatherVisualProfile? = null,
     weatherOverlayIsPreviewOverride: Boolean = false,
     weatherTimeMeta: WeatherOverlayTimeMeta = WeatherOverlayTimeMeta(),
@@ -1622,7 +1688,7 @@ private fun WallpaperSlotPreviewCard(
         else -> stringResource(R.string.wallpaper_kind_system)
     }
     val pickContentDescription = stringResource(R.string.wallpaper_preview_pick_cd, title)
-    val usesVideoSurface = spec.usesLiveVideoSurface()
+    val usesVideoSurface = spec.usesLiveVideoSurface() && !useStaticVideoPreview
     val layerCompositingStrategy = if (usesVideoSurface) {
         CompositingStrategy.Auto
     } else {
@@ -1768,6 +1834,7 @@ private fun WallpaperSlotPreviewCard(
                             hubState = hubState,
                             weatherState = weatherState,
                             suppressInternalRainEffect = cardUsesAgslRain,
+                            useStaticVideoPreview = useStaticVideoPreview,
                             modifier = Modifier.fillMaxSize(),
                         )
                         val (cardSunriseMinutes, cardSunsetMinutes) =

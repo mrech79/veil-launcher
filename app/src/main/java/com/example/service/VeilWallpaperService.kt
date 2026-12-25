@@ -386,7 +386,7 @@ class VeilWallpaperService : WallpaperService() {
             runCatching {
                 val mp = mediaPlayer
                 if (mp != null && mediaPlayerPrepared) {
-                    mp.isLooping = true
+                    if (!mp.isLooping) mp.isLooping = true
                     mp.setVolume(0f, 0f)
                     if (!mp.isPlaying) {
                         mp.start()
@@ -521,7 +521,7 @@ class VeilWallpaperService : WallpaperService() {
                     runCatching {
                         val mp = mediaPlayer
                         if (mp != null && mediaPlayerPrepared) {
-                            mp.isLooping = true
+                            if (!mp.isLooping) mp.isLooping = true
                             mp.setVolume(0f, 0f)
                             if (canRenderActively() && !mp.isPlaying) {
                                 mp.start()
@@ -610,9 +610,13 @@ class VeilWallpaperService : WallpaperService() {
                         MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                     },
                 )
-                player.setOnInfoListener { _, what, _ ->
+                player.setOnInfoListener { infoPlayer, what, extra ->
                     if (token == videoGeneration && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                         videoRetryCount = 0
+                        Log.i(
+                            WallpaperMediaManager.VIDEO_DIAG_TAG,
+                            "VeilEngine renderingStart: file=${validFile.name} posMs=${runCatching { infoPlayer.currentPosition }.getOrDefault(-1)} durMs=${runCatching { infoPlayer.duration }.getOrDefault(-1)} isLooping=${runCatching { infoPlayer.isLooping }.getOrDefault(false)} extra=$extra",
+                        )
                     }
                     false
                 }
@@ -620,8 +624,12 @@ class VeilWallpaperService : WallpaperService() {
                     if (token != videoGeneration) return@setOnPreparedListener
                     mediaPlayerPrepared = true
                     runCatching {
-                        prepared.isLooping = true
+                        if (!prepared.isLooping) prepared.isLooping = true
                         prepared.setVolume(0f, 0f)
+                        Log.i(
+                            WallpaperMediaManager.VIDEO_DIAG_TAG,
+                            "VeilEngine prepared: file=${validFile.name} bytes=${validFile.length()} durationMs=${prepared.duration} size=${prepared.videoWidth}x${prepared.videoHeight} isLooping=${prepared.isLooping}",
+                        )
                         if (canRenderActively()) {
                             prepared.start()
                         } else {
@@ -635,19 +643,10 @@ class VeilWallpaperService : WallpaperService() {
                 }
                 player.setOnCompletionListener { completed ->
                     if (token != videoGeneration) return@setOnCompletionListener
-                    Log.w(TAG, "VeilEngine hit completion unexpectedly; restarting loop path=$path")
-                    runCatching {
-                        completed.isLooping = true
-                        completed.setVolume(0f, 0f)
-                        completed.seekTo(0)
-                        if (canRenderActively()) {
-                            completed.start()
-                        }
-                    }.onFailure { throwable ->
-                        Log.e(TAG, "VeilEngine failed to restart completed video: path=$path", throwable)
-                        releaseMediaPlayerOnly()
-                        scheduleVideoRetry(path, fitMode)
-                    }
+                    Log.w(
+                        WallpaperMediaManager.VIDEO_DIAG_TAG,
+                        "VeilEngine onCompletion fired unexpectedly (native looping active): file=${validFile.name} posMs=${runCatching { completed.currentPosition }.getOrDefault(-1)} durMs=${runCatching { completed.duration }.getOrDefault(-1)} isLooping=${runCatching { completed.isLooping }.getOrDefault(false)}",
+                    )
                 }
                 player.setOnErrorListener { _, what, extra ->
                     if (token != videoGeneration) return@setOnErrorListener true

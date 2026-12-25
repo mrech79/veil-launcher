@@ -25,6 +25,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.service.wallpaper.WallpaperService
 import android.util.DisplayMetrics
+import android.util.Log
 import android.util.LruCache
 import android.view.Display
 import android.view.WindowManager
@@ -98,6 +99,7 @@ object WallpaperMediaManager {
     private const val WALLPAPERS_DIR = "wallpapers"
     private const val MAX_MULTI_SELECT_PHOTOS = 50
     private const val MAX_MULTI_SELECT_VIDEOS = 25
+    internal const val VIDEO_DIAG_TAG = "VeilVideoDiag"
 
     private data class ActiveBitmapEntry(
         val key: String,
@@ -807,6 +809,10 @@ object WallpaperMediaManager {
             if (durMs != null && durMs > 0L) {
                 durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
             }
+            Log.i(
+                VIDEO_DIAG_TAG,
+                "importVideoDraft: file=${outFile.name} bytes=${outFile.length()} durationMs=${durMs ?: -1L} size=${dimsLabel ?: "unknown"} tracksHub=$tracksHubSource",
+            )
             val sampleTimeUs = if (durMs != null && durMs >= 1_500L) {
                 minOf(durMs / 3L, 1_500L) * 1_000L
             } else {
@@ -917,6 +923,8 @@ object WallpaperMediaManager {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output ->
                     input.copyTo(output, bufferSize = 64 * 1024)
+                    output.flush()
+                    runCatching { output.fd.sync() }
                 }
             }
             outFile.exists() && outFile.length() > 0L
@@ -925,7 +933,22 @@ object WallpaperMediaManager {
             runCatching { outFile.delete() }
             null
         } else {
+            val durMs = readVideoDurationMs(outFile.absolutePath)
+            Log.i(
+                VIDEO_DIAG_TAG,
+                "importVideoToFile: file=${outFile.name} bytes=${outFile.length()} durationMs=${durMs ?: -1L}",
+            )
             outFile to displayName
+        }
+    }
+
+    private fun readVideoDurationMs(path: String): Long? {
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(path)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        }.getOrNull().also {
+            runCatching { retriever.release() }
         }
     }
 
@@ -972,6 +995,10 @@ object WallpaperMediaManager {
             if (durMs != null && durMs > 0L) {
                 durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
             }
+            Log.i(
+                VIDEO_DIAG_TAG,
+                "buildVideoDraftFromPath: file=${File(mediaPath).name} bytes=${File(mediaPath).length()} durationMs=${durMs ?: -1L} size=${dimsLabel ?: "unknown"}",
+            )
         }.also {
             runCatching { retriever.release() }
         }

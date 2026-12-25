@@ -1,5 +1,6 @@
 package com.example.wallpaper
 
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -71,6 +72,7 @@ fun WallpaperSpecCanvas(
     weatherState: WeatherState = WeatherState.Loading,
     enableAdaptiveNightDimming: Boolean = true,
     suppressInternalRainEffect: Boolean = false,
+    useStaticVideoPreview: Boolean = false,
 ) {
     val context = LocalContext.current
     val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
@@ -206,15 +208,68 @@ fun WallpaperSpecCanvas(
             }
 
             if (videoFile != null && !videoPlaybackFailed) {
-                Box(modifier = modifier.fillMaxSize()) {
-                    key(videoFile.absolutePath) {
-                        LoopingVideoSurface(
-                            videoPath = videoFile.absolutePath,
-                            fitMode = spec.fitMode,
-                            isPlaying = isPlaying,
-                            onPlaybackError = { videoPlaybackFailed = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF05070C)),
+                ) {
+                    if (useStaticVideoPreview) {
+                        val isForegroundInteractive by rememberIsForegroundInteractive()
+                        var previewFrame by remember(videoFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
+                        var previewImageBitmap by remember(videoFile.absolutePath) { mutableStateOf<ImageBitmap?>(null) }
+                        LaunchedEffect(videoFile.absolutePath, maxDecodeDimensionPx, isForegroundInteractive) {
+                            if (!isForegroundInteractive) {
+                                val prev = previewFrame
+                                previewFrame = null
+                                previewImageBitmap = null
+                                if (prev != null && !prev.isRecycled) {
+                                    withFrameNanos {}
+                                    withFrameNanos {}
+                                    prev.recycle()
+                                }
+                                return@LaunchedEffect
+                            }
+                            val decoded = withContext(Dispatchers.IO) {
+                                WallpaperMediaManager.decodeVideoThumbnail(
+                                    path = videoFile.absolutePath,
+                                    maxDimPx = (maxDecodeDimensionPx ?: 512).coerceIn(128, 1080),
+                                )
+                            }
+                            val prev = previewFrame
+                            previewFrame = decoded
+                            previewImageBitmap = decoded?.takeIf { !it.isRecycled }?.asImageBitmap()
+                            if (prev != null && prev !== decoded && !prev.isRecycled) {
+                                withFrameNanos {}
+                                withFrameNanos {}
+                                prev.recycle()
+                            }
+                        }
+                        DisposableEffect(videoFile.absolutePath) {
+                            onDispose {
+                                previewFrame = null
+                                previewImageBitmap = null
+                            }
+                        }
+                        val img = previewImageBitmap
+                        val bmp = previewFrame
+                        if (img != null && bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = img,
+                                contentDescription = spec.displayName,
+                                contentScale = contentScale,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else {
+                        key(videoFile.absolutePath) {
+                            LoopingVideoSurface(
+                                videoPath = videoFile.absolutePath,
+                                fitMode = spec.fitMode,
+                                isPlaying = isPlaying,
+                                onPlaybackError = { videoPlaybackFailed = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                     if (enableAdaptiveNightDimming && activeBrightnessScore != null) {
                         AdaptiveNightDimmingOverlay(
@@ -464,7 +519,7 @@ private class VideoPreviewController(
         if (isDisposed || !isPrepared) return
         val mp = mediaPlayer ?: return
         runCatching {
-            mp.isLooping = true
+            if (!mp.isLooping) mp.isLooping = true
             mp.setVolume(0f, 0f)
             if (shouldPlay && !mp.isPlaying) {
                 mp.start()
@@ -517,9 +572,13 @@ private class VideoPreviewController(
                     onVideoSizeChanged?.invoke(w, h)
                 }
             }
-            player.setOnInfoListener { _, what, _ ->
+            player.setOnInfoListener { infoPlayer, what, extra ->
                 if (token == generation && !isDisposed && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     retryCount = 0
+                    Log.i(
+                        WallpaperMediaManager.VIDEO_DIAG_TAG,
+                        "LoopingVideoSurface renderingStart: file=${file.name} posMs=${runCatching { infoPlayer.currentPosition }.getOrDefault(-1)} durMs=${runCatching { infoPlayer.duration }.getOrDefault(-1)} isLooping=${runCatching { infoPlayer.isLooping }.getOrDefault(false)} extra=$extra",
+                    )
                 }
                 false
             }
@@ -527,8 +586,12 @@ private class VideoPreviewController(
                 if (token != generation || isDisposed) return@setOnPreparedListener
                 isPrepared = true
                 runCatching {
-                    prepared.isLooping = true
+                    if (!prepared.isLooping) prepared.isLooping = true
                     prepared.setVolume(0f, 0f)
+                    Log.i(
+                        WallpaperMediaManager.VIDEO_DIAG_TAG,
+                        "LoopingVideoSurface prepared: file=${file.name} bytes=${file.length()} durationMs=${prepared.duration} size=${prepared.videoWidth}x${prepared.videoHeight} isLooping=${prepared.isLooping}",
+                    )
                     onVideoSizeChanged?.invoke(prepared.videoWidth, prepared.videoHeight)
                     if (shouldPlayProvider()) {
                         prepared.start()
@@ -543,19 +606,10 @@ private class VideoPreviewController(
             }
             player.setOnCompletionListener { completed ->
                 if (token != generation || isDisposed) return@setOnCompletionListener
-                Log.w(VIDEO_LOG_TAG, "LoopingVideoSurface hit completion; restarting loop path=$videoPath")
-                runCatching {
-                    completed.isLooping = true
-                    completed.setVolume(0f, 0f)
-                    completed.seekTo(0)
-                    if (shouldPlayProvider()) {
-                        completed.start()
-                    }
-                }.onFailure { throwable ->
-                    Log.e(VIDEO_LOG_TAG, "LoopingVideoSurface completion restart failed: path=$videoPath", throwable)
-                    releasePlayerOnly()
-                    scheduleRetry()
-                }
+                Log.w(
+                    WallpaperMediaManager.VIDEO_DIAG_TAG,
+                    "LoopingVideoSurface onCompletion fired unexpectedly (native looping active): file=${file.name} posMs=${runCatching { completed.currentPosition }.getOrDefault(-1)} durMs=${runCatching { completed.duration }.getOrDefault(-1)} isLooping=${runCatching { completed.isLooping }.getOrDefault(false)}",
+                )
             }
             player.setOnErrorListener { _, what, extra ->
                 if (token != generation || isDisposed) return@setOnErrorListener true
