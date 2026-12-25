@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
@@ -82,7 +83,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -91,7 +91,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -148,12 +147,35 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+/**
+ * Shared gesture timing and distance constants for both the main orange Veil Orb and the
+ * green Spotify orb so tap, double-tap, 4-way swipe, and long-press-to-fan feel identical.
+ */
+const val ORB_RADIAL_HOLD_TIMEOUT_MS: Long = 260L
+val ORB_SWIPE_THRESHOLD_DP: Dp = 26.dp
+val ORB_MAX_VISUAL_PULL_DP: Dp = 20.dp
+val ORB_SWIPE_FULL_CHARGE_DP: Dp = 72.dp
+const val ORB_SPOTIFY_SETTINGS_SLOT_ID: String = "__spotify_orb_settings__"
+
 private enum class ActionButtonDirection {
     NONE,
     UP,
     LEFT,
     DOWN,
     RIGHT,
+}
+
+private fun resolveOrbSwipeDirection(
+    drag: Offset,
+    thresholdPx: Float,
+): ActionButtonDirection {
+    val dist = hypot(drag.x, drag.y)
+    if (dist < thresholdPx) return ActionButtonDirection.NONE
+    return if (abs(drag.y) >= abs(drag.x)) {
+        if (drag.y < 0f) ActionButtonDirection.UP else ActionButtonDirection.DOWN
+    } else {
+        if (drag.x < 0f) ActionButtonDirection.LEFT else ActionButtonDirection.RIGHT
+    }
 }
 
 private sealed interface ActionButtonCenterState {
@@ -262,9 +284,9 @@ fun DualActionButton(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val swipeThresholdPx = with(density) { 26.dp.toPx() }
-    val maxVisualPullPx = with(density) { 20.dp.toPx() }
-    val swipeFullChargePx = with(density) { 72.dp.toPx() }
+    val swipeThresholdPx = with(density) { ORB_SWIPE_THRESHOLD_DP.toPx() }
+    val maxVisualPullPx = with(density) { ORB_MAX_VISUAL_PULL_DP.toPx() }
+    val swipeFullChargePx = with(density) { ORB_SWIPE_FULL_CHARGE_DP.toPx() }
 
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
@@ -558,7 +580,7 @@ fun DualActionButton(
                     var releasedEarly = false
                     var firstUpTimeMs = down.uptimeMillis
                     val touchSlop = viewConfiguration.touchSlop
-                    val radialHoldTimeoutMs = 260L
+                    val radialHoldTimeoutMs = ORB_RADIAL_HOLD_TIMEOUT_MS
 
                     val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
                         while (true) {
@@ -715,15 +737,10 @@ fun DualActionButton(
                             fullChargeDistancePx = swipeFullChargePx,
                             density = density.density,
                         )
-                        val nextDirection = if (dist >= swipeThresholdPx) {
-                            if (abs(currentDrag.y) >= abs(currentDrag.x)) {
-                                if (currentDrag.y < 0f) ActionButtonDirection.UP else ActionButtonDirection.DOWN
-                            } else {
-                                if (currentDrag.x < 0f) ActionButtonDirection.LEFT else ActionButtonDirection.RIGHT
-                            }
-                        } else {
-                            ActionButtonDirection.NONE
-                        }
+                        val nextDirection = resolveOrbSwipeDirection(
+                            drag = currentDrag,
+                            thresholdPx = swipeThresholdPx,
+                        )
 
                         if (nextDirection != armedDirection) {
                             armedDirection = nextDirection
@@ -1238,6 +1255,14 @@ sealed interface OrbRadialSlotItem {
         override val isDefault: Boolean = false,
     ) : OrbRadialSlotItem {
         override val isConfigured: Boolean get() = playlist != null
+    }
+
+    data class SettingsSlot(
+        override val slotId: String = ORB_SPOTIFY_SETTINGS_SLOT_ID,
+        override val label: String,
+    ) : OrbRadialSlotItem {
+        override val isDefault: Boolean = false
+        override val isConfigured: Boolean = true
     }
 }
 
@@ -1910,51 +1935,83 @@ fun MiniGlassSmokeOrb(
 
 /**
  * Amber-green Spotify smoke orb matching the blue Quick Search orb diameter (46.dp) and
- * icon stroke weight, wired to tap, optional double-tap, press-and-hold 6-slot radial fan
- * (260ms), and a unified 500ms stationary hold-to-drag unlock with a light haptic tick so
- * normal swipes never accidentally reposition the orb.
+ * icon stroke weight, mirroring [DualActionButton]'s exact interaction model:
+ * - Single tap (`1-TAP`), optional double-tap (`2-TAP`), and 4-way swipe (`UP`/`LEFT`/`DOWN`/`RIGHT`).
+ * - Long-press (`ORB_RADIAL_HOLD_TIMEOUT_MS` = 260ms) opens the radial fan (Settings + 6 playlists)
+ *   with the same [ActionButtonHapticController] impulses as the main Veil Orb.
+ * - Explicit Move mode (`isMoveMode`) toggled from Orb Settings / Options (no long-press-to-move).
  */
 @Composable
 fun SpotifySmokeOrb(
     isRadialMenuOpen: Boolean,
-    isDragging: Boolean,
     hasDoubleTapAction: Boolean,
+    isMoveMode: Boolean = false,
+    hapticFeedbackEnabled: Boolean = true,
+    sharedHapticController: ActionButtonHapticController? = null,
     onTap: () -> Unit,
     onDoubleTap: () -> Unit,
+    onSwipeUp: () -> Unit = {},
+    onSwipeLeft: () -> Unit = {},
+    onSwipeDown: () -> Unit = {},
+    onSwipeRight: () -> Unit = {},
     onRadialStart: (originInRootPx: Offset, openInTapMode: Boolean) -> Unit,
     onRadialMove: (pointerInRootPx: Offset) -> Unit,
     onRadialEnd: (committed: Boolean) -> Unit,
+    onRepositionDeltaOffsetPx: (Offset) -> Unit = {},
+    onRepositionDraggingChanged: (Boolean) -> Unit = {},
+    onRepositionDragEnd: () -> Unit = {},
+    onConfirmMoveMode: () -> Unit = {},
     modifier: Modifier = Modifier,
     size: Dp = SECONDARY_ORB_SIZE_DP,
-    onDragStart: (() -> Unit)? = null,
-    onDragDelta: ((Offset) -> Unit)? = null,
-    onDragEnd: (() -> Unit)? = null,
-    onDragCancel: (() -> Unit)? = null,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val ownedHapticController = remember(context, sharedHapticController) {
+        if (sharedHapticController == null) ActionButtonHapticController(context) else null
+    }
+    DisposableEffect(ownedHapticController) {
+        onDispose { ownedHapticController?.release() }
+    }
+    val hapticController = sharedHapticController ?: ownedHapticController!!
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val swipeThresholdPx = with(density) { ORB_SWIPE_THRESHOLD_DP.toPx() }
+    val maxVisualPullPx = with(density) { ORB_MAX_VISUAL_PULL_DP.toPx() }
+    val swipeFullChargePx = with(density) { ORB_SWIPE_FULL_CHARGE_DP.toPx() }
+
+    val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
+    var isSwiping by remember { mutableStateOf(false) }
+    var isRepositionDragging by remember { mutableStateOf(false) }
+    var isRadialActive by remember { mutableStateOf(false) }
+    var orbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
     val latestTap by rememberUpdatedState(onTap)
     val latestDoubleTap by rememberUpdatedState(onDoubleTap)
     val latestHasDoubleTap by rememberUpdatedState(hasDoubleTapAction)
+    val latestSwipeUp by rememberUpdatedState(onSwipeUp)
+    val latestSwipeLeft by rememberUpdatedState(onSwipeLeft)
+    val latestSwipeDown by rememberUpdatedState(onSwipeDown)
+    val latestSwipeRight by rememberUpdatedState(onSwipeRight)
     val latestIsRadialMenuOpen by rememberUpdatedState(isRadialMenuOpen)
     val latestRadialStart by rememberUpdatedState(onRadialStart)
     val latestRadialMove by rememberUpdatedState(onRadialMove)
     val latestRadialEnd by rememberUpdatedState(onRadialEnd)
-    val latestOnDragStart by rememberUpdatedState(onDragStart)
-    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
-    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
-    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
-    val enableDrag = onDragDelta != null
+    val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
+    val latestRepositionDraggingChanged by rememberUpdatedState(onRepositionDraggingChanged)
+    val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
+    val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
+    val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
 
-    var orbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var isPressed by remember { mutableStateOf(false) }
     val description = stringResource(R.string.cd_bedtime_spotify_button)
-    val isActive = isRadialMenuOpen || isPressed || isDragging
+    val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
+    val isActive = isRadialMenuOpen || isRadialActive || isSwiping || isSwipeArmed || isMoveMode || isRepositionDragging
 
     val visualScale by animateFloatAsState(
         targetValue = when {
-            isDragging -> 1.16f
-            isRadialMenuOpen -> 0.94f
-            isPressed -> 0.92f
+            isMoveMode -> 1.08f
+            isRadialMenuOpen || isRadialActive -> 0.94f
+            isSwiping || isSwipeArmed -> 0.93f
             else -> 1f
         },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
@@ -1976,40 +2033,99 @@ fun SpotifySmokeOrb(
                     true
                 }
             }
-            .pointerInput(enableDrag) {
-                val radialHoldTimeoutMs = 260L
-                val dragUnlockHoldMs = 500L
+            .pointerInput(isMoveMode) {
+                if (isMoveMode) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var totalDrag = Offset.Zero
+                        var moved = false
+                        var lastRootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(down.position)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val currentRoot = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
+                                val delta = if (currentRoot != null && lastRootPos != null) {
+                                    currentRoot - lastRootPos
+                                } else {
+                                    change.positionChange()
+                                }
+                                if (currentRoot != null) {
+                                    lastRootPos = currentRoot
+                                }
+                                if (delta != Offset.Zero) {
+                                    totalDrag += delta
+                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                                        moved = true
+                                        isRepositionDragging = true
+                                        latestRepositionDraggingChanged(true)
+                                    }
+                                    if (moved) {
+                                        latestRepositionDeltaOffsetPx(delta)
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (moved) {
+                                latestRepositionDraggingChanged(false)
+                            }
+                            isRepositionDragging = false
+                        }
+                        if (moved) {
+                            latestRepositionDragEnd()
+                        } else {
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
+                            latestConfirmMoveMode()
+                        }
+                    }
+                    return@pointerInput
+                }
+
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // Exclusively own touches on the green orb so normal swipes never trigger
-                    // accidental drag/reposition or leak taps to Home.
+                    // Exclusively claim Spotify Orb touches so single/double taps and swipes never leak to Home.
                     down.consume()
-                    isPressed = true
                     var totalDrag = Offset.Zero
                     var movedPastSlop = false
                     var releasedEarly = false
                     var firstUpTimeMs = down.uptimeMillis
-                    var lastLocalPos = down.position
-                    var lastRootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(down.position)
                     val touchSlop = viewConfiguration.touchSlop
+                    val radialHoldTimeoutMs = ORB_RADIAL_HOLD_TIMEOUT_MS
 
                     val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            change.consume()
                             if (!change.pressed) {
-                                releasedEarly = true
-                                firstUpTimeMs = change.uptimeMillis
+                                val releaseDelta = change.positionChange()
+                                if (releaseDelta != Offset.Zero) {
+                                    totalDrag += releaseDelta
+                                }
+                                change.consume()
+                                if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                                    movedPastSlop = true
+                                } else {
+                                    releasedEarly = true
+                                    firstUpTimeMs = change.uptimeMillis
+                                }
                                 break
                             }
                             val delta = change.positionChange()
                             if (delta != Offset.Zero) {
                                 totalDrag += delta
                             }
-                            lastLocalPos = change.position
                             if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
                                 movedPastSlop = true
+                                change.consume()
                                 break
                             }
                         }
@@ -2017,18 +2133,24 @@ fun SpotifySmokeOrb(
                     }
 
                     if (releasedEarly) {
-                        isPressed = false
                         if (latestIsRadialMenuOpen) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
                             latestRadialEnd(false)
                             return@awaitEachGesture
                         }
                         if (!latestHasDoubleTap) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
                             latestTap()
                             return@awaitEachGesture
                         }
 
+                        // 2-Tap is assigned -> match DualActionButton double-tap timing, scoped to the Orb.
                         val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
                         val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
                         val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
@@ -2039,6 +2161,7 @@ fun SpotifySmokeOrb(
                                 if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
                                     candidateDown = nextDown
                                 } else {
+                                    // Consume accidental bounce faster than doubleTapMinTimeMillis.
                                     while (true) {
                                         val bounceEvent = awaitPointerEvent()
                                         val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
@@ -2051,7 +2174,10 @@ fun SpotifySmokeOrb(
                         }
 
                         if (secondDown == null) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
                             latestTap()
                             return@awaitEachGesture
                         }
@@ -2077,133 +2203,151 @@ fun SpotifySmokeOrb(
                             }
                         }
                         if (secondReleasedCleanly) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
                             latestDoubleTap()
                         }
                         return@awaitEachGesture
                     }
 
-                    if (movedPastSlop) {
-                        // Early swipe before the 500ms drag-unlock hold threshold: consume
-                        // without moving the orb.
-                        isPressed = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            change.consume()
-                            if (!change.pressed) break
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    if (earlyOutcome == null) {
-                        // Hold reached 260ms: open the 6-slot radial fan immediately for fast
-                        // selection. If the user keeps holding stationary until 500ms total,
-                        // dismiss the fan, fire a light haptic tick, and unlock repositioning.
-                        isPressed = false
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val originRoot = orbCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
-                            ?: down.position
+                    if (earlyOutcome == null && !movedPastSlop) {
+                        // Press & Hold (>260ms) -> open radial fan matching the main Veil Orb.
+                        isRadialActive = true
+                        armedDirection = ActionButtonDirection.NONE
+                        scope.launch { visualOffset.snapTo(Offset.Zero) }
+                        hapticController.triggerLongPressActivate(enabled = latestHapticEnabled)
+                        val originRoot = orbCoords?.let { coords ->
+                            if (coords.isAttached) coords.boundsInRoot().center else null
+                        } ?: Offset.Zero
                         latestRadialStart(originRoot, false)
-
-                        var releasedInWait = false
-                        var unlockDrag = false
-                        val remainingHoldMs = (dragUnlockHoldMs - radialHoldTimeoutMs).coerceAtLeast(1L)
-
-                        if (enableDrag) {
-                            val phase2Outcome = withTimeoutOrNull(remainingHoldMs) {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    change.consume()
-                                    if (!change.pressed) {
-                                        releasedInWait = true
-                                        break
-                                    }
-                                    val delta = change.positionChange()
-                                    if (delta != Offset.Zero) {
-                                        totalDrag += delta
-                                    }
-                                    lastLocalPos = change.position
-                                    val rootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
-                                        ?: change.position
-                                    lastRootPos = rootPos
-                                    if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                        latestRadialMove(rootPos)
-                                        break
-                                    }
-                                }
-                                true
-                            }
-                            if (phase2Outcome == null) {
-                                unlockDrag = true
-                            }
-                        }
-
-                        if (releasedInWait) {
-                            latestRadialEnd(true)
-                            return@awaitEachGesture
-                        }
-
-                        if (unlockDrag) {
-                            latestRadialEnd(false)
-                            lastRootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(lastLocalPos)
-                                ?: lastRootPos
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnDragStart?.invoke()
-                            var finishedNaturally = false
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        finishedNaturally = true
-                                        break
-                                    }
-                                    val currentRoot = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
-                                    val delta = if (currentRoot != null && lastRootPos != null) {
-                                        currentRoot - lastRootPos
-                                    } else {
-                                        change.positionChange()
-                                    }
-                                    if (currentRoot != null) {
-                                        lastRootPos = currentRoot
-                                    }
-                                    if (delta != Offset.Zero) {
-                                        change.consume()
-                                        latestOnDragDelta?.invoke(delta)
-                                    }
-                                }
-                            } finally {
-                                if (finishedNaturally) {
-                                    latestOnDragEnd?.invoke()
-                                } else {
-                                    (latestOnDragCancel ?: latestOnDragEnd)?.invoke()
-                                }
-                            }
-                            return@awaitEachGesture
-                        }
 
                         var committed = false
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                change.consume()
                                 if (!change.pressed) {
+                                    change.consume()
                                     committed = true
                                     break
                                 }
-                                val rootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
-                                    ?: change.position
+                                val rootPos = orbCoords?.let { coords ->
+                                    if (coords.isAttached) coords.localToRoot(change.position) else null
+                                } ?: change.position
                                 latestRadialMove(rootPos)
+                                change.consume()
                             }
                         } finally {
+                            isRadialActive = false
+                            if (committed) {
+                                hapticController.triggerReleaseSnap(
+                                    enabled = latestHapticEnabled,
+                                    forceCharged = false,
+                                )
+                            } else {
+                                hapticController.resetDrag()
+                            }
                             latestRadialEnd(committed)
                         }
+                        return@awaitEachGesture
+                    }
+
+                    // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture matching DualActionButton.
+                    isSwiping = true
+                    hapticController.resetDrag()
+                    fun updateSwipeFeedback(currentDrag: Offset, stepDeltaPx: Float) {
+                        val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
+                        val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
+                        scope.launch {
+                            visualOffset.snapTo(Offset(clampedX, clampedY))
+                        }
+
+                        val dist = hypot(currentDrag.x, currentDrag.y)
+                        hapticController.onDragMove(
+                            enabled = latestHapticEnabled,
+                            displacementPx = dist,
+                            stepDeltaPx = stepDeltaPx,
+                            fullChargeDistancePx = swipeFullChargePx,
+                            density = density.density,
+                        )
+                        val nextDirection = resolveOrbSwipeDirection(
+                            drag = currentDrag,
+                            thresholdPx = swipeThresholdPx,
+                        )
+
+                        if (nextDirection != armedDirection) {
+                            armedDirection = nextDirection
+                            if (nextDirection != ActionButtonDirection.NONE) {
+                                hapticController.triggerArmDetent(enabled = latestHapticEnabled)
+                            }
+                        }
+                    }
+
+                    updateSwipeFeedback(totalDrag, stepDeltaPx = hypot(totalDrag.x, totalDrag.y))
+
+                    var releasedByUser = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                val releaseDelta = change.positionChange()
+                                if (releaseDelta != Offset.Zero) {
+                                    totalDrag += releaseDelta
+                                    updateSwipeFeedback(
+                                        currentDrag = totalDrag,
+                                        stepDeltaPx = hypot(releaseDelta.x, releaseDelta.y),
+                                    )
+                                }
+                                change.consume()
+                                releasedByUser = true
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                totalDrag += delta
+                                change.consume()
+                                updateSwipeFeedback(
+                                    currentDrag = totalDrag,
+                                    stepDeltaPx = hypot(delta.x, delta.y),
+                                )
+                            }
+                        }
+                    } finally {
+                        isSwiping = false
+                    }
+
+                    val firedDirection = armedDirection
+                    val isShortReleaseTap = releasedByUser &&
+                        firedDirection == ActionButtonDirection.NONE &&
+                        hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
+
+                    armedDirection = ActionButtonDirection.NONE
+                    scope.launch {
+                        visualOffset.animateTo(Offset.Zero, spring())
+                    }
+
+                    if (releasedByUser) {
+                        hapticController.triggerReleaseSnap(
+                            enabled = latestHapticEnabled,
+                            forceCharged = firedDirection != ActionButtonDirection.NONE,
+                        )
                     } else {
-                        isPressed = false
+                        hapticController.resetDrag()
+                    }
+
+                    when (firedDirection) {
+                        ActionButtonDirection.UP -> latestSwipeUp()
+                        ActionButtonDirection.LEFT -> latestSwipeLeft()
+                        ActionButtonDirection.DOWN -> latestSwipeDown()
+                        ActionButtonDirection.RIGHT -> latestSwipeRight()
+                        ActionButtonDirection.NONE -> {
+                            if (isShortReleaseTap) {
+                                latestTap()
+                            }
+                        }
                     }
                 }
             }
@@ -2220,6 +2364,8 @@ fun SpotifySmokeOrb(
             iconSize = 22.dp,
             testTag = null,
             modifier = Modifier.graphicsLayer {
+                translationX = visualOffset.value.x
+                translationY = visualOffset.value.y
                 scaleX = visualScale
                 scaleY = visualScale
             },
@@ -2552,9 +2698,24 @@ fun OrbRadialFanOverlay(
                                 shape = CircleShape,
                             )
                             .clickable { onSelectItem(item) }
-                            .testTag("bedtime_spotify_fan_playlist_$idx"),
+                            .testTag(
+                                when (item) {
+                                    is OrbRadialSlotItem.SettingsSlot -> "bedtime_spotify_fan_settings"
+                                    is OrbRadialSlotItem.PlaylistSlot -> "bedtime_spotify_fan_playlist_${item.slotIndex}"
+                                    is OrbRadialSlotItem.AppSlot -> "bedtime_spotify_fan_app_$idx"
+                                },
+                            ),
                     ) {
                         when (item) {
+                            is OrbRadialSlotItem.SettingsSlot -> {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = item.label,
+                                    tint = if (isTargeted) Color(0xFF10151E) else Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+
                             is OrbRadialSlotItem.PlaylistSlot -> {
                                 MiniOrbMatchedIcon(
                                     icon = MiniOrbIcon.MUSIC_NOTE,
@@ -2630,10 +2791,16 @@ fun OrbRadialFanOverlay(
             // 3) Spotlight title + caption placed cleanly inside safe bounds (flips below when near top)
             if (activeSlot != null && activeItem != null) {
                 val targetTitle = activeItem.label.uppercase()
-                val targetCaption = if (activeItem.isConfigured) {
-                    stringResource(R.string.bedtime_spotify_radial_play_hint)
-                } else {
-                    stringResource(R.string.bedtime_spotify_radial_settings_hint)
+                val targetCaption = when {
+                    activeItem is OrbRadialSlotItem.SettingsSlot -> {
+                        stringResource(R.string.bedtime_spotify_radial_settings_menu_hint)
+                    }
+                    activeItem.isConfigured -> {
+                        stringResource(R.string.bedtime_spotify_radial_play_hint)
+                    }
+                    else -> {
+                        stringResource(R.string.bedtime_spotify_radial_settings_hint)
+                    }
                 }
                 val labelBoxWidthDp = 196.dp
                 val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }

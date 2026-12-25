@@ -161,6 +161,7 @@ private data class InteractionState(
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
     val actionButtonMoveRequestTick: Int = 0,
+    val spotifyOrbMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
     val isMediaPlayerAutoOpened: Boolean = false,
@@ -910,6 +911,7 @@ class LauncherViewModel(
             editingWidgetKey = ui.editingWidgetKey,
             reorderingFolderId = ui.reorderingFolderId,
             actionButtonMoveRequestTick = ui.actionButtonMoveRequestTick,
+            spotifyOrbMoveRequestTick = ui.spotifyOrbMoveRequestTick,
             shadeStage = ui.shadeStage,
             hasContactsPermission = contactBubblesBundle.hasContactsPermission,
             deviceContacts = contactBubblesBundle.deviceContacts,
@@ -4433,6 +4435,17 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 settingsTargetGroupId = null,
                 actionButtonMoveRequestTick = it.actionButtonMoveRequestTick + 1,
+            )
+        }
+    }
+
+    fun requestMoveBedtimeSpotifyOrb() {
+        interactionStateFlow.update {
+            it.copy(
+                isSettingsOpen = false,
+                isBedtimeSpotifySettingsOpen = false,
+                settingsTargetGroupId = null,
+                spotifyOrbMoveRequestTick = it.spotifyOrbMoveRequestTick + 1,
             )
         }
     }

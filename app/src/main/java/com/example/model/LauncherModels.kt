@@ -1924,6 +1924,7 @@ data class LauncherUiState(
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
     val actionButtonMoveRequestTick: Int = 0,
+    val spotifyOrbMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val hasContactsPermission: Boolean = false,
     val deviceContacts: List<DeviceContact> = emptyList(),

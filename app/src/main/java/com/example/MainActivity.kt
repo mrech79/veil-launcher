@@ -1544,6 +1544,7 @@ class MainActivity : ComponentActivity() {
             },
             onClearBedtimeSpotifyPlaylistSlot = viewModel::clearBedtimeSpotifyPlaylistSlot,
             onSwapBedtimeSpotifyPlaylistSlots = viewModel::swapBedtimeSpotifyPlaylistSlots,
+            onMoveBedtimeSpotifyOrbOnHome = viewModel::requestMoveBedtimeSpotifyOrb,
             onResetBedtimeSpotifyOrbPosition = viewModel::resetBedtimeSpotifyOrbPosition,
             onAuthorizeSpotify = onAuthorizeSpotify,
             onToggleWakeUpAlarm = { enabled ->

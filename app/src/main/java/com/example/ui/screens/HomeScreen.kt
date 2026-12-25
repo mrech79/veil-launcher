@@ -531,6 +531,8 @@ fun HomeScreen(
             liveMiniOrbVerticalBias = state.preferences.miniSearchOrbVerticalBias?.coerceIn(0f, 1f)
         }
     }
+    var isSpotifySettingsMenuExpanded by remember { mutableStateOf(false) }
+    var isSpotifyOrbMoveMode by remember { mutableStateOf(false) }
     var isSpotifyOrbDragging by remember { mutableStateOf(false) }
     var rawSpotifyOrbX by remember { mutableFloatStateOf(0f) }
     var rawSpotifyOrbY by remember { mutableFloatStateOf(0f) }
@@ -545,9 +547,10 @@ fun HomeScreen(
     LaunchedEffect(
         state.preferences.bedtimeSpotifyOrbHorizontalBias,
         state.preferences.bedtimeSpotifyOrbVerticalBias,
-        isSpotifyOrbDragging,
+        isSpotifyOrbMoveMode,
     ) {
-        if (!isSpotifyOrbDragging) {
+        if (!isSpotifyOrbMoveMode) {
+            isSpotifyOrbDragging = false
             spotifyOrbSnappedX = false
             spotifyOrbSnappedY = false
             liveSpotifyOrbHorizontalBias = state.preferences.bedtimeSpotifyOrbHorizontalBias?.coerceIn(0f, 1f)
@@ -556,7 +559,18 @@ fun HomeScreen(
     }
     LaunchedEffect(state.actionButtonMoveRequestTick) {
         if (state.actionButtonMoveRequestTick > 0) {
+            isSpotifySettingsMenuExpanded = false
+            isSpotifyOrbMoveMode = false
             isButtonMoveMode = true
+        }
+    }
+    LaunchedEffect(state.spotifyOrbMoveRequestTick) {
+        if (state.spotifyOrbMoveRequestTick > 0) {
+            isButtonSettingsMenuExpanded = false
+            isButtonMoveMode = false
+            isSpotifySettingsMenuExpanded = false
+            dismissBedtimeRadialMenu()
+            isSpotifyOrbMoveMode = true
         }
     }
     var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
@@ -680,6 +694,8 @@ fun HomeScreen(
             dismissBedtimeRadialMenu()
             isButtonSettingsMenuExpanded = false
             isButtonMoveMode = false
+            isSpotifySettingsMenuExpanded = false
+            isSpotifyOrbMoveMode = false
             draggingFolderIdForFan = null
             isFolderDropHoveringButton = false
         } else if (state.expandedContactBubbleId != null || !state.preferences.healthEdgePillEnabled) {
@@ -706,6 +722,8 @@ fun HomeScreen(
             miniOrbSnappedX = false
             miniOrbSnappedY = false
             isSpotifyOrbDragging = false
+            isSpotifyOrbMoveMode = false
+            isSpotifySettingsMenuExpanded = false
             spotifyOrbSnappedX = false
             spotifyOrbSnappedY = false
             miniSearchOrbBoundsInRoot = Rect.Zero
@@ -726,6 +744,8 @@ fun HomeScreen(
     LaunchedEffect(isBedtimeSpotifyVisible) {
         if (!isBedtimeSpotifyVisible) {
             isSpotifyOrbDragging = false
+            isSpotifyOrbMoveMode = false
+            isSpotifySettingsMenuExpanded = false
             spotifyOrbSnappedX = false
             spotifyOrbSnappedY = false
             bedtimeSpotifyBoundsInRoot = Rect.Zero
@@ -739,6 +759,7 @@ fun HomeScreen(
         state.isBedtimeSpotifySettingsOpen,
         isRadialMenuOpen,
         isButtonMoveMode,
+        isSpotifyOrbMoveMode,
         isMiniSearchOrbDragging,
         isSpotifyOrbDragging,
     ) {
@@ -747,6 +768,7 @@ fun HomeScreen(
             state.isBedtimeSpotifySettingsOpen ||
             isRadialMenuOpen ||
             isButtonMoveMode ||
+            isSpotifyOrbMoveMode ||
             isMiniSearchOrbDragging ||
             isSpotifyOrbDragging
         ) {
@@ -921,6 +943,17 @@ fun HomeScreen(
         onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
         isButtonMoveMode = false
     }
+    BackHandler(enabled = isSpotifySettingsMenuExpanded) {
+        isSpotifySettingsMenuExpanded = false
+    }
+    BackHandler(enabled = isSpotifyOrbMoveMode) {
+        val finalX = liveSpotifyOrbHorizontalBias
+        val finalY = liveSpotifyOrbVerticalBias
+        if (finalX != null && finalY != null) {
+            onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+        }
+        isSpotifyOrbMoveMode = false
+    }
 
     val latestOnDoubleTapEmptySpace by rememberUpdatedState(onDoubleTapEmptySpace)
     val isDoubleTapEnabled = state.preferences.homeDoubleTapAction != HomeDoubleTapAction.NONE
@@ -994,6 +1027,15 @@ fun HomeScreen(
                         edgeHandleActivityTick++
                         if (isBedtimeRadialMenuOpen) {
                             dismissBedtimeRadialMenu()
+                        } else if (isSpotifySettingsMenuExpanded) {
+                            isSpotifySettingsMenuExpanded = false
+                        } else if (isSpotifyOrbMoveMode) {
+                            val finalX = liveSpotifyOrbHorizontalBias
+                            val finalY = liveSpotifyOrbVerticalBias
+                            if (finalX != null && finalY != null) {
+                                onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                            }
+                            isSpotifyOrbMoveMode = false
                         } else if (isButtonSettingsMenuExpanded) {
                             isButtonSettingsMenuExpanded = false
                         } else if (isButtonMoveMode) {
@@ -1070,6 +1112,7 @@ fun HomeScreen(
                 emptySpaceMenuExpanded,
                 isHealthPillExpanded,
                 isButtonMoveMode,
+                isSpotifyOrbMoveMode,
             ) {
                 if (state.editingWidgetKey != null ||
                     isDraggingWidget ||
@@ -1090,7 +1133,8 @@ fun HomeScreen(
                     isBedtimeRadialMenuOpen ||
                     emptySpaceMenuExpanded ||
                     isHealthPillExpanded ||
-                    isButtonMoveMode
+                    isButtonMoveMode ||
+                    isSpotifyOrbMoveMode
                 ) {
                     return@pointerInput
                 }
@@ -2469,6 +2513,7 @@ fun HomeScreen(
             )
 
             val emptySpotifySlotLabel = stringResource(R.string.settings_bedtime_spotify_slot_empty)
+            val spotifySettingsSlotLabel = stringResource(R.string.bedtime_spotify_radial_settings_title)
             val paddedBedtimeSpotifySlots = remember(
                 state.bedtimeSpotifySlots,
                 state.preferences.spotifySleepPlaylists,
@@ -2491,16 +2536,22 @@ fun HomeScreen(
                 paddedBedtimeSpotifySlots,
                 effectiveDefaultSpotifyId,
                 emptySpotifySlotLabel,
+                spotifySettingsSlotLabel,
             ) {
-                List(BedtimeSpotifyDefaults.SLOT_COUNT) { idx ->
-                    val playlist = paddedBedtimeSpotifySlots.getOrNull(idx)
-                    OrbRadialSlotItem.PlaylistSlot(
-                        slotId = "spotify_slot_$idx",
-                        label = playlist?.name ?: emptySpotifySlotLabel,
-                        slotIndex = idx,
-                        playlist = playlist,
-                        isDefault = playlist != null && playlist.id == effectiveDefaultSpotifyId,
-                    )
+                buildList {
+                    add(OrbRadialSlotItem.SettingsSlot(label = spotifySettingsSlotLabel))
+                    for (idx in 0 until BedtimeSpotifyDefaults.SLOT_COUNT) {
+                        val playlist = paddedBedtimeSpotifySlots.getOrNull(idx)
+                        add(
+                            OrbRadialSlotItem.PlaylistSlot(
+                                slotId = "spotify_slot_$idx",
+                                label = playlist?.name ?: emptySpotifySlotLabel,
+                                slotIndex = idx,
+                                playlist = playlist,
+                                isDefault = playlist != null && playlist.id == effectiveDefaultSpotifyId,
+                            ),
+                        )
+                    }
                 }
             }
             val bedtimeSpotifyEntryIds = remember(bedtimeSpotifySlotItems) {
@@ -2517,13 +2568,23 @@ fun HomeScreen(
                 safeInsets = radialSafeInsets,
                 surfaceOpacity = state.preferences.folderPopupOpacity,
                 onSelectItem = { item ->
-                    dismissBedtimeRadialMenu()
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    val playlist = (item as? OrbRadialSlotItem.PlaylistSlot)?.playlist
-                    if (playlist != null) {
-                        onPlayBedtimeSpotifyPlaylist(playlist)
-                    } else {
-                        onOpenBedtimeSpotifySettings()
+                    when (item) {
+                        is OrbRadialSlotItem.SettingsSlot -> {
+                            dismissBedtimeRadialMenu()
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            isSpotifySettingsMenuExpanded = true
+                        }
+                        is OrbRadialSlotItem.PlaylistSlot -> {
+                            dismissBedtimeRadialMenu()
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val playlist = item.playlist
+                            if (playlist != null) {
+                                onPlayBedtimeSpotifyPlaylist(playlist)
+                            } else {
+                                onOpenBedtimeSpotifySettings()
+                            }
+                        }
+                        is OrbRadialSlotItem.AppSlot -> dismissBedtimeRadialMenu()
                     }
                 },
                 onDismiss = dismissBedtimeRadialMenu,
@@ -2747,6 +2808,7 @@ fun HomeScreen(
                         VeilNotificationListener.ensureBoundAndSynced(homeContext)
                         onCloseOrbNotificationBox()
                         isButtonSettingsMenuExpanded = false
+                        isSpotifySettingsMenuExpanded = false
                         emptySpaceMenuExpanded = false
                         dismissBedtimeRadialMenu()
                         isRadialNotificationBoxInteractive = false
@@ -3155,13 +3217,18 @@ fun HomeScreen(
                     }
                 }
 
-                // Amber-green Spotify orb (46.dp) with 500ms hold-to-drag unlock (clamped to
-                // 16.dp safe insets) and the shared 6-slot radial swipe/fan mechanic.
+                // Amber-green Spotify orb (46.dp) mirroring the main Veil Orb's exact
+                // interaction model: 1-tap, 2-tap, 4-way swipe, 260ms long-press radial fan
+                // (Settings + 6 playlist slots), and explicit Move mode (no long-press-to-move).
                 if (isBedtimeSpotifyVisible) {
                     val tapSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.TAP.index)
                         ?: state.preferences.spotifySleepPlaylists.firstOrNull { it.id == effectiveDefaultSpotifyId }
                         ?: state.preferences.spotifySleepPlaylists.firstOrNull()
                     val doubleTapSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.DOUBLE_TAP.index)
+                    val swipeUpSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.SWIPE_UP.index)
+                    val swipeLeftSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.SWIPE_LEFT.index)
+                    val swipeDownSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.SWIPE_DOWN.index)
+                    val swipeRightSpotifyPlaylist = paddedBedtimeSpotifySlots.getOrNull(BedtimeSpotifySwipeSlot.SWIPE_RIGHT.index)
 
                     AnimatedVisibility(
                         visible = areOrbsVisible && isBedtimeSpotifyVisible,
@@ -3182,8 +3249,10 @@ fun HomeScreen(
                         SpotifySmokeOrb(
                             size = SECONDARY_ORB_SIZE_DP,
                             isRadialMenuOpen = isBedtimeRadialMenuOpen,
-                            isDragging = isSpotifyOrbDragging,
                             hasDoubleTapAction = doubleTapSpotifyPlaylist != null,
+                            isMoveMode = isSpotifyOrbMoveMode,
+                            hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
+                            sharedHapticController = radialHapticController,
                             onTap = {
                                 if (tapSpotifyPlaylist != null) {
                                     onPlayBedtimeSpotifyPlaylist(tapSpotifyPlaylist)
@@ -3196,8 +3265,29 @@ fun HomeScreen(
                                     onPlayBedtimeSpotifyPlaylist(doubleTapSpotifyPlaylist)
                                 }
                             },
+                            onSwipeUp = {
+                                if (swipeUpSpotifyPlaylist != null) {
+                                    onPlayBedtimeSpotifyPlaylist(swipeUpSpotifyPlaylist)
+                                }
+                            },
+                            onSwipeLeft = {
+                                if (swipeLeftSpotifyPlaylist != null) {
+                                    onPlayBedtimeSpotifyPlaylist(swipeLeftSpotifyPlaylist)
+                                }
+                            },
+                            onSwipeDown = {
+                                if (swipeDownSpotifyPlaylist != null) {
+                                    onPlayBedtimeSpotifyPlaylist(swipeDownSpotifyPlaylist)
+                                }
+                            },
+                            onSwipeRight = {
+                                if (swipeRightSpotifyPlaylist != null) {
+                                    onPlayBedtimeSpotifyPlaylist(swipeRightSpotifyPlaylist)
+                                }
+                            },
                             onRadialStart = { originPx, openInTapMode ->
                                 isButtonSettingsMenuExpanded = false
+                                isSpotifySettingsMenuExpanded = false
                                 emptySpaceMenuExpanded = false
                                 isRadialMenuOpen = false
                                 isRadialNotificationBoxInteractive = false
@@ -3241,13 +3331,23 @@ fun HomeScreen(
                                     it.slotId == activeBedtimeRadialSlotId
                                 }
                                 if (committed && selectedItem != null) {
-                                    dismissBedtimeRadialMenu()
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val playlist = selectedItem.playlist
-                                    if (playlist != null) {
-                                        onPlayBedtimeSpotifyPlaylist(playlist)
-                                    } else {
-                                        onOpenBedtimeSpotifySettings()
+                                    when (selectedItem) {
+                                        is OrbRadialSlotItem.SettingsSlot -> {
+                                            dismissBedtimeRadialMenu()
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            isSpotifySettingsMenuExpanded = true
+                                        }
+                                        is OrbRadialSlotItem.PlaylistSlot -> {
+                                            dismissBedtimeRadialMenu()
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            val playlist = selectedItem.playlist
+                                            if (playlist != null) {
+                                                onPlayBedtimeSpotifyPlaylist(playlist)
+                                            } else {
+                                                onOpenBedtimeSpotifySettings()
+                                            }
+                                        }
+                                        is OrbRadialSlotItem.AppSlot -> dismissBedtimeRadialMenu()
                                     }
                                 } else if (!committed || bedtimeRadialMovedOut) {
                                     dismissBedtimeRadialMenu()
@@ -3256,29 +3356,7 @@ fun HomeScreen(
                                     isBedtimeRadialTapMode = true
                                 }
                             },
-                            onDragStart = {
-                                dismissBedtimeRadialMenu()
-                                rawSpotifyOrbX = spotifyXPx
-                                rawSpotifyOrbY = spotifyYPx
-                                spotifyOrbSnappedX = false
-                                spotifyOrbSnappedY = false
-                                if (liveSpotifyOrbHorizontalBias == null) {
-                                    liveSpotifyOrbHorizontalBias = if (travelSpotifyXPx > 0f) {
-                                        ((defaultSpotifyXPx - minSpotifyXPx) / travelSpotifyXPx).coerceIn(0f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                }
-                                if (liveSpotifyOrbVerticalBias == null) {
-                                    liveSpotifyOrbVerticalBias = if (travelSpotifyYPx > 0f) {
-                                        ((defaultSpotifyYPx - minSpotifyYPx) / travelSpotifyYPx).coerceIn(0f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                }
-                                isSpotifyOrbDragging = true
-                            },
-                            onDragDelta = { dragAmount ->
+                            onRepositionDeltaOffsetPx = { dragAmount ->
                                 val nextRawX = (rawSpotifyOrbX + dragAmount.x).coerceIn(minSpotifyXPx, maxSpotifyXPx)
                                 val nextRawY = (rawSpotifyOrbY + dragAmount.y).coerceIn(minSpotifyYPx, maxSpotifyYPx)
                                 rawSpotifyOrbX = nextRawX
@@ -3309,21 +3387,50 @@ fun HomeScreen(
                                     liveSpotifyOrbVerticalBias = ((snap.topPx - minSpotifyYPx) / travelSpotifyYPx).coerceIn(0f, 1f)
                                 }
                             },
-                            onDragEnd = {
+                            onRepositionDraggingChanged = { dragging ->
+                                if (dragging) {
+                                    rawSpotifyOrbX = spotifyXPx
+                                    rawSpotifyOrbY = spotifyYPx
+                                    spotifyOrbSnappedX = false
+                                    spotifyOrbSnappedY = false
+                                    if (liveSpotifyOrbHorizontalBias == null) {
+                                        liveSpotifyOrbHorizontalBias = if (travelSpotifyXPx > 0f) {
+                                            ((defaultSpotifyXPx - minSpotifyXPx) / travelSpotifyXPx).coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                    }
+                                    if (liveSpotifyOrbVerticalBias == null) {
+                                        liveSpotifyOrbVerticalBias = if (travelSpotifyYPx > 0f) {
+                                            ((defaultSpotifyYPx - minSpotifyYPx) / travelSpotifyYPx).coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                    }
+                                    isSpotifyOrbDragging = true
+                                } else {
+                                    isSpotifyOrbDragging = false
+                                    spotifyOrbSnappedX = false
+                                    spotifyOrbSnappedY = false
+                                }
+                            },
+                            onRepositionDragEnd = {
                                 val finalX = liveSpotifyOrbHorizontalBias
                                 val finalY = liveSpotifyOrbVerticalBias
                                 if (finalX != null && finalY != null) {
                                     onSetBedtimeSpotifyOrbPosition(finalX, finalY)
                                 }
-                                spotifyOrbSnappedX = false
-                                spotifyOrbSnappedY = false
-                                isSpotifyOrbDragging = false
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             },
-                            onDragCancel = {
+                            onConfirmMoveMode = {
+                                val finalX = liveSpotifyOrbHorizontalBias
+                                val finalY = liveSpotifyOrbVerticalBias
+                                if (finalX != null && finalY != null) {
+                                    onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                }
+                                isSpotifyOrbDragging = false
                                 spotifyOrbSnappedX = false
                                 spotifyOrbSnappedY = false
-                                isSpotifyOrbDragging = false
+                                isSpotifyOrbMoveMode = false
                             },
                         )
                     }
@@ -3377,13 +3484,19 @@ fun HomeScreen(
                 }
             }
 
+            val activeMoveModeVisible = isButtonMoveMode || isSpotifyOrbMoveMode
+            val activeMoveModeVerticalBias = if (isSpotifyOrbMoveMode) {
+                liveSpotifyOrbVerticalBias ?: liveVerticalBias
+            } else {
+                liveVerticalBias
+            }
             AnimatedVisibility(
-                visible = isButtonMoveMode,
+                visible = activeMoveModeVisible,
                 enter = fadeIn(veilTheme.motion.snappy.toAnimationSpec()) +
                     expandVertically(veilTheme.motion.fluid.toAnimationSpec()),
                 exit = fadeOut(veilTheme.motion.snappy.toAnimationSpec()) +
                     shrinkVertically(veilTheme.motion.snappy.toAnimationSpec()),
-                modifier = if (liveVerticalBias > 0.45f) {
+                modifier = if (activeMoveModeVerticalBias > 0.45f) {
                     Modifier
                         .align(Alignment.TopCenter)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -3428,8 +3541,23 @@ fun HomeScreen(
                         )
                         TextButton(
                             onClick = {
-                                onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
-                                isButtonMoveMode = false
+                                if (isSpotifyOrbMoveMode) {
+                                    val finalX = liveSpotifyOrbHorizontalBias
+                                    val finalY = liveSpotifyOrbVerticalBias
+                                    if (finalX != null && finalY != null) {
+                                        onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                    }
+                                    isSpotifyOrbDragging = false
+                                    spotifyOrbSnappedX = false
+                                    spotifyOrbSnappedY = false
+                                    isSpotifyOrbMoveMode = false
+                                } else {
+                                    isMainOrbDragging = false
+                                    mainOrbSnappedX = false
+                                    mainOrbSnappedY = false
+                                    onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                                    isButtonMoveMode = false
+                                }
                             },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -3605,6 +3733,59 @@ fun HomeScreen(
                 alignment = Alignment.TopStart,
                 offset = IntOffset(x = anchorX, y = anchorY),
                 menuTestTag = "radial_button_settings_menu",
+            )
+        }
+
+        if (isSpotifySettingsMenuExpanded) {
+            val spotifyMenuActions = listOf(
+                FloatingMenuAction(
+                    id = "move_spotify_orb",
+                    label = stringResource(R.string.bedtime_spotify_menu_move),
+                    icon = Icons.Outlined.OpenWith,
+                    testTag = "radial_spotify_menu_move",
+                    onClick = {
+                        isButtonMoveMode = false
+                        isSpotifyOrbMoveMode = true
+                    },
+                ),
+                FloatingMenuAction(
+                    id = "spotify_orb_options",
+                    label = stringResource(R.string.bedtime_spotify_menu_options),
+                    icon = Icons.Outlined.Tune,
+                    testTag = "radial_spotify_menu_settings",
+                    onClick = onOpenBedtimeSpotifySettings,
+                ),
+            )
+            val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
+            val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
+            val menuWidthPx = with(density) { 260.dp.roundToPx() }
+            val menuHeightEstPx = with(density) { 124.dp.roundToPx() }
+            val safePadPx = with(density) { 16.dp.roundToPx() }
+            val leftSafeMenuPx = maxOf(safePadPx, radialSafeInsets.leftPx.roundToInt() + safePadPx)
+            val rightSafeMenuPx = (rootWidthPx - radialSafeInsets.rightPx.roundToInt() - menuWidthPx - safePadPx)
+                .coerceAtLeast(leftSafeMenuPx)
+            val topSafeMenuPx = maxOf(safePadPx, radialSafeInsets.topPx.roundToInt() + safePadPx)
+            val bottomSafeMenuPx = (rootHeightPx - radialSafeInsets.bottomPx.roundToInt() - menuHeightEstPx - safePadPx)
+                .coerceAtLeast(topSafeMenuPx)
+            val gapPx = with(density) { 12.dp.roundToPx() }
+            val orbCenter = bedtimeSpotifyBoundsInRoot.center
+            val anchorX = (orbCenter.x.roundToInt() - menuWidthPx / 2).coerceIn(leftSafeMenuPx, rightSafeMenuPx)
+            val aboveY = bedtimeSpotifyBoundsInRoot.top.roundToInt() - menuHeightEstPx - gapPx
+            val belowY = bedtimeSpotifyBoundsInRoot.bottom.roundToInt() + gapPx
+            val anchorY = if (aboveY >= topSafeMenuPx) {
+                aboveY.coerceAtMost(bottomSafeMenuPx)
+            } else {
+                belowY.coerceIn(topSafeMenuPx, bottomSafeMenuPx)
+            }
+
+            FloatingGlassActionMenuPopup(
+                expanded = true,
+                focusable = true,
+                actions = spotifyMenuActions,
+                onDismiss = { isSpotifySettingsMenuExpanded = false },
+                alignment = Alignment.TopStart,
+                offset = IntOffset(x = anchorX, y = anchorY),
+                menuTestTag = "radial_spotify_settings_menu",
             )
         }
 

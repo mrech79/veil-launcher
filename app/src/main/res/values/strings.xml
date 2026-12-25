@@ -785,9 +785,12 @@
     <string name="back_tap_open_app_not_configured">Choose an app for this back tap gesture in Settings</string>
     <string name="back_tap_open_app_failed">Couldn\'t open the selected app</string>
 
-    <string name="cd_bedtime_spotify_button">Bedtime Spotify playlists. Tap to play default, hold for playlist menu, or swipe away to dismiss for this session</string>
+    <string name="cd_bedtime_spotify_button">Bedtime Spotify playlists. Tap, double-tap, or swipe for playlists, or hold for the playlist fan and orb options</string>
     <string name="bedtime_spotify_radial_settings_title">Settings</string>
     <string name="bedtime_spotify_radial_settings_hint">Manage Bedtime playlists</string>
+    <string name="bedtime_spotify_radial_settings_menu_hint">Orb options or move</string>
+    <string name="bedtime_spotify_menu_move">Move Spotify Orb</string>
+    <string name="bedtime_spotify_menu_options">Orb Options</string>
     <string name="bedtime_spotify_radial_play_hint">Tap or Release to Play</string>
     <string name="bedtime_spotify_default_badge">Default</string>
     <string name="bedtime_spotify_playing_playlist">Playing %1$s</string>
@@ -827,7 +830,7 @@
     <string name="settings_bedtime_spotify_slots_desc">Tap any Spotify Orb slot to add, edit, reorder, or clear a playlist (%1$d/6 assigned)</string>
     <string name="settings_bedtime_spotify_position_title">Spotify Orb Position</string>
     <string name="settings_bedtime_spotify_position_default_desc">Default: left of the Veil Orb opposite Quick Search</string>
-    <string name="settings_bedtime_spotify_position_custom_desc">Custom dragged position saved (%1$d%% X, %2$d%% Y)</string>
+    <string name="settings_bedtime_spotify_position_custom_desc">Custom position saved (%1$d%% X, %2$d%% Y)</string>
     <string name="settings_bedtime_spotify_slot_editor_title">%1$s Playlist Slot</string>
     <string name="settings_bedtime_spotify_slot_move_label">Assign / Swap Slot</string>
     <string name="settings_bedtime_spotify_slot_save">Save Slot</string>

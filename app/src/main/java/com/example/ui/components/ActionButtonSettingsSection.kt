@@ -149,6 +149,7 @@ fun ActionButtonSettingsContent(
     onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
     onEditBedtimeSpotifySlot: (Int) -> Unit = {},
     onSwapBedtimeSpotifySlots: (Int, Int) -> Unit = { _, _ -> },
+    onMoveBedtimeSpotifyOrbOnHome: () -> Unit = {},
     onResetBedtimeSpotifyOrbPosition: () -> Unit = {},
     onAuthorizeSpotify: () -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
@@ -579,9 +580,32 @@ fun ActionButtonSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_action_button_reset_pos_btn),
                     style = MaterialTheme.typography.labelLarge,
-                    color = sleepPalette.iconColor,
+                    color = mutedColor,
                 )
             }
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        VeilPillButton(
+            onClick = onMoveBedtimeSpotifyOrbOnHome,
+            selected = true,
+            tier = VeilSurfaceTier.SUBTLE,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.testTag("setting_bedtime_spotify_move_position"),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.OpenWith,
+                contentDescription = null,
+                tint = sleepPalette.iconColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.settings_action_button_move_btn),
+                style = MaterialTheme.typography.labelLarge,
+                color = sleepPalette.iconColor,
+                maxLines = 1,
+            )
         }
     }
 

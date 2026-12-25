@@ -289,6 +289,7 @@ fun SettingsBottomSheet(
     onSetBedtimeSpotifyPlaylistSlot: (slotIndex: Int, name: String, urlOrUri: String, setAsDefault: Boolean) -> Unit = { _, _, _, _ -> },
     onClearBedtimeSpotifyPlaylistSlot: (Int) -> Unit = {},
     onSwapBedtimeSpotifyPlaylistSlots: (Int, Int) -> Unit = { _, _ -> },
+    onMoveBedtimeSpotifyOrbOnHome: () -> Unit = {},
     onResetBedtimeSpotifyOrbPosition: () -> Unit = {},
     onAuthorizeSpotify: () -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
@@ -1707,6 +1708,7 @@ fun SettingsBottomSheet(
                                     subDialog = SettingsSubDialog.EditBedtimeSpotifySlot(slotIdx)
                                 },
                                 onSwapBedtimeSpotifySlots = onSwapBedtimeSpotifyPlaylistSlots,
+                                onMoveBedtimeSpotifyOrbOnHome = onMoveBedtimeSpotifyOrbOnHome,
                                 onResetBedtimeSpotifyOrbPosition = onResetBedtimeSpotifyOrbPosition,
                                 onAuthorizeSpotify = onAuthorizeSpotify,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
