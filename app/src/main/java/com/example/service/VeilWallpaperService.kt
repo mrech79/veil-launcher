@@ -19,6 +19,7 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.Process
 import android.service.wallpaper.WallpaperService
+import android.util.Log
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.LauncherPreferencesRepository
@@ -104,7 +105,13 @@ class VeilWallpaperService : WallpaperService() {
         private var activeSpecKey: String? = null
         private var activeSpec: WallpaperSlotSpec = WallpaperSlotSpec()
         private var activeHubState: WallpaperHubState = WallpaperHubState()
-        private var mediaPlayer: MediaPlayer? = null
+        @Volatile private var mediaPlayer: MediaPlayer? = null
+        @Volatile private var mediaPlayerPrepared = false
+        private var activeVideoPath: String? = null
+        private var activeVideoFitMode: String? = null
+        @Volatile private var videoGeneration = 0
+        private var videoRetryCount = 0
+        private var videoRetryRunnable: Runnable? = null
         @Volatile private var surfaceLockedForCanvas = false
         private var staticBitmap: Bitmap? = null
         private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -350,7 +357,7 @@ class VeilWallpaperService : WallpaperService() {
             cancelBackgroundSyncJobs()
             runCatching {
                 val mp = mediaPlayer
-                if (mp != null && mp.isPlaying) {
+                if (mp != null && mediaPlayerPrepared && mp.isPlaying) {
                     mp.pause()
                 }
             }
@@ -378,8 +385,12 @@ class VeilWallpaperService : WallpaperService() {
             }
             runCatching {
                 val mp = mediaPlayer
-                if (mp != null && !mp.isPlaying) {
-                    mp.start()
+                if (mp != null && mediaPlayerPrepared) {
+                    mp.isLooping = true
+                    mp.setVolume(0f, 0f)
+                    if (!mp.isPlaying) {
+                        mp.start()
+                    }
                 }
             }
             if (activeSpec.kind == WallpaperKind.PHOTO && mediaPlayer == null) {
@@ -493,7 +504,6 @@ class VeilWallpaperService : WallpaperService() {
             if (spec.kind == WallpaperKind.VIDEO) {
                 cancelStaticDimmingRefresh()
                 lastStaticNightDimmingStrength = -1f
-                releaseMediaPlayer()
                 synchronized(renderLock) {
                     recycleBitmaps()
                 }
@@ -502,7 +512,27 @@ class VeilWallpaperService : WallpaperService() {
                     preferredPath = spec.mediaPath,
                     allowPoolFallback = spec.tracksHubSource,
                 )
-                if (videoPath != null && !surfaceLockedForCanvas && startVideoPlayback(videoPath, spec.fitMode)) {
+                if (videoPath != null &&
+                    !surfaceLockedForCanvas &&
+                    mediaPlayer != null &&
+                    videoPath == activeVideoPath &&
+                    spec.fitMode == activeVideoFitMode
+                ) {
+                    runCatching {
+                        val mp = mediaPlayer
+                        if (mp != null && mediaPlayerPrepared) {
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            if (canRenderActively() && !mp.isPlaying) {
+                                mp.start()
+                            }
+                        }
+                    }
+                    return
+                }
+                releaseMediaPlayer()
+                if (videoPath != null && !surfaceLockedForCanvas) {
+                    startVideoPlayback(videoPath, spec.fitMode)
                     return
                 }
                 if (videoPath != null && surfaceLockedForCanvas) {
@@ -553,8 +583,20 @@ class VeilWallpaperService : WallpaperService() {
             val surface = runCatching { surfaceHolder.surface }.getOrNull()
             if (surface == null || !surface.isValid) return false
 
+            cancelVideoRetry()
+            releaseMediaPlayerOnly()
+            val token = synchronized(renderLock) {
+                activeVideoPath = path
+                activeVideoFitMode = fitMode
+                mediaPlayerPrepared = false
+                ++videoGeneration
+            }
+
             return runCatching {
                 val player = MediaPlayer()
+                synchronized(renderLock) {
+                    mediaPlayer = player
+                }
                 player.setSurface(surface)
                 FileInputStream(validFile).use { fis ->
                     player.setDataSource(fis.fd)
@@ -568,26 +610,105 @@ class VeilWallpaperService : WallpaperService() {
                         MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                     },
                 )
-                player.setOnErrorListener { _, _, _ ->
-                    releaseMediaPlayer()
+                player.setOnInfoListener { _, what, _ ->
+                    if (token == videoGeneration && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        videoRetryCount = 0
+                    }
+                    false
+                }
+                player.setOnPreparedListener { prepared ->
+                    if (token != videoGeneration) return@setOnPreparedListener
+                    mediaPlayerPrepared = true
+                    runCatching {
+                        prepared.isLooping = true
+                        prepared.setVolume(0f, 0f)
+                        if (canRenderActively()) {
+                            prepared.start()
+                        } else {
+                            prepared.seekTo(1)
+                        }
+                    }.onFailure { throwable ->
+                        Log.e(TAG, "VeilEngine failed to start prepared video: path=$path", throwable)
+                        releaseMediaPlayerOnly()
+                        scheduleVideoRetry(path, fitMode)
+                    }
+                }
+                player.setOnCompletionListener { completed ->
+                    if (token != videoGeneration) return@setOnCompletionListener
+                    Log.w(TAG, "VeilEngine hit completion unexpectedly; restarting loop path=$path")
+                    runCatching {
+                        completed.isLooping = true
+                        completed.setVolume(0f, 0f)
+                        completed.seekTo(0)
+                        if (canRenderActively()) {
+                            completed.start()
+                        }
+                    }.onFailure { throwable ->
+                        Log.e(TAG, "VeilEngine failed to restart completed video: path=$path", throwable)
+                        releaseMediaPlayerOnly()
+                        scheduleVideoRetry(path, fitMode)
+                    }
+                }
+                player.setOnErrorListener { _, what, extra ->
+                    if (token != videoGeneration) return@setOnErrorListener true
+                    Log.e(
+                        TAG,
+                        "VeilEngine MediaPlayer error: what=$what extra=$extra path=$path retry=${videoRetryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
+                    )
+                    // Never lock the Surface canvas here: locking permanently prevents MediaPlayer
+                    // from re-attaching until the system recreates the Surface.
+                    releaseMediaPlayerOnly()
+                    scheduleVideoRetry(path, fitMode)
+                    true
+                }
+                player.prepareAsync()
+                true
+            }.getOrElse { throwable ->
+                Log.e(
+                    TAG,
+                    "VeilEngine failed to prepare video: path=$path retry=${videoRetryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
+                    throwable,
+                )
+                releaseMediaPlayerOnly()
+                scheduleVideoRetry(path, fitMode)
+                false
+            }
+        }
+
+        private fun scheduleVideoRetry(path: String, fitMode: String) {
+            cancelVideoRetry()
+            if (activeSpec.kind != WallpaperKind.VIDEO || surfaceLockedForCanvas) return
+            val handler = renderHandler ?: return
+            videoRetryCount += 1
+            if (videoRetryCount > MAX_VIDEO_RETRY_ATTEMPTS) {
+                Log.e(TAG, "VeilEngine exhausted video retries for path=$path")
+                if (surfaceHolder.surface?.isValid == true) {
                     synchronized(renderLock) {
                         recycleBitmaps()
                     }
                     drawStaticCurrentSurface()
-                    true
                 }
-                player.prepare()
-                if (canRenderActively()) {
-                    player.start()
-                } else {
-                    runCatching { player.seekTo(1) }
-                }
-                mediaPlayer = player
-                true
-            }.getOrElse {
-                releaseMediaPlayer()
-                false
+                return
             }
+            val delayMs = (BASE_VIDEO_RETRY_DELAY_MS * videoRetryCount).coerceAtMost(MAX_VIDEO_RETRY_DELAY_MS)
+            val runnable = Runnable {
+                videoRetryRunnable = null
+                if (activeSpec.kind == WallpaperKind.VIDEO &&
+                    activeVideoPath == path &&
+                    !surfaceLockedForCanvas &&
+                    surfaceHolder.surface?.isValid == true &&
+                    mediaPlayer == null
+                ) {
+                    startVideoPlayback(path, fitMode)
+                }
+            }
+            videoRetryRunnable = runnable
+            handler.postDelayed(runnable, delayMs)
+        }
+
+        private fun cancelVideoRetry() {
+            videoRetryRunnable?.let { renderHandler?.removeCallbacks(it) }
+            videoRetryRunnable = null
         }
 
         private fun drawStaticCurrentSurface() {
@@ -648,14 +769,33 @@ class VeilWallpaperService : WallpaperService() {
             }
         }
 
-        private fun releaseMediaPlayer() {
-            val player = mediaPlayer ?: return
-            mediaPlayer = null
+        private fun releaseMediaPlayerOnly() {
+            val player = synchronized(renderLock) {
+                videoGeneration += 1
+                mediaPlayerPrepared = false
+                val current = mediaPlayer
+                mediaPlayer = null
+                current
+            } ?: return
+            runCatching { player.setOnPreparedListener(null) }
+            runCatching { player.setOnErrorListener(null) }
+            runCatching { player.setOnCompletionListener(null) }
+            runCatching { player.setOnInfoListener(null) }
             runCatching {
                 if (player.isPlaying) player.stop()
             }
             runCatching { player.reset() }
             runCatching { player.release() }
+        }
+
+        private fun releaseMediaPlayer() {
+            cancelVideoRetry()
+            videoRetryCount = 0
+            synchronized(renderLock) {
+                activeVideoPath = null
+                activeVideoFitMode = null
+            }
+            releaseMediaPlayerOnly()
         }
 
         private fun decodeEngineWallpaperBitmap(path: String, fitMode: String): Bitmap? {
@@ -746,8 +886,12 @@ class VeilWallpaperService : WallpaperService() {
     }
 
     internal companion object {
+        private const val TAG = "VeilWallpaperService"
         internal const val MAX_FRAME_DT_SEC = 0.05f
         internal const val STATIC_NIGHT_DIMMING_REFRESH_MS = 30_000L
+        internal const val MAX_VIDEO_RETRY_ATTEMPTS = 5
+        internal const val BASE_VIDEO_RETRY_DELAY_MS = 350L
+        internal const val MAX_VIDEO_RETRY_DELAY_MS = 1_500L
 
         @Volatile
         private var isOverlaySuspended: Boolean = false
