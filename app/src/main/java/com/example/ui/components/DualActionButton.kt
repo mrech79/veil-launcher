@@ -107,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AppItem
+import com.example.model.OrbCategoryIconMapper
 import com.example.model.SpotifySleepPlaylist
 import com.example.model.VeilOrbSpecialActions
 import com.example.ui.rememberIsForegroundInteractive
@@ -2441,6 +2442,34 @@ fun OrbRadialFanOverlay(
     val activeItem = remember(items, activeSlotId, isCancelled) {
         if (isCancelled) null else items.firstOrNull { it.slotId == activeSlotId }
     }
+    val playlistOrbStyles = remember(items) {
+        buildMap {
+            items.forEach { item ->
+                if (item is OrbRadialSlotItem.PlaylistSlot) {
+                    val playlist = item.playlist
+                    put(
+                        item.slotId,
+                        if (playlist != null) {
+                            OrbCategoryIconMapper.resolveSpotifyPlaylist(playlist)
+                        } else {
+                            OrbCategoryIconMapper.generalMusicStyle
+                        },
+                    )
+                }
+            }
+        }
+    }
+    val activeIsOrbNode = activeItem is OrbRadialSlotItem.PlaylistSlot ||
+        activeItem is OrbRadialSlotItem.SettingsSlot
+    val activeAccentColor = remember(activeItem, playlistOrbStyles, sleepPalette.iconColor) {
+        when (activeItem) {
+            is OrbRadialSlotItem.SettingsSlot -> VeilMiniOrbBlueGlassTint
+            is OrbRadialSlotItem.PlaylistSlot ->
+                playlistOrbStyles[activeItem.slotId]?.primaryColor
+                    ?: OrbCategoryIconMapper.generalMusicStyle.primaryColor
+            else -> sleepPalette.iconColor
+        }
+    }
 
     BackHandler(enabled = visible) {
         onDismiss()
@@ -2576,9 +2605,9 @@ fun OrbRadialFanOverlay(
                             path = conePath,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    sleepPalette.iconColor.copy(alpha = 0.05f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.22f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.36f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.05f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.18f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.30f * spotlightAlpha),
                                 ),
                                 start = origin,
                                 end = beamTip,
@@ -2595,7 +2624,7 @@ fun OrbRadialFanOverlay(
                         )
                         if (hypot(dashEnd.x - dashStart.x, dashEnd.y - dashStart.y) > 8f) {
                             drawLine(
-                                color = sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
+                                color = activeAccentColor.copy(alpha = 0.72f * spotlightAlpha),
                                 start = dashStart,
                                 end = dashEnd,
                                 strokeWidth = 1.6.dp.toPx(),
@@ -2605,49 +2634,66 @@ fun OrbRadialFanOverlay(
                         }
 
                         val bloomRadius = 52.dp.toPx() * shimmerPulse
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.48f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.24f * spotlightAlpha),
-                                    Color.Transparent,
-                                ),
-                                center = beamTip,
-                                radius = bloomRadius,
-                            ),
-                            radius = bloomRadius,
-                            center = beamTip,
-                        )
-
-                        val haloRadius = 31.dp.toPx()
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.90f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
-                                ),
-                                center = beamTip,
-                                radius = haloRadius,
-                            ),
-                            radius = haloRadius,
-                            center = beamTip,
-                        )
-
-                        rotate(degrees = shimmerAngle, pivot = beamTip) {
+                        if (activeIsOrbNode) {
+                            // Soft category-colored bloom behind selected GlassOrbIcon (no white ring)
                             drawCircle(
-                                brush = Brush.sweepGradient(
+                                brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
-                                        sleepPalette.iconColor.copy(alpha = 0.85f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.45f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                        activeAccentColor.copy(alpha = 0.32f * spotlightAlpha),
+                                        activeAccentColor.copy(alpha = 0.14f * spotlightAlpha),
+                                        Color.Transparent,
                                     ),
                                     center = beamTip,
+                                    radius = bloomRadius,
+                                ),
+                                radius = bloomRadius,
+                                center = beamTip,
+                            )
+                        } else {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.48f * spotlightAlpha),
+                                        sleepPalette.iconColor.copy(alpha = 0.24f * spotlightAlpha),
+                                        Color.Transparent,
+                                    ),
+                                    center = beamTip,
+                                    radius = bloomRadius,
+                                ),
+                                radius = bloomRadius,
+                                center = beamTip,
+                            )
+
+                            val haloRadius = 31.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.90f * spotlightAlpha),
+                                        sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
+                                    ),
+                                    center = beamTip,
+                                    radius = haloRadius,
                                 ),
                                 radius = haloRadius,
                                 center = beamTip,
-                                style = Stroke(width = 2.4.dp.toPx()),
                             )
+
+                            rotate(degrees = shimmerAngle, pivot = beamTip) {
+                                drawCircle(
+                                    brush = Brush.sweepGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                            sleepPalette.iconColor.copy(alpha = 0.85f * spotlightAlpha),
+                                            Color.White.copy(alpha = 0.45f * spotlightAlpha),
+                                            Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                        ),
+                                        center = beamTip,
+                                    ),
+                                    radius = haloRadius,
+                                    center = beamTip,
+                                    style = Stroke(width = 2.4.dp.toPx()),
+                                )
+                            }
                         }
                     }
                 }
@@ -2659,8 +2705,10 @@ fun OrbRadialFanOverlay(
             layout.slots.forEachIndexed { idx, slot ->
                 val item = items.firstOrNull { it.slotId == slot.entryId } ?: return@forEachIndexed
                 val isTargeted = slot.entryId == activeSlotId && !isCancelled
+                val isOrbNode = item is OrbRadialSlotItem.PlaylistSlot ||
+                    item is OrbRadialSlotItem.SettingsSlot
                 val itemScale by animateFloatAsState(
-                    targetValue = if (isTargeted) 1.28f else 1.0f,
+                    targetValue = if (isTargeted && !isOrbNode) 1.28f else 1.0f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium,
@@ -2668,12 +2716,26 @@ fun OrbRadialFanOverlay(
                     label = "orb_radial_item_scale_${item.slotId}",
                 )
                 val itemAlpha by animateFloatAsState(
-                    targetValue = if (isCancelled) 0.50f else 1.0f,
+                    targetValue = when {
+                        isCancelled -> 0.50f
+                        isOrbNode && !item.isConfigured -> 0.56f
+                        else -> 1.0f
+                    },
                     animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     label = "orb_radial_item_alpha_${item.slotId}",
                 )
                 val slotX = (slot.centerPx.x - iconBoxPx / 2f).roundToInt() - pillExtraHalfPx
                 val slotY = (slot.centerPx.y - iconBoxPx / 2f).roundToInt()
+                val slotOrbStyle = if (item is OrbRadialSlotItem.PlaylistSlot) {
+                    playlistOrbStyles[item.slotId] ?: OrbCategoryIconMapper.generalMusicStyle
+                } else {
+                    null
+                }
+                val labelBorderColor = when {
+                    slotOrbStyle != null && item.isConfigured -> slotOrbStyle.primaryColor.copy(alpha = 0.42f)
+                    item.isConfigured -> sleepPalette.ringBorderColor
+                    else -> sleepPalette.ringBorderColor.copy(alpha = 0.40f)
+                }
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2686,9 +2748,18 @@ fun OrbRadialFanOverlay(
                             alpha = itemAlpha
                         },
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
+                    val slotTestTag = when (item) {
+                        is OrbRadialSlotItem.SettingsSlot -> "bedtime_spotify_fan_settings"
+                        is OrbRadialSlotItem.PlaylistSlot -> "bedtime_spotify_fan_playlist_${item.slotIndex}"
+                        is OrbRadialSlotItem.AppSlot -> "bedtime_spotify_fan_app_$idx"
+                    }
+                    val slotModifier = if (isOrbNode) {
+                        Modifier
+                            .size(48.dp)
+                            .clickable { onSelectItem(item) }
+                            .testTag(slotTestTag)
+                    } else {
+                        Modifier
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(
@@ -2709,35 +2780,31 @@ fun OrbRadialFanOverlay(
                                 shape = CircleShape,
                             )
                             .clickable { onSelectItem(item) }
-                            .testTag(
-                                when (item) {
-                                    is OrbRadialSlotItem.SettingsSlot -> "bedtime_spotify_fan_settings"
-                                    is OrbRadialSlotItem.PlaylistSlot -> "bedtime_spotify_fan_playlist_${item.slotIndex}"
-                                    is OrbRadialSlotItem.AppSlot -> "bedtime_spotify_fan_app_$idx"
-                                },
-                            ),
+                            .testTag(slotTestTag)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = slotModifier,
                     ) {
                         when (item) {
                             is OrbRadialSlotItem.SettingsSlot -> {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
+                                GlassOrbIcon(
+                                    icon = Icons.Outlined.Settings,
+                                    primaryColor = VeilMiniOrbBlueGlassTint,
+                                    secondaryColor = VeilSilver,
+                                    size = 48.dp,
+                                    isSelected = isTargeted,
                                     contentDescription = item.label,
-                                    tint = if (isTargeted) Color(0xFF10151E) else Color.White,
-                                    modifier = Modifier.size(22.dp),
+                                    tintIcon = true,
                                 )
                             }
 
                             is OrbRadialSlotItem.PlaylistSlot -> {
-                                MiniOrbMatchedIcon(
-                                    icon = MiniOrbIcon.MUSIC_NOTE,
-                                    tint = when {
-                                        isTargeted -> Color(0xFF10151E)
-                                        item.isConfigured -> Color.White
-                                        else -> VeilSilver.copy(alpha = 0.55f)
-                                    },
-                                    iconSize = 22.dp,
+                                GlassOrbIcon(
+                                    style = slotOrbStyle ?: OrbCategoryIconMapper.generalMusicStyle,
+                                    size = 48.dp,
+                                    isSelected = isTargeted,
                                     contentDescription = item.label,
-                                    showBackdropShadow = false,
                                 )
                             }
 
@@ -2758,10 +2825,10 @@ fun OrbRadialFanOverlay(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(4.dp)
+                                    .padding(2.dp)
                                     .size(14.dp)
                                     .clip(CircleShape)
-                                    .background(sleepPalette.iconColor),
+                                    .background(slotOrbStyle?.primaryColor ?: sleepPalette.iconColor),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Star,
@@ -2776,14 +2843,7 @@ fun OrbRadialFanOverlay(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = VeilPopupBase.copy(alpha = if (item.isConfigured) 0.78f else 0.56f),
-                            border = BorderStroke(
-                                0.5.dp,
-                                if (item.isConfigured) {
-                                    sleepPalette.ringBorderColor
-                                } else {
-                                    sleepPalette.ringBorderColor.copy(alpha = 0.40f)
-                                },
-                            ),
+                            border = BorderStroke(0.5.dp, labelBorderColor),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             Text(

@@ -18,7 +18,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,14 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -66,20 +60,19 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.FolderPopupDefaults
+import com.example.model.OrbCategoryIconMapper
 import com.example.model.SpotifySleepPlaylist
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalWallpaperPrimaryColor
+import com.example.ui.theme.VeilMiniOrbBlueGlassTint
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 const val BEDTIME_SPOTIFY_RADIAL_SETTINGS_ID = "__bedtime_spotify_settings__"
 private const val BEDTIME_PLAYLIST_SLOT_PREFIX = "bedtime_playlist_"
@@ -161,6 +154,22 @@ fun BedtimeSpotifyRadialOverlay(
     val activeSlot = remember(layout, activeSlotId) {
         layout.slots.firstOrNull { it.entryId == activeSlotId }
     }
+    val playlistOrbStyles = remember(boundedPlaylists) {
+        boundedPlaylists.associate { playlist ->
+            playlist.id to OrbCategoryIconMapper.resolveSpotifyPlaylist(playlist)
+        }
+    }
+    val activeAccentColor = remember(activeSlot, playlistOrbStyles) {
+        when {
+            activeSlot == null -> VeilMiniOrbBlueGlassTint
+            activeSlot.entryId == BEDTIME_SPOTIFY_RADIAL_SETTINGS_ID -> VeilMiniOrbBlueGlassTint
+            else -> {
+                val playlistId = activeSlot.entryId.removePrefix(BEDTIME_PLAYLIST_SLOT_PREFIX)
+                playlistOrbStyles[playlistId]?.primaryColor
+                    ?: OrbCategoryIconMapper.generalMusicStyle.primaryColor
+            }
+        }
+    }
 
     BackHandler(enabled = visible && isTapSelectionMode) {
         onDismiss()
@@ -198,22 +207,12 @@ fun BedtimeSpotifyRadialOverlay(
             .testTag("bedtime_spotify_radial_overlay"),
     ) {
         val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
-        val shimmerAngleState: androidx.compose.runtime.State<Float>
         val shimmerPulseState: androidx.compose.runtime.State<Float>
         if (isForegroundInteractive) {
             val shimmerTransition = rememberInfiniteTransition(label = "bedtime_spotify_radial_shimmer")
-            shimmerAngleState = shimmerTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 2200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "bedtime_radial_shimmer_rotation",
-            )
             shimmerPulseState = shimmerTransition.animateFloat(
-                initialValue = 0.86f,
-                targetValue = 1.14f,
+                initialValue = 0.90f,
+                targetValue = 1.12f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = 1050, easing = LinearEasing),
                     repeatMode = RepeatMode.Reverse,
@@ -221,7 +220,6 @@ fun BedtimeSpotifyRadialOverlay(
                 label = "bedtime_radial_shimmer_pulse",
             )
         } else {
-            shimmerAngleState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
             shimmerPulseState = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
         }
 
@@ -243,7 +241,6 @@ fun BedtimeSpotifyRadialOverlay(
             // 1) Frosted radial scrim + spotlight beam matching Veil's Veil Orb fan design
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val origin = layout.originPx
-                val shimmerAngle = shimmerAngleState.value
                 val shimmerPulse = shimmerPulseState.value
 
                 val outerBackdropRadius = layout.radiusPx + 84.dp.toPx()
@@ -310,9 +307,9 @@ fun BedtimeSpotifyRadialOverlay(
                             path = conePath,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    sleepPalette.iconColor.copy(alpha = 0.05f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.22f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.36f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.05f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.18f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.30f * spotlightAlpha),
                                 ),
                                 start = origin,
                                 end = beamTip,
@@ -329,7 +326,7 @@ fun BedtimeSpotifyRadialOverlay(
                         )
                         if (hypot(dashEnd.x - dashStart.x, dashEnd.y - dashStart.y) > 8f) {
                             drawLine(
-                                color = sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
+                                color = activeAccentColor.copy(alpha = 0.72f * spotlightAlpha),
                                 start = dashStart,
                                 end = dashEnd,
                                 strokeWidth = 1.6.dp.toPx(),
@@ -338,12 +335,13 @@ fun BedtimeSpotifyRadialOverlay(
                             )
                         }
 
+                        // Soft category-colored radial bloom behind the selected GlassOrbIcon
                         val bloomRadius = 52.dp.toPx() * shimmerPulse
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.48f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.24f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.32f * spotlightAlpha),
+                                    activeAccentColor.copy(alpha = 0.14f * spotlightAlpha),
                                     Color.Transparent,
                                 ),
                                 center = beamTip,
@@ -351,46 +349,6 @@ fun BedtimeSpotifyRadialOverlay(
                             ),
                             radius = bloomRadius,
                             center = beamTip,
-                        )
-
-                        val haloRadius = 31.dp.toPx()
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.90f * spotlightAlpha),
-                                    sleepPalette.iconColor.copy(alpha = 0.72f * spotlightAlpha),
-                                ),
-                                center = beamTip,
-                                radius = haloRadius,
-                            ),
-                            radius = haloRadius,
-                            center = beamTip,
-                        )
-
-                        rotate(degrees = shimmerAngle, pivot = beamTip) {
-                            drawCircle(
-                                brush = Brush.sweepGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
-                                        sleepPalette.iconColor.copy(alpha = 0.85f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.45f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
-                                    ),
-                                    center = beamTip,
-                                ),
-                                radius = haloRadius,
-                                center = beamTip,
-                                style = Stroke(width = 2.4.dp.toPx()),
-                            )
-                        }
-
-                        drawSleepSparkleStar(
-                            center = Offset(
-                                beamTip.x + haloRadius * cos((shimmerAngle - 45f) * PI.toFloat() / 180f),
-                                beamTip.y + haloRadius * sin((shimmerAngle - 45f) * PI.toFloat() / 180f),
-                            ),
-                            armPx = 6.dp.toPx(),
-                            alpha = spotlightAlpha * 0.92f,
                         )
                     }
                 }
@@ -400,49 +358,32 @@ fun BedtimeSpotifyRadialOverlay(
             val iconBoxPx = with(density) { 48.dp.roundToPx() }
             layout.slots.forEach { slot ->
                 val isTargeted = slot.entryId == activeSlotId
-                val itemScale by animateFloatAsState(
-                    targetValue = if (isTargeted) 1.32f else 1.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                    label = "bedtime_radial_item_scale_${slot.entryId}",
-                )
                 val slotX = (slot.centerPx.x - iconBoxPx / 2f).roundToInt()
                 val slotY = (slot.centerPx.y - iconBoxPx / 2f).roundToInt()
 
                 if (slot.entryId == BEDTIME_SPOTIFY_RADIAL_SETTINGS_ID) {
+                    val settingsLabel = stringResource(R.string.bedtime_spotify_radial_settings_title)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .offset { IntOffset(slotX - with(density) { 16.dp.roundToPx() }, slotY) }
-                            .widthIn(min = 80.dp)
-                            .graphicsLayer {
-                                scaleX = itemScale
-                                scaleY = itemScale
-                            },
+                            .widthIn(min = 80.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isTargeted) Color.Transparent else VeilPopupBase.copy(alpha = 0.72f),
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isTargeted) Color.Transparent else sleepPalette.ringBorderColor,
-                                    shape = CircleShape,
-                                )
                                 .clickable(onClick = onOpenSettings)
                                 .testTag("bedtime_spotify_fan_settings"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(R.string.bedtime_spotify_radial_settings_title),
-                                tint = if (isTargeted) Color(0xFF10151E) else sleepPalette.iconColor,
-                                modifier = Modifier.size(25.dp),
+                            GlassOrbIcon(
+                                icon = Icons.Outlined.Settings,
+                                primaryColor = VeilMiniOrbBlueGlassTint,
+                                secondaryColor = VeilSilver,
+                                size = 48.dp,
+                                isSelected = isTargeted,
+                                contentDescription = settingsLabel,
+                                tintIcon = true,
                             )
                         }
                         if (!isTargeted) {
@@ -452,7 +393,7 @@ fun BedtimeSpotifyRadialOverlay(
                                 modifier = Modifier.padding(top = 4.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.bedtime_spotify_radial_settings_title),
+                                    text = settingsLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VeilSilver,
                                     maxLines = 1,
@@ -468,52 +409,37 @@ fun BedtimeSpotifyRadialOverlay(
                     if (playlist != null) {
                         val isDefault = playlist.id == defaultPlaylistId ||
                             (defaultPlaylistId == null && playlistIndex == 0)
+                        val orbStyle = playlistOrbStyles[playlist.id]
+                            ?: OrbCategoryIconMapper.generalMusicStyle
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .offset { IntOffset(slotX - with(density) { 20.dp.roundToPx() }, slotY) }
-                                .widthIn(min = 88.dp, max = 108.dp)
-                                .graphicsLayer {
-                                    scaleX = itemScale
-                                    scaleY = itemScale
-                                },
+                                .widthIn(min = 88.dp, max = 108.dp),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isTargeted) Color.Transparent else sleepPalette.containerFillColor,
-                                    )
-                                    .border(
-                                        width = if (isDefault) 1.5.dp else 1.dp,
-                                        color = when {
-                                            isTargeted -> Color.Transparent
-                                            isDefault -> sleepPalette.activeRingColor
-                                            else -> sleepPalette.ringBorderColor
-                                        },
-                                        shape = CircleShape,
-                                    )
                                     .clickable { onSelectPlaylist(playlist) }
                                     .testTag("bedtime_spotify_fan_playlist_$playlistIndex"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
+                                GlassOrbIcon(
+                                    style = orbStyle,
+                                    size = 48.dp,
+                                    isSelected = isTargeted,
                                     contentDescription = playlist.name,
-                                    tint = if (isTargeted) Color(0xFF10151E) else sleepPalette.iconColor,
-                                    modifier = Modifier.size(24.dp),
                                 )
                                 if (isDefault && !isTargeted) {
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(4.dp)
+                                            .padding(2.dp)
                                             .size(14.dp)
                                             .clip(CircleShape)
-                                            .background(sleepPalette.iconColor),
+                                            .background(orbStyle.primaryColor),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Star,
@@ -528,7 +454,7 @@ fun BedtimeSpotifyRadialOverlay(
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = VeilPopupBase.copy(alpha = 0.78f),
-                                    border = BorderStroke(0.5.dp, sleepPalette.ringBorderColor),
+                                    border = BorderStroke(0.5.dp, orbStyle.primaryColor.copy(alpha = 0.42f)),
                                     modifier = Modifier.padding(top = 4.dp),
                                 ) {
                                     Text(
@@ -613,32 +539,4 @@ fun BedtimeSpotifyRadialOverlay(
             }
         }
     }
-}
-
-private fun DrawScope.drawSleepSparkleStar(
-    center: Offset,
-    armPx: Float,
-    alpha: Float,
-) {
-    if (alpha <= 0.02f) return
-    val color = Color.White.copy(alpha = alpha)
-    drawLine(
-        color = color,
-        start = Offset(center.x - armPx, center.y),
-        end = Offset(center.x + armPx, center.y),
-        strokeWidth = 1.6.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
-    drawLine(
-        color = color,
-        start = Offset(center.x, center.y - armPx),
-        end = Offset(center.x, center.y + armPx),
-        strokeWidth = 1.6.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
-    drawCircle(
-        color = color,
-        radius = armPx * 0.28f,
-        center = center,
-    )
 }

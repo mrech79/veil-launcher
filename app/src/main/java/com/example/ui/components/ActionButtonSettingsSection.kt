@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,7 +64,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -87,6 +85,7 @@ import com.example.model.AppItem
 import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.BedtimeSpotifySwipeSlot
 import com.example.model.HomeFolderUi
+import com.example.model.OrbCategoryIconMapper
 import com.example.model.RadialFanDefaults
 import com.example.model.SpotifySleepPlaylist
 import com.example.model.VeilOrbSpecialActions
@@ -1107,8 +1106,6 @@ fun ActionButtonSettingsContent(
     } else {
         ReorderableFanFoldersList(
             fanFolders = fanFolders,
-            folderPackIcons = folderPackIcons,
-            useFilledColorIcons = useFilledColorIcons,
             accentColor = accentColor,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
@@ -1171,8 +1168,6 @@ internal fun reorderListMovingIndex(
 @Composable
 private fun ReorderableFanFoldersList(
     fanFolders: List<HomeFolderUi>,
-    folderPackIcons: Map<String, ImageBitmap>,
-    useFilledColorIcons: Boolean,
     accentColor: Color,
     wallpaperLuminance: Float,
     isAdaptiveNightActive: Boolean,
@@ -1207,7 +1202,9 @@ private fun ReorderableFanFoldersList(
     ) {
         fanFolders.forEachIndexed { index, folderUi ->
             val folder = folderUi.folder
-            val packBitmap = folderPackIcons[folder.id]
+            val orbStyle = remember(folder.name, folder.iconKey) {
+                OrbCategoryIconMapper.resolveFolder(folder)
+            }
             val appCountLabel = if (folderUi.apps.size == 1) {
                 stringResource(R.string.settings_fan_folders_app_count_one, 1)
             } else {
@@ -1303,31 +1300,12 @@ private fun ReorderableFanFoldersList(
                                 .semantics { contentDescription = editCd }
                                 .padding(horizontal = 2.dp, vertical = 2.dp),
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.14f))
-                                    .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
-                            ) {
-                                if (packBitmap != null) {
-                                    Image(
-                                        bitmap = packBitmap,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                } else {
-                                    FolderVectorGlyph(
-                                        iconKey = folder.iconKey,
-                                        useFilledColor = useFilledColorIcons,
-                                        tint = accentColor,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
+                            GlassOrbIcon(
+                                style = orbStyle,
+                                size = 36.dp,
+                                isSelected = isDragged,
+                                contentDescription = null,
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
