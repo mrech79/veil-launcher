@@ -28,10 +28,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -115,9 +115,11 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilMiniOrbBlueGlassTint
 import com.example.ui.theme.VeilMiniOrbBlueSmokeCore
 import com.example.ui.theme.VeilNotificationAmberGlow
@@ -132,6 +134,7 @@ import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
 import com.example.ui.theme.VeilOrbWhiteSmokePalette
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.drawOrbRotatingSmoke
 import com.example.ui.theme.lerpOrbSmokePalette
 import com.example.ui.theme.rememberOrbSmokeRotationPhase
@@ -141,6 +144,8 @@ import com.example.ui.theme.resolveOrbSmokePalette
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -1954,7 +1959,7 @@ fun SpotifySmokeOrb(
     onSwipeLeft: () -> Unit = {},
     onSwipeDown: () -> Unit = {},
     onSwipeRight: () -> Unit = {},
-    onRadialStart: (originInRootPx: Offset, openInTapMode: Boolean) -> Unit,
+    onRadialStart: (originInRootPx: Offset) -> Unit,
     onRadialMove: (pointerInRootPx: Offset) -> Unit,
     onRadialEnd: (committed: Boolean) -> Unit,
     onRepositionDeltaOffsetPx: (Offset) -> Unit = {},
@@ -2221,7 +2226,7 @@ fun SpotifySmokeOrb(
                         val originRoot = orbCoords?.let { coords ->
                             if (coords.isAttached) coords.boundsInRoot().center else null
                         } ?: Offset.Zero
-                        latestRadialStart(originRoot, false)
+                        latestRadialStart(originRoot)
 
                         var committed = false
                         try {
@@ -2229,6 +2234,10 @@ fun SpotifySmokeOrb(
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
+                                    val rootPos = orbCoords?.let { coords ->
+                                        if (coords.isAttached) coords.localToRoot(change.position) else null
+                                    } ?: change.position
+                                    latestRadialMove(rootPos)
                                     change.consume()
                                     committed = true
                                     break
@@ -2381,23 +2390,33 @@ fun SpotifySmokeOrb(
 @Composable
 fun OrbRadialFanOverlay(
     visible: Boolean,
-    isTapSelectionMode: Boolean,
     originInRootPx: Offset,
     screenSizePx: Pair<Float, Float>,
     items: List<OrbRadialSlotItem>,
     activeSlotId: String?,
+    isCancelled: Boolean = false,
     safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
     surfaceOpacity: Float = 0.85f,
     onSelectItem: (OrbRadialSlotItem) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
     val sleepPalette = remember(wallpaperPrimaryColor) {
         resolveBedtimeSleepTintPalette(wallpaperPrimaryColor)
     }
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val radialVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.RADIAL_FAN,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
     val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
     val surfacePalette = remember(resolvedOpacity) {
         resolveUnifiedObsidianSurfacePalette(opacity = resolvedOpacity)
@@ -2416,11 +2435,11 @@ fun OrbRadialFanOverlay(
         )
     }
     val layout = fanLayout.arcLayout
-    val activeSlot = remember(layout, activeSlotId) {
-        layout.slots.firstOrNull { it.entryId == activeSlotId }
+    val activeSlot = remember(layout, activeSlotId, isCancelled) {
+        if (isCancelled) null else layout.slots.firstOrNull { it.entryId == activeSlotId }
     }
-    val activeItem = remember(items, activeSlotId) {
-        items.firstOrNull { it.slotId == activeSlotId }
+    val activeItem = remember(items, activeSlotId, isCancelled) {
+        if (isCancelled) null else items.firstOrNull { it.slotId == activeSlotId }
     }
 
     BackHandler(enabled = visible) {
@@ -2486,21 +2505,7 @@ fun OrbRadialFanOverlay(
             shimmerPulseState = remember { mutableFloatStateOf(1f) }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (isTapSelectionMode) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             // 1) Frosted radial scrim + spotlight beam matching the orange orb fan
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val origin = layout.originPx
@@ -2653,7 +2658,7 @@ fun OrbRadialFanOverlay(
             val pillExtraHalfPx = with(density) { 24.dp.roundToPx() }
             layout.slots.forEachIndexed { idx, slot ->
                 val item = items.firstOrNull { it.slotId == slot.entryId } ?: return@forEachIndexed
-                val isTargeted = slot.entryId == activeSlotId
+                val isTargeted = slot.entryId == activeSlotId && !isCancelled
                 val itemScale by animateFloatAsState(
                     targetValue = if (isTargeted) 1.28f else 1.0f,
                     animationSpec = spring(
@@ -2661,6 +2666,11 @@ fun OrbRadialFanOverlay(
                         stiffness = Spring.StiffnessMedium,
                     ),
                     label = "orb_radial_item_scale_${item.slotId}",
+                )
+                val itemAlpha by animateFloatAsState(
+                    targetValue = if (isCancelled) 0.50f else 1.0f,
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    label = "orb_radial_item_alpha_${item.slotId}",
                 )
                 val slotX = (slot.centerPx.x - iconBoxPx / 2f).roundToInt() - pillExtraHalfPx
                 val slotY = (slot.centerPx.y - iconBoxPx / 2f).roundToInt()
@@ -2673,6 +2683,7 @@ fun OrbRadialFanOverlay(
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
+                            alpha = itemAlpha
                         },
                 ) {
                     Box(
@@ -2788,8 +2799,57 @@ fun OrbRadialFanOverlay(
                 }
             }
 
-            // 3) Spotlight title + caption placed cleanly inside safe bounds (flips below when near top)
-            if (activeSlot != null && activeItem != null) {
+            // 3) Cancel cue pill or spotlight title + caption placed cleanly inside safe bounds
+            if (isCancelled) {
+                val cancelPillWidthDp = 176.dp
+                val cancelPillWidthPx = with(density) { cancelPillWidthDp.toPx() }
+                val cancelPillHeightPx = with(density) { 40.dp.toPx() }
+                val safePadPx = with(density) { 12.dp.toPx() }
+                val leftSafeX = maxOf(safePadPx, safeInsets.leftPx + safePadPx)
+                val rightSafeX = (screenSizePx.first - cancelPillWidthPx - maxOf(safePadPx, safeInsets.rightPx + safePadPx))
+                    .coerceAtLeast(leftSafeX)
+                val topSafeY = maxOf(with(density) { 20.dp.toPx() }, safeInsets.topPx + safePadPx)
+                val bottomSafeY = (screenSizePx.second - safeInsets.bottomPx - cancelPillHeightPx - safePadPx)
+                    .coerceAtLeast(topSafeY)
+                val pillX = (layout.originPx.x - cancelPillWidthPx * 0.5f).coerceIn(leftSafeX, rightSafeX)
+                val candidateAboveY = layout.originPx.y - with(density) { 88.dp.toPx() } - cancelPillHeightPx
+                val pillY = if (fanLayout.isFlippedDownward && candidateAboveY < topSafeY) {
+                    (layout.originPx.y + with(density) { 88.dp.toPx() }).coerceIn(topSafeY, bottomSafeY)
+                } else {
+                    candidateAboveY.coerceIn(topSafeY, bottomSafeY)
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .offset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) }
+                        .width(cancelPillWidthDp)
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            componentKey = VeilComponentKeys.RADIAL_FAN,
+                            shape = RoundedCornerShape(50),
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                        .testTag("bedtime_spotify_radial_cancel_banner"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.radial_menu_release_to_cancel),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.5.sp,
+                            letterSpacing = 0.4.sp,
+                        ),
+                        color = radialVisuals.effectiveContentColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            } else if (activeSlot != null && activeItem != null) {
                 val targetTitle = activeItem.label.uppercase()
                 val targetCaption = when {
                     activeItem is OrbRadialSlotItem.SettingsSlot -> {

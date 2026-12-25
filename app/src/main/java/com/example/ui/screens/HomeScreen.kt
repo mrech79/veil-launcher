@@ -470,15 +470,13 @@ fun HomeScreen(
     var radialGestureState by remember { mutableStateOf(RadialFanGestureState()) }
     var radialClearAllPillBounds by remember { mutableStateOf<Rect?>(null) }
     var isBedtimeRadialMenuOpen by remember { mutableStateOf(false) }
-    var isBedtimeRadialTapMode by remember { mutableStateOf(false) }
-    var bedtimeRadialMovedOut by remember { mutableStateOf(false) }
+    var isBedtimeRadialCancelled by remember { mutableStateOf(false) }
     var bedtimeRadialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var activeBedtimeRadialSlotId by remember { mutableStateOf<String?>(null) }
     val dismissBedtimeRadialMenu: () -> Unit = remember {
         {
             isBedtimeRadialMenuOpen = false
-            isBedtimeRadialTapMode = false
-            bedtimeRadialMovedOut = false
+            isBedtimeRadialCancelled = false
             activeBedtimeRadialSlotId = null
         }
     }
@@ -2560,11 +2558,11 @@ fun HomeScreen(
 
             OrbRadialFanOverlay(
                 visible = isBedtimeRadialMenuOpen,
-                isTapSelectionMode = isBedtimeRadialTapMode,
                 originInRootPx = bedtimeRadialOriginInRoot,
                 screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
                 items = bedtimeSpotifySlotItems,
                 activeSlotId = activeBedtimeRadialSlotId,
+                isCancelled = isBedtimeRadialCancelled,
                 safeInsets = radialSafeInsets,
                 surfaceOpacity = state.preferences.folderPopupOpacity,
                 onSelectItem = { item ->
@@ -3285,7 +3283,7 @@ fun HomeScreen(
                                     onPlayBedtimeSpotifyPlaylist(swipeRightSpotifyPlaylist)
                                 }
                             },
-                            onRadialStart = { originPx, openInTapMode ->
+                            onRadialStart = { originPx ->
                                 isButtonSettingsMenuExpanded = false
                                 isSpotifySettingsMenuExpanded = false
                                 emptySpaceMenuExpanded = false
@@ -3299,8 +3297,7 @@ fun HomeScreen(
                                     bedtimeSpotifyBoundsInRoot.center
                                 }
                                 activeBedtimeRadialSlotId = null
-                                bedtimeRadialMovedOut = false
-                                isBedtimeRadialTapMode = openInTapMode
+                                isBedtimeRadialCancelled = false
                                 isBedtimeRadialMenuOpen = true
                             },
                             onRadialMove = { pointerRootPx ->
@@ -3315,31 +3312,43 @@ fun HomeScreen(
                                     safeInsets = radialSafeInsets,
                                     minSafeMarginDp = ORB_SAFE_EDGE_MARGIN_DP,
                                 )
-                                if ((pointerRootPx - bedtimeRadialOriginInRoot).getDistance() >= fanLayout.arcLayout.innerDeadzonePx) {
-                                    bedtimeRadialMovedOut = true
-                                }
+                                val distFromOrigin = (pointerRootPx - bedtimeRadialOriginInRoot).getDistance()
+                                val prevSlot = activeBedtimeRadialSlotId
                                 val nextSlot = hitTestOrbRadialFanSlot(fanLayout, pointerRootPx)?.entryId
-                                if (nextSlot != activeBedtimeRadialSlotId) {
+                                if (nextSlot != prevSlot) {
                                     activeBedtimeRadialSlotId = nextSlot
+                                    isBedtimeRadialCancelled = nextSlot == null
                                     if (nextSlot != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        radialHapticController.triggerLevel1ScrollSnap(
+                                            enabled = state.preferences.actionButtonHapticEnabled,
+                                        )
+                                    } else {
+                                        radialHapticController.triggerLevel2ScrollTick(
+                                            hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                                        )
                                     }
+                                } else if (nextSlot == null &&
+                                    !isBedtimeRadialCancelled &&
+                                    distFromOrigin >= fanLayout.arcLayout.innerDeadzonePx
+                                ) {
+                                    isBedtimeRadialCancelled = true
                                 }
                             },
                             onRadialEnd = { committed ->
-                                val selectedItem = bedtimeSpotifySlotItems.firstOrNull {
-                                    it.slotId == activeBedtimeRadialSlotId
+                                val selectedItem = if (committed && !isBedtimeRadialCancelled) {
+                                    bedtimeSpotifySlotItems.firstOrNull {
+                                        it.slotId == activeBedtimeRadialSlotId
+                                    }
+                                } else {
+                                    null
                                 }
-                                if (committed && selectedItem != null) {
+                                dismissBedtimeRadialMenu()
+                                if (selectedItem != null) {
                                     when (selectedItem) {
                                         is OrbRadialSlotItem.SettingsSlot -> {
-                                            dismissBedtimeRadialMenu()
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             isSpotifySettingsMenuExpanded = true
                                         }
                                         is OrbRadialSlotItem.PlaylistSlot -> {
-                                            dismissBedtimeRadialMenu()
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             val playlist = selectedItem.playlist
                                             if (playlist != null) {
                                                 onPlayBedtimeSpotifyPlaylist(playlist)
@@ -3347,13 +3356,8 @@ fun HomeScreen(
                                                 onOpenBedtimeSpotifySettings()
                                             }
                                         }
-                                        is OrbRadialSlotItem.AppSlot -> dismissBedtimeRadialMenu()
+                                        is OrbRadialSlotItem.AppSlot -> Unit
                                     }
-                                } else if (!committed || bedtimeRadialMovedOut) {
-                                    dismissBedtimeRadialMenu()
-                                } else {
-                                    // Hold released inside center deadzone -> stay open for tapping slots
-                                    isBedtimeRadialTapMode = true
                                 }
                             },
                             onRepositionDeltaOffsetPx = { dragAmount ->
