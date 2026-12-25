@@ -392,7 +392,7 @@
     <string name="settings_adaptive_brightness_threshold_desc">Activate below %1$d%% brightness (Bedtime &amp; Extra Dim always trigger)</string>
 
     <string name="live_wallpaper_label">Veil Live Wallpaper</string>
-    <string name="live_wallpaper_description">Supports independent Home and Lock Screen photos, looping videos, and Seasonal Live Wallpapers.</string>
+    <string name="live_wallpaper_description">Supports independent Home and Lock Screen photos and looping videos.</string>
     <string name="settings_wallpaper_style_title">Wallpaper, Styles &amp; Themes</string>
     <string name="settings_wallpaper_style_desc">Browse glass themes, customize surfaces, wallpapers, and night contrast</string>
     <string name="wallpaper_style_title">Wallpaper, Styles &amp; Themes</string>
@@ -404,7 +404,6 @@
     <string name="wallpaper_kind_system">System</string>
     <string name="wallpaper_kind_photo">Photo</string>
     <string name="wallpaper_kind_video">Video</string>
-    <string name="wallpaper_kind_seasonal">Seasonal Video</string>
     <string name="wallpaper_kind_dark_gradient">Dark Gradient</string>
     <string name="wallpaper_upload_photo">Upload Photo</string>
     <string name="wallpaper_upload_photo_shuffling">%1$d photos • Shuffling</string>
@@ -453,8 +452,6 @@
     <string name="wallpaper_collection_brightness_badge">%1$d%%</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
     <string name="wallpaper_apply_landscape_cta">Apply</string>
-    <string name="wallpaper_create_seasonal_title">Seasonal Video Wallpaper Studio</string>
-    <string name="wallpaper_create_seasonal_desc">Layer manual weather effects onto your selected photo and save as video wallpaper</string>
     <string name="wallpaper_activate_live_title">Enable System Live Wallpaper</string>
     <string name="wallpaper_activate_live_desc">Tap Enable and select \"Home screen and lock screen\" (or \"Home screen\") so your video wallpaper plays across Lock &amp; Home.</string>
     <string name="wallpaper_activate_live_btn">Enable</string>
@@ -464,26 +461,6 @@
     <string name="wallpaper_fit_cover">Fit: Cover</string>
     <string name="wallpaper_fit_contain">Fit: Contain</string>
     <string name="wallpaper_reset_default">Reset</string>
-    <string name="wallpaper_studio_title">Seasonal Wallpaper Studio</string>
-    <string name="wallpaper_studio_subtitle">Manual dual-layer effects • Locked camera</string>
-    <string name="wallpaper_studio_default_bg">Default Night Mountain Scene</string>
-    <string name="wallpaper_studio_photo_formatted">Base image from Wallpaper &amp; style</string>
-    <string name="wallpaper_studio_hide_ui">Hide UI</string>
-    <string name="wallpaper_studio_show_controls">Show Controls</string>
-    <string name="wallpaper_studio_minimize">Minimize</string>
-    <string name="wallpaper_studio_expand">Expand</string>
-    <string name="wallpaper_studio_set_short">Set</string>
-    <string name="wallpaper_studio_slot1">Selection 1 (Primary)</string>
-    <string name="wallpaper_studio_slot2">Selection 2 (Layer 2)</string>
-    <string name="wallpaper_studio_none_option">🚫 None</string>
-    <string name="wallpaper_studio_reset_defaults">Reset Defaults</string>
-    <string name="wallpaper_studio_loop_length">Loop Length:</string>
-    <string name="wallpaper_studio_set_video_cta">Set Video Wallpaper</string>
-    <string name="wallpaper_studio_set_wallpaper_cta">Set Wallpaper</string>
-    <string name="wallpaper_studio_add_to_shuffle_cta">Add to Shuffle</string>
-    <string name="wallpaper_studio_set_video_short_cta">Set Video</string>
-    <string name="wallpaper_studio_add_video_shuffle_cta">Add to Video Shuffle</string>
-    <string name="wallpaper_studio_encoding">Creating formatted %1$ds video wallpaper… %2$d%%</string>
     <string name="wallpaper_studio_dynamic_synced">Live Weather: %1$s %2$s • %3$s</string>
     <string name="wallpaper_studio_dynamic_location_needed">Location needed for live weather • %1$s</string>
     <string name="wallpaper_studio_dynamic_loading">Syncing live weather • %1$s</string>

@@ -61,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,8 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.DynamicPreviewWeatherMode
-import com.example.model.SeasonalDynamicWeatherMapper
-import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
@@ -137,7 +134,7 @@ private data class WeatherOverlayTimeMeta(
 )
 
 private fun WallpaperSlotSpec.usesLiveVideoSurface(): Boolean =
-    kind == WallpaperKind.VIDEO && seasonalConfig == null && !mediaPath.isNullOrBlank()
+    kind == WallpaperKind.VIDEO && !mediaPath.isNullOrBlank()
 
 /**
  * Holds the last committed snapshot of [value] while [isScrolling] is true, and immediately
@@ -158,7 +155,7 @@ private fun <T> rememberFrozenWhileScrolling(
 
 /**
  * Tab 3: Wallpaper & Contrast — Dual Home/Lock previews, 2-column Photo & Video collection cards
- * with Collection Manager modal, unified Dynamic Weather & Time Effects card, and Seasonal Studio entry.
+ * with Collection Manager modal, and unified Dynamic Weather & Time Effects card.
  */
 @Composable
 internal fun WallpaperOverviewBody(
@@ -187,7 +184,6 @@ internal fun WallpaperOverviewBody(
     onSetTwilightOffsetMinutes: (Int) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onClearSlot: (WallpaperTarget) -> Unit,
     onActivateSystemLiveWallpaper: () -> Unit,
     modifier: Modifier = Modifier,
@@ -221,9 +217,7 @@ internal fun WallpaperOverviewBody(
 
     val needsLiveActivation = (
         homeSpec.kind == WallpaperKind.VIDEO ||
-            homeSpec.kind == WallpaperKind.SEASONAL_VIDEO ||
-            lockSpec.kind == WallpaperKind.VIDEO ||
-            lockSpec.kind == WallpaperKind.SEASONAL_VIDEO
+            lockSpec.kind == WallpaperKind.VIDEO
         ) && !displayedIsVeilLiveWallpaperActive
 
     val loadedWeather = displayedWeatherState as? WeatherState.Loaded
@@ -317,7 +311,6 @@ internal fun WallpaperOverviewBody(
             weatherOverlayIsPreviewOverride = isPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
-            onOpenSeasonalStudio = onOpenSeasonalStudio,
             onClearSlot = onClearSlot,
         )
 
@@ -369,14 +362,6 @@ internal fun WallpaperOverviewBody(
             isAdaptiveNightActive = displayedIsAdaptiveNightActive,
             isBusy = isBusy,
             onSelectOffset = onSetTwilightOffsetMinutes,
-        )
-
-        // Seasonal Video Wallpaper Studio Entry
-        SeasonalStudioEntryCard(
-            isBusy = isBusy,
-            wallpaperLuminance = displayedWallpaperLuminance,
-            isAdaptiveNightActive = displayedIsAdaptiveNightActive,
-            onOpenSeasonalStudio = onOpenSeasonalStudio,
         )
     }
 
@@ -460,23 +445,8 @@ private fun WallpaperDualPreviewRow(
     weatherOverlayIsPreviewOverride: Boolean,
     weatherTimeMeta: WeatherOverlayTimeMeta,
     isPreviewAnimating: Boolean,
-    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onClearSlot: (WallpaperTarget) -> Unit,
 ) {
-    val homeClick = remember(homeSpec.kind, homeSpec.seasonalConfig, onOpenSeasonalStudio) {
-        if (homeSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
-            { onOpenSeasonalStudio(homeSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
-        } else {
-            null
-        }
-    }
-    val lockClick = remember(lockSpec.kind, lockSpec.seasonalConfig, onOpenSeasonalStudio) {
-        if (lockSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
-            { onOpenSeasonalStudio(lockSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
-        } else {
-            null
-        }
-    }
     val clearHome = remember(onClearSlot) { { onClearSlot(WallpaperTarget.HOME) } }
     val clearLock = remember(onClearSlot) { { onClearSlot(WallpaperTarget.LOCK) } }
 
@@ -495,7 +465,7 @@ private fun WallpaperDualPreviewRow(
             weatherOverlayIsPreviewOverride = weatherOverlayIsPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
-            onClick = homeClick,
+            onClick = null,
             onClear = clearHome,
             modifier = Modifier
                 .weight(1f)
@@ -511,7 +481,7 @@ private fun WallpaperDualPreviewRow(
             accentColor = accentColor,
             isPreviewAnimating = isPreviewAnimating,
             isLockScreen = true,
-            onClick = lockClick,
+            onClick = null,
             onClear = clearLock,
             modifier = Modifier
                 .weight(1f)
@@ -1059,7 +1029,7 @@ private fun DynamicWeatherEffectsCard(
                                 nightAttenuation = previewNightAttenuation,
                             )
                             val (previewSunriseMinutes, previewSunsetMinutes) =
-                                SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                                TwilightScheduleResolver.resolveSunMinutes(
                                     weatherState = weatherState,
                                     cachedSunriseMinutes = hubState.cachedSunriseMinutes,
                                     cachedSunsetMinutes = hubState.cachedSunsetMinutes,
@@ -1481,72 +1451,6 @@ private fun TwilightWindowRow(
 }
 
 @Composable
-private fun SeasonalStudioEntryCard(
-    isBusy: Boolean,
-    wallpaperLuminance: Float,
-    isAdaptiveNightActive: Boolean,
-    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
-) {
-    val openStudioClick = remember(isBusy, onOpenSeasonalStudio) {
-        if (!isBusy) {
-            { onOpenSeasonalStudio(null) }
-        } else {
-            null
-        }
-    }
-    val studioGradient = remember {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF38BDF8), Color(0xFF6366F1)),
-        )
-    }
-
-    VeilCard(
-        tier = VeilSurfaceTier.ELEVATED,
-        wallpaperLuminance = wallpaperLuminance,
-        isAdaptiveNightActive = isAdaptiveNightActive,
-        contentPadding = PaddingValues(12.dp),
-        onClick = openStudioClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .testTag("wallpaper_open_seasonal_studio_btn"),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(studioGradient),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.wallpaper_create_seasonal_title),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.wallpaper_create_seasonal_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LocalContentColor.current.copy(alpha = 0.78f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun WallpaperSlotPreviewCard(
     title: String,
     icon: ImageVector,
@@ -1566,7 +1470,6 @@ private fun WallpaperSlotPreviewCard(
     val kindLabel = when (spec.kind) {
         WallpaperKind.PHOTO -> stringResource(R.string.wallpaper_kind_photo)
         WallpaperKind.VIDEO -> stringResource(R.string.wallpaper_kind_video)
-        WallpaperKind.SEASONAL_VIDEO -> stringResource(R.string.wallpaper_kind_seasonal)
         WallpaperKind.DARK_GRADIENT -> stringResource(R.string.wallpaper_kind_dark_gradient)
         else -> stringResource(R.string.wallpaper_kind_system)
     }
@@ -1709,7 +1612,7 @@ private fun WallpaperSlotPreviewCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                         val (cardSunriseMinutes, cardSunsetMinutes) =
-                            SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                            TwilightScheduleResolver.resolveSunMinutes(
                                 weatherState = weatherState,
                                 cachedSunriseMinutes = hubState.cachedSunriseMinutes,
                                 cachedSunsetMinutes = hubState.cachedSunsetMinutes,

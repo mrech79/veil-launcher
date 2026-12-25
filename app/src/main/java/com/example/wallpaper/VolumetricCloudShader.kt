@@ -17,8 +17,7 @@ import kotlin.math.sin
 
 /**
  * Shared volumetric upper-sky cloud renderer driving both **Cloudy** (`overcastMix = 0f`) and
- * **Overcast** (`overcastMix = 1f`) across [SeasonalWallpaperEngine] and
- * [com.example.ui.components.DynamicWeatherOverlay].
+ * **Overcast** (`overcastMix = 1f`) in [com.example.ui.components.DynamicWeatherOverlay].
  *
  * - On Android 13+ (API 33+) with a hardware-accelerated canvas, evaluates a single parameterized
  *   AGSL [RuntimeShader] featuring domain-warped multi-octave billow FBM, directional

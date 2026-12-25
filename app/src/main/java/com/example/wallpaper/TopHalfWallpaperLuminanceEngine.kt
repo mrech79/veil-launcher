@@ -77,8 +77,8 @@ data class OrganicCloudSpec(
 )
 
 /**
- * Centralized top-half wallpaper luminance rules engine and organic cloud/shader builders shared
- * by [SeasonalWallpaperEngine] and [com.example.ui.components.DynamicWeatherOverlay].
+ * Centralized top-half wallpaper luminance rules engine and organic cloud/shader builders used
+ * by [com.example.ui.components.DynamicWeatherOverlay].
  */
 object TopLuminanceWeatherRules {
 

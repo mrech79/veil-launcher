@@ -1913,8 +1913,6 @@ data class LauncherUiState(
     val editingClockWidgetSlotId: String? = null,
     val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,
-    val isSeasonalStudioOpen: Boolean = false,
-    val editingSeasonalConfig: SeasonalWallpaperConfig? = null,
     val pendingWallpaperDraft: PendingWallpaperDraft? = null,
     val isVeilLiveWallpaperActive: Boolean = false,
     val isWallpaperBusy: Boolean = false,

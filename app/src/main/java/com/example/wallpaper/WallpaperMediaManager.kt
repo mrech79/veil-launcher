@@ -19,11 +19,7 @@ import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.hardware.display.DisplayManager
 import android.media.ExifInterface
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -35,8 +31,6 @@ import android.view.WindowManager
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperConfigStore
 import com.example.model.PendingWallpaperDraft
-import com.example.model.SeasonalDynamicWeatherMapper
-import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
@@ -104,9 +98,6 @@ object WallpaperMediaManager {
     private const val WALLPAPERS_DIR = "wallpapers"
     private const val MAX_MULTI_SELECT_PHOTOS = 50
     private const val MAX_MULTI_SELECT_VIDEOS = 25
-    private const val ENCODE_SHORT_SIDE_PX = 720
-    private const val ENCODE_FPS = 30
-    private const val ENCODE_BITRATE_BPS = 5_500_000
 
     private data class ActiveBitmapEntry(
         val key: String,
@@ -768,40 +759,6 @@ object WallpaperMediaManager {
         )
     }
 
-    suspend fun buildDynamicWallpaperDraft(
-        context: Context,
-        hubState: WallpaperHubState,
-        weatherState: WeatherState,
-        fitMode: String = WallpaperFitMode.COVER,
-    ): PendingWallpaperDraft = withContext(Dispatchers.IO) {
-        val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val sanitizedHub = hubState.sanitized()
-        val imagePath = sanitizedHub.activeImagePath()
-        val imageLabel = sanitizedHub.activeSourceSummary()
-        val baseSeasonal = SeasonalWallpaperConfig(
-            backgroundPhotoPath = imagePath,
-            backgroundPhotoName = imageLabel,
-            fitMode = fitMode,
-            loopDurationSec = 10,
-            dynamicWeatherEnabled = true,
-        )
-        val configuredSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-            config = baseSeasonal,
-            weatherState = weatherState,
-            previewOverrideMode = hubState.previewWeatherMode,
-        )
-        PendingWallpaperDraft(
-            kind = WallpaperKind.SEASONAL_VIDEO,
-            mediaPath = null,
-            displayName = "Dynamic • $imageLabel",
-            fitMode = fitMode,
-            formattedDimensions = "${targetW}×${targetH}",
-            seasonalConfig = configuredSeasonal,
-            encodedVideoAvailable = true,
-            tracksHubSource = true,
-        )
-    }
-
     suspend fun importVideoDraft(
         context: Context,
         uri: Uri,
@@ -1000,7 +957,6 @@ object WallpaperMediaManager {
         mediaPath = null,
         displayName = "Dark Gradient",
         fitMode = WallpaperFitMode.COVER,
-        seasonalConfig = null,
         updatedAtMs = nowMs,
         tracksHubSource = false,
     )
@@ -1040,231 +996,6 @@ object WallpaperMediaManager {
         bmp.recycle()
     }
 
-    suspend fun ensureDefaultStudioPhotoFile(
-        context: Context,
-        fitMode: String = WallpaperFitMode.COVER,
-    ): File? = withContext(Dispatchers.Default) {
-        val outFile = File(wallpapersDir(context), "studio_default_bg.jpg")
-        if (outFile.exists() && outFile.length() > 1024L) {
-            return@withContext outFile
-        }
-        val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bmp)
-        val engine = SeasonalWallpaperEngine().apply {
-            configure(
-                SeasonalWallpaperConfig(
-                    fitMode = fitMode,
-                    slot1 = com.example.model.SeasonalWeatherCatalog.defaultSlot(com.example.model.SeasonalWeatherType.NONE),
-                    slot2 = com.example.model.SeasonalWeatherCatalog.defaultSlot(com.example.model.SeasonalWeatherType.NONE),
-                ),
-                targetW,
-                targetH,
-            )
-        }
-        try {
-            engine.renderFrame(
-                canvas = canvas,
-                backgroundBitmap = null,
-                dtSec = 0f,
-                elapsedSec = 0f,
-            )
-            FileOutputStream(outFile).use { fos ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 94, fos)
-            }
-            outFile.takeIf { it.exists() && it.length() > 1024L }
-        } catch (_: Throwable) {
-            runCatching { outFile.delete() }
-            null
-        } finally {
-            engine.release()
-            if (!bmp.isRecycled) bmp.recycle()
-        }
-    }
-
-    suspend fun createSeasonalVideoDraft(
-        context: Context,
-        config: SeasonalWallpaperConfig,
-        onProgress: (Float) -> Unit,
-    ): PendingWallpaperDraft = withContext(Dispatchers.Default) {
-        val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val durationSec = config.loopDurationSec.coerceIn(5, 15)
-        val encodedFile = encodeSeasonalWallpaperToMp4(
-            context = context,
-            config = config,
-            targetW = targetW,
-            targetH = targetH,
-            onProgress = onProgress,
-        )
-        val slot1Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot1.type)?.label
-        val slot2Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot2.type)?.label
-        val title = when {
-            config.dynamicWeatherEnabled -> "Dynamic Live Weather"
-            slot1Label != null && slot2Label != null -> "$slot1Label + $slot2Label"
-            slot1Label != null -> "$slot1Label Loop"
-            slot2Label != null -> "$slot2Label Loop"
-            else -> "Seasonal Loop"
-        }
-
-        PendingWallpaperDraft(
-            kind = WallpaperKind.SEASONAL_VIDEO,
-            mediaPath = encodedFile?.absolutePath,
-            displayName = title,
-            fitMode = config.fitMode,
-            formattedDimensions = "${targetW}×${targetH}",
-            durationLabel = "${durationSec}s",
-            seasonalConfig = config,
-            encodedVideoAvailable = encodedFile != null,
-        )
-    }
-
-    /**
-     * Encodes the Seasonal Wallpaper Studio animation + scaled/formatted photo into a real MP4
-     * video sized and aligned for the device screen. Falls back cleanly (returns null) if the
-     * device lacks a compatible H.264 surface encoder.
-     */
-    suspend fun encodeSeasonalWallpaperToMp4(
-        context: Context,
-        config: SeasonalWallpaperConfig,
-        targetW: Int,
-        targetH: Int,
-        onProgress: (Float) -> Unit,
-    ): File? = withContext(Dispatchers.Default) {
-        val (encodeW, encodeH) = computeAlignedEncodeSize(targetW, targetH)
-        val outFile = File(wallpapersDir(context), "seasonal_${UUID.randomUUID()}.mp4")
-
-        val bgBitmap = config.backgroundPhotoPath?.let { path ->
-            decodeScaledBitmapFromFile(
-                path = path,
-                maxDimPx = max(encodeW, encodeH),
-                targetWidthPx = encodeW,
-                targetHeightPx = encodeH,
-                centerCrop = config.fitMode == WallpaperFitMode.COVER,
-            )
-        }
-        val bgTopLuminance = bgBitmap?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
-
-        val engine = SeasonalWallpaperEngine().apply {
-            configureTopLuminance(bgTopLuminance)
-            configure(config, encodeW, encodeH)
-        }
-
-        var codec: MediaCodec? = null
-        var muxer: MediaMuxer? = null
-        var inputSurface: android.view.Surface? = null
-        var muxerStarted = false
-
-        val success = runCatching {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encodeW, encodeH).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, ENCODE_BITRATE_BPS)
-                setInteger(MediaFormat.KEY_FRAME_RATE, ENCODE_FPS)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-                }
-            }
-            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec = encoder
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = encoder.createInputSurface()
-            inputSurface = surface
-            encoder.start()
-
-            val mediaMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            muxer = mediaMuxer
-
-            val bufferInfo = MediaCodec.BufferInfo()
-            var trackIndex = -1
-            var encodedSampleIndex = 0L
-            val frameDurationUs = 1_000_000L / ENCODE_FPS.toLong()
-            val totalFrames = config.loopDurationSec.coerceIn(5, 15) * ENCODE_FPS
-            val dtSec = 1f / ENCODE_FPS.toFloat()
-
-            fun drainEncoder(endOfStream: Boolean) {
-                if (endOfStream) {
-                    encoder.signalEndOfInputStream()
-                }
-                while (true) {
-                    val outIdx = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
-                    when {
-                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!endOfStream) break
-                        }
-                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            check(!muxerStarted) { "Format changed twice" }
-                            trackIndex = mediaMuxer.addTrack(encoder.outputFormat)
-                            mediaMuxer.start()
-                            muxerStarted = true
-                        }
-                        outIdx >= 0 -> {
-                            val encodedBuf = encoder.getOutputBuffer(outIdx)
-                            if (encodedBuf != null) {
-                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                    bufferInfo.size = 0
-                                }
-                                if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
-                                    bufferInfo.presentationTimeUs = encodedSampleIndex * frameDurationUs
-                                    encodedSampleIndex++
-                                    encodedBuf.position(bufferInfo.offset)
-                                    encodedBuf.limit(bufferInfo.offset + bufferInfo.size)
-                                    mediaMuxer.writeSampleData(trackIndex, encodedBuf, bufferInfo)
-                                }
-                            }
-                            encoder.releaseOutputBuffer(outIdx, false)
-                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                                break
-                            }
-                        }
-                    }
-                }
-            }
-
-            for (frame in 0 until totalFrames) {
-                coroutineContext.ensureActive()
-                val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    surface.lockHardwareCanvas()
-                } else {
-                    surface.lockCanvas(null)
-                }
-                try {
-                    engine.renderFrame(
-                        canvas = canvas,
-                        backgroundBitmap = bgBitmap,
-                        dtSec = dtSec,
-                        elapsedSec = frame * dtSec,
-                    )
-                } finally {
-                    surface.unlockCanvasAndPost(canvas)
-                }
-                drainEncoder(endOfStream = false)
-                onProgress(((frame + 1).toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
-            }
-            drainEncoder(endOfStream = true)
-            true
-        }.getOrElse {
-            false
-        }
-
-        runCatching { codec?.stop() }
-        runCatching { codec?.release() }
-        runCatching { inputSurface?.release() }
-        if (muxerStarted) {
-            runCatching { muxer?.stop() }
-        }
-        runCatching { muxer?.release() }
-        engine.release()
-        bgBitmap?.recycle()
-
-        if (success && outFile.exists() && outFile.length() > 1024L) {
-            onProgress(1f)
-            outFile
-        } else {
-            runCatching { outFile.delete() }
-            null
-        }
-    }
-
     suspend fun applyWallpaperDraft(
         context: Context,
         draft: PendingWallpaperDraft,
@@ -1283,9 +1014,6 @@ object WallpaperMediaManager {
         val resolvedDraftBrightness = draft.brightnessScore
             ?: draft.mediaPath?.let { path ->
                 storedHub.photoBrightnessScores[path] ?: storedHub.videoBrightnessScores[path]
-            }
-            ?: draft.seasonalConfig?.backgroundPhotoPath?.let { path ->
-                storedHub.photoBrightnessScores[path]
             }
 
         var formattedPhotoForSystem: Bitmap? = null
@@ -1337,16 +1065,6 @@ object WallpaperMediaManager {
                 mediaPath = draft.mediaPath,
                 displayName = draft.displayName.ifBlank { "Video" },
                 fitMode = fitMode,
-                updatedAtMs = now,
-                tracksHubSource = draft.tracksHubSource,
-                brightnessScore = resolvedDraftBrightness,
-            )
-            WallpaperKind.SEASONAL_VIDEO -> WallpaperSlotSpec(
-                kind = WallpaperKind.SEASONAL_VIDEO,
-                mediaPath = draft.mediaPath,
-                displayName = draft.displayName.ifBlank { "Seasonal Video" },
-                fitMode = fitMode,
-                seasonalConfig = draft.seasonalConfig?.copy(fitMode = fitMode),
                 updatedAtMs = now,
                 tracksHubSource = draft.tracksHubSource,
                 brightnessScore = resolvedDraftBrightness,
@@ -1465,7 +1183,6 @@ object WallpaperMediaManager {
                     kind = WallpaperKind.VIDEO,
                     mediaPath = videoPath,
                     displayName = resolvedName,
-                    seasonalConfig = null,
                     updatedAtMs = now,
                     tracksHubSource = true,
                     brightnessScore = hubState.videoBrightnessScores[videoPath],
@@ -1481,33 +1198,10 @@ object WallpaperMediaManager {
                     kind = WallpaperKind.PHOTO,
                     mediaPath = resolvedImagePath,
                     displayName = resolvedName,
-                    seasonalConfig = null,
                     updatedAtMs = now,
                     tracksHubSource = true,
                     brightnessScore = imageBrightness,
                 )
-                WallpaperKind.SEASONAL_VIDEO -> {
-                    val existingSeasonal = spec.seasonalConfig ?: return spec
-                    val withBg = existingSeasonal.copy(
-                        backgroundPhotoPath = resolvedImagePath,
-                        backgroundPhotoName = resolvedName,
-                    )
-                    val updatedSeasonal = if (existingSeasonal.dynamicWeatherEnabled) {
-                        SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-                            config = withBg,
-                            weatherState = weatherState,
-                            previewOverrideMode = hubState.previewWeatherMode,
-                        )
-                    } else {
-                        withBg
-                    }
-                    spec.copy(
-                        displayName = if (updatedSeasonal.dynamicWeatherEnabled) "Dynamic • $resolvedName" else spec.displayName,
-                        seasonalConfig = updatedSeasonal,
-                        updatedAtMs = now,
-                        brightnessScore = imageBrightness,
-                    )
-                }
                 else -> spec
             }
         }
@@ -1777,19 +1471,6 @@ object WallpaperMediaManager {
         centerCrop = false,
     )
 
-    private fun computeAlignedEncodeSize(targetW: Int, targetH: Int): Pair<Int, Int> {
-        fun align16(v: Int): Int = ((v + 8) / 16 * 16).coerceAtLeast(16)
-        return if (targetW <= targetH) {
-            val w = align16(min(targetW, ENCODE_SHORT_SIDE_PX))
-            val h = align16((w.toFloat() * targetH / max(1, targetW)).roundToInt())
-            w to h
-        } else {
-            val h = align16(min(targetH, ENCODE_SHORT_SIDE_PX))
-            val w = align16((h.toFloat() * targetW / max(1, targetH)).roundToInt())
-            w to h
-        }
-    }
-
     private fun snapshotSystemHomeDrawable(
         context: Context,
         wm: WallpaperManager,
@@ -1824,7 +1505,6 @@ object WallpaperMediaManager {
     ): Set<String> = buildSet {
         listOf(home, lock).forEach { spec ->
             spec.mediaPath?.let { add(it) }
-            spec.seasonalConfig?.backgroundPhotoPath?.let { add(it) }
         }
         hubState.photoPoolPaths.forEach { add(it) }
         hubState.videoPoolPaths.forEach { add(it) }
@@ -1835,11 +1515,7 @@ object WallpaperMediaManager {
         val dir = wallpapersDir(context)
         dir.listFiles()?.forEach { file ->
             if (file.isFile && file.absolutePath !in keepPaths) {
-                // Keep files created very recently (< 10 mins) just in case user is mid-edit in Studio
-                val ageMs = System.currentTimeMillis() - file.lastModified()
-                if (ageMs > 10L * 60L * 1000L || !file.name.startsWith("studio_")) {
-                    runCatching { file.delete() }
-                }
+                runCatching { file.delete() }
             }
         }
     }
@@ -1880,5 +1556,5 @@ object WallpaperMediaManager {
     }
 
     private fun WallpaperSlotSpec.isVideoType(): Boolean =
-        kind == WallpaperKind.VIDEO || kind == WallpaperKind.SEASONAL_VIDEO
+        kind == WallpaperKind.VIDEO
 }

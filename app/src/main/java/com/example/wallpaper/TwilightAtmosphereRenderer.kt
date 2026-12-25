@@ -9,7 +9,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import com.example.model.SeasonalAtmospherePreset
 import com.example.model.TwilightScheduleResolver
 import kotlin.math.PI
 import kotlin.math.abs
@@ -49,8 +48,8 @@ data class TwilightRenderState(
 }
 
 /**
- * Centralized twilight attenuation and intensity rules shared across [SeasonalWallpaperEngine],
- * [com.example.ui.components.DynamicWeatherOverlay], and [RainStormBehindGlassCanvas].
+ * Centralized twilight attenuation and intensity rules shared across
+ * [com.example.ui.components.DynamicWeatherOverlay] and [RainStormBehindGlassCanvas].
  */
 object TwilightAtmosphereRules {
     const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.48f
@@ -64,18 +63,6 @@ object TwilightAtmosphereRules {
 
     /** Upper-to-horizon sky band fade boundary (never washes out the lower foreground). */
     const val HORIZON_BACKLIGHT_FADE_END = 0.60f
-
-    fun attenuationForPreset(preset: String): Float = when (preset) {
-        SeasonalAtmospherePreset.CLOUDY_OVERCAST -> ATTENUATION_CLOUDY
-        SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
-        SeasonalAtmospherePreset.FOG,
-        -> ATTENUATION_OVERCAST_FOG
-        SeasonalAtmospherePreset.RAIN,
-        SeasonalAtmospherePreset.THUNDERSTORM,
-        SeasonalAtmospherePreset.SNOW,
-        -> ATTENUATION_RAIN_STORM
-        else -> ATTENUATION_CLEAR
-    }
 
     fun computeEffectiveSkyAlpha(
         rawAlpha: Float,

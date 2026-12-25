@@ -81,7 +81,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.PendingWallpaperDraft
-import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperSlotSpec
@@ -136,7 +135,6 @@ fun WallpaperStyleDialog(
     onToggleDynamicWeatherEffects: (Boolean) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onToggleDraftFitMode: () -> Unit,
     onApplyDraft: (WallpaperTarget) -> Unit,
     onDiscardDraft: () -> Unit,
@@ -495,7 +493,6 @@ fun WallpaperStyleDialog(
                                     onSetTwilightOffsetMinutes = onSetTwilightOffsetMinutes,
                                     onCyclePreviewWeather = onCyclePreviewWeather,
                                     onRequestWeatherPermission = onRequestWeatherPermission,
-                                    onOpenSeasonalStudio = onOpenSeasonalStudio,
                                     onClearSlot = onClearSlot,
                                     onActivateSystemLiveWallpaper = onActivateSystemLiveWallpaper,
                                     modifier = Modifier.weight(1f),
@@ -624,7 +621,6 @@ private fun WallpaperApplyDraftBody(
             mediaPath = draft.mediaPath,
             displayName = draft.displayName,
             fitMode = draft.fitMode,
-            seasonalConfig = draft.seasonalConfig,
             updatedAtMs = 1L,
             tracksHubSource = draft.tracksHubSource,
             brightnessScore = draft.brightnessScore,

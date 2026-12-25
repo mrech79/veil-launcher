@@ -18,28 +18,22 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.Process
-import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
-import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperConfigStore
 import com.example.data.WeatherRepository
 import com.example.model.DualWallpaperConfig
-import com.example.model.SeasonalAtmospherePreset
-import com.example.model.SeasonalDynamicWeatherMapper
-import com.example.model.SeasonalWallpaperConfig
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
-import com.example.ui.theme.readAdaptiveContrastState
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
-import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperBrightnessScorer
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.CoroutineScope
@@ -53,8 +47,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
 /**
- * Android Live Wallpaper service powering Veil's video wallpapers, Seasonal Live Wallpaper Studio
- * loops, and independent Home Screen vs. Lock Screen wallpaper switching.
+ * Android Live Wallpaper service powering Veil's photo/video wallpapers and independent
+ * Home Screen vs. Lock Screen wallpaper switching.
  */
 class VeilWallpaperService : WallpaperService() {
 
@@ -93,10 +87,7 @@ class VeilWallpaperService : WallpaperService() {
         private val powerManager by lazy {
             getSystemService(Context.POWER_SERVICE) as? PowerManager
         }
-        private val seasonalEngine = SeasonalWallpaperEngine()
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val renderLock = Any()
-        private val loopStateLock = Any()
 
         private var renderThread: HandlerThread? = null
         private var renderHandler: Handler? = null
@@ -115,13 +106,12 @@ class VeilWallpaperService : WallpaperService() {
         private var activeHubState: WallpaperHubState = WallpaperHubState()
         private var mediaPlayer: MediaPlayer? = null
         private var staticBitmap: Bitmap? = null
-        private var seasonalBgBitmap: Bitmap? = null
-        private var seasonalBgTopLuminance: Float? = null
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val staticNightDimmingPass = AdaptiveNightDimmingCanvasPass()
         private var lastStaticNightDimmingStrength: Float = -1f
         private val staticDimmingRefreshRunnable = object : Runnable {
             override fun run() {
-                if (!canRenderActively() || liveSeasonalRunning || mediaPlayer != null || activeSpec.kind != WallpaperKind.PHOTO) {
+                if (!canRenderActively() || mediaPlayer != null || activeSpec.kind != WallpaperKind.PHOTO) {
                     return
                 }
                 val currentStrength = AdaptiveNightDimming.computeDimmingStrengthForState(
@@ -132,7 +122,7 @@ class VeilWallpaperService : WallpaperService() {
                     drawStaticCurrentSurface()
                 }
                 if (!canRenderActively()) return
-                val (sunrise, sunset) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                val (sunrise, sunset) = TwilightScheduleResolver.resolveSunMinutes(
                     cachedSunriseMinutes = activeHubState.cachedSunriseMinutes,
                     cachedSunsetMinutes = activeHubState.cachedSunsetMinutes,
                 )
@@ -142,61 +132,9 @@ class VeilWallpaperService : WallpaperService() {
             }
         }
 
-        @Volatile private var liveSeasonalRunning = false
-        private var lastFrameNanos = 0L
-        private var elapsedSec = 0f
-
         private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var solarShuffleJob: Job? = null
-        private var dynamicWeatherJob: Job? = null
-        @Volatile private var lastDynamicWeatherSyncElapsedMs = 0L
-        @Volatile private var lastAdaptiveContrastPollElapsedMs = 0L
-        @Volatile private var dynamicWeatherSyncInFlight = false
         @Volatile private var solarShuffleCheckInFlight = false
-
-        private val frameCallback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                if (!liveSeasonalRunning || !canRenderActively()) {
-                    synchronized(loopStateLock) {
-                        liveSeasonalRunning = false
-                    }
-                    runCatching { Choreographer.getInstance().removeFrameCallback(this) }
-                    return
-                }
-                drawLiveSeasonalFrame(frameTimeNanos)
-                if (liveSeasonalRunning && canRenderActively()) {
-                    Choreographer.getInstance().postFrameCallback(this)
-                } else {
-                    synchronized(loopStateLock) {
-                        liveSeasonalRunning = false
-                    }
-                    runCatching { Choreographer.getInstance().removeFrameCallback(this) }
-                }
-            }
-        }
-
-        private val startLoopRunnable = Runnable {
-            if (!liveSeasonalRunning || !canRenderActively()) {
-                synchronized(loopStateLock) {
-                    liveSeasonalRunning = false
-                }
-                runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
-                return@Runnable
-            }
-            synchronized(renderLock) {
-                lastFrameNanos = 0L
-            }
-            val choreographer = Choreographer.getInstance()
-            choreographer.removeFrameCallback(frameCallback)
-            choreographer.postFrameCallback(frameCallback)
-        }
-
-        private val stopLoopRunnable = Runnable {
-            synchronized(renderLock) {
-                lastFrameNanos = 0L
-            }
-            runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
-        }
 
         private val configUpdateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -227,10 +165,7 @@ class VeilWallpaperService : WallpaperService() {
                         screenInteractive = powerManager?.isInteractive != false
                         isLockScreenShowing = false
                         if (canRenderActively()) {
-                            resumeRenderingIfActive(
-                                forceSpecReload = pendingSpecRefresh,
-                                weatherSyncCooldownMs = UNLOCK_WEATHER_SYNC_COOLDOWN_MS,
-                            )
+                            resumeRenderingIfActive(forceSpecReload = pendingSpecRefresh)
                         } else {
                             pendingSpecRefresh = true
                             hardStopRendering()
@@ -240,10 +175,7 @@ class VeilWallpaperService : WallpaperService() {
                         screenInteractive = powerManager?.isInteractive != false
                         isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                         if (canRenderActively()) {
-                            resumeRenderingIfActive(
-                                forceSpecReload = pendingSpecRefresh,
-                                weatherSyncCooldownMs = null,
-                            )
+                            resumeRenderingIfActive(forceSpecReload = pendingSpecRefresh)
                         } else {
                             pendingSpecRefresh = true
                             hardStopRendering()
@@ -288,16 +220,6 @@ class VeilWallpaperService : WallpaperService() {
             synchronized(renderLock) {
                 surfaceWidth = width.coerceAtLeast(1)
                 surfaceHeight = height.coerceAtLeast(1)
-                activeSpec.seasonalConfig?.let {
-                    configureEngineAdaptiveNightDimming(activeSpec)
-                    seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
-                    seasonalEngine.configure(
-                        config = it,
-                        width = surfaceWidth,
-                        height = surfaceHeight,
-                        isLockScreen = !isPreview && isLockScreenShowing,
-                    )
-                }
             }
             if (!isScreenCurrentlyInteractive()) {
                 pendingSpecRefresh = true
@@ -305,19 +227,7 @@ class VeilWallpaperService : WallpaperService() {
                 return
             }
             if (mediaPlayer == null && visible) {
-                if (activeSpec.isRealTimeSeasonal()) {
-                    if (liveSeasonalRunning) {
-                        renderHandler?.post {
-                            if (canRenderActively()) {
-                                drawLiveSeasonalFrame(System.nanoTime())
-                            }
-                        }
-                    } else {
-                        startLiveSeasonalLoop()
-                    }
-                } else {
-                    drawStaticCurrentSurface()
-                }
+                drawStaticCurrentSurface()
             }
         }
 
@@ -331,10 +241,7 @@ class VeilWallpaperService : WallpaperService() {
                     return
                 }
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
-                resumeRenderingIfActive(
-                    forceSpecReload = pendingSpecRefresh,
-                    weatherSyncCooldownMs = PERIODIC_WEATHER_SYNC_COOLDOWN_MS,
-                )
+                resumeRenderingIfActive(forceSpecReload = pendingSpecRefresh)
             } else {
                 hardStopRendering()
             }
@@ -363,7 +270,6 @@ class VeilWallpaperService : WallpaperService() {
                 recycleBitmaps()
             }
             staticNightDimmingPass.release()
-            seasonalEngine.release()
             unregisterReceivers()
             renderHandler?.removeCallbacksAndMessages(null)
             val thread = renderThread
@@ -387,17 +293,10 @@ class VeilWallpaperService : WallpaperService() {
                     activeSpecKey = null
                 }
                 pendingSpecRefresh = true
-            } else if (isRunningLow) {
-                // Keep only the single actively-rendered bitmap resident under memory pressure.
+            } else if (isRunningLow && activeSpec.kind != WallpaperKind.PHOTO) {
                 synchronized(renderLock) {
-                    if (activeSpec.kind == WallpaperKind.PHOTO) {
-                        seasonalBgBitmap?.let { if (!it.isRecycled) it.recycle() }
-                        seasonalBgBitmap = null
-                        seasonalBgTopLuminance = null
-                    } else {
-                        staticBitmap?.let { if (!it.isRecycled) it.recycle() }
-                        staticBitmap = null
-                    }
+                    staticBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    staticBitmap = null
                 }
             }
         }
@@ -416,10 +315,7 @@ class VeilWallpaperService : WallpaperService() {
             if (suspended) {
                 hardStopRendering()
             } else if (canRenderActively()) {
-                resumeRenderingIfActive(
-                    forceSpecReload = false,
-                    weatherSyncCooldownMs = null,
-                )
+                resumeRenderingIfActive(forceSpecReload = false)
             }
         }
 
@@ -427,7 +323,6 @@ class VeilWallpaperService : WallpaperService() {
             visible && isScreenCurrentlyInteractive() && !isOverlaySuspended
 
         private fun hardStopRendering() {
-            stopLiveSeasonalLoop()
             cancelStaticDimmingRefresh()
             cancelBackgroundSyncJobs()
             runCatching {
@@ -442,26 +337,16 @@ class VeilWallpaperService : WallpaperService() {
             solarShuffleJob?.cancel()
             solarShuffleJob = null
             solarShuffleCheckInFlight = false
-            dynamicWeatherJob?.cancel()
-            dynamicWeatherJob = null
-            dynamicWeatherSyncInFlight = false
         }
 
-        private fun resumeRenderingIfActive(
-            forceSpecReload: Boolean,
-            weatherSyncCooldownMs: Long?,
-        ) {
+        private fun resumeRenderingIfActive(forceSpecReload: Boolean) {
             if (!canRenderActively()) {
                 hardStopRendering()
                 return
             }
             pendingSpecRefresh = false
-            syncEngineAdaptiveNightContrast(force = true)
             refreshActiveSpec(forceReload = forceSpecReload)
             maybeRotateSolarWindowShuffle()
-            if (weatherSyncCooldownMs != null) {
-                maybeSyncDynamicWeather(minIntervalMs = weatherSyncCooldownMs)
-            }
             if (!canRenderActively()) {
                 hardStopRendering()
                 return
@@ -472,16 +357,14 @@ class VeilWallpaperService : WallpaperService() {
                     mp.start()
                 }
             }
-            if (activeSpec.isRealTimeSeasonal() && mediaPlayer == null) {
-                startLiveSeasonalLoop()
-            } else if (activeSpec.kind == WallpaperKind.PHOTO && mediaPlayer == null) {
+            if (activeSpec.kind == WallpaperKind.PHOTO && mediaPlayer == null) {
                 scheduleStaticDimmingRefreshIfNeeded()
             }
         }
 
         override fun onComputeColors(): WallpaperColors? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
-            val bmp = staticBitmap ?: seasonalBgBitmap
+            val bmp = staticBitmap
             if (bmp != null && !bmp.isRecycled) {
                 return runCatching { WallpaperColors.fromBitmap(bmp) }.getOrNull()
             }
@@ -544,40 +427,6 @@ class VeilWallpaperService : WallpaperService() {
             return resolved to config.hubState
         }
 
-        private fun configureEngineAdaptiveNightDimming(spec: WallpaperSlotSpec) {
-            val brightness = AdaptiveNightDimming.resolveActiveBrightnessScore(spec, activeHubState)
-            val (sunrise, sunset) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
-                cachedSunriseMinutes = activeHubState.cachedSunriseMinutes,
-                cachedSunsetMinutes = activeHubState.cachedSunsetMinutes,
-            )
-            seasonalEngine.configureAdaptiveNightDimming(
-                enabled = brightness != null,
-                brightnessScore = brightness,
-                sunriseMinutes = sunrise,
-                sunsetMinutes = sunset,
-                twilightOffsetMinutes = activeHubState.twilightOffsetMinutes,
-            )
-            syncEngineAdaptiveNightContrast(force = true)
-        }
-
-        private fun syncEngineAdaptiveNightContrast(force: Boolean = false) {
-            val nowElapsedMs = SystemClock.elapsedRealtime()
-            if (!force && nowElapsedMs - lastAdaptiveContrastPollElapsedMs < 5_000L) return
-            lastAdaptiveContrastPollElapsedMs = nowElapsedMs
-            val adaptive = runCatching {
-                readAdaptiveContrastState(
-                    context = this@VeilWallpaperService,
-                    config = resources.configuration,
-                )
-            }.getOrNull() ?: return
-            seasonalEngine.configureAdaptiveNightContrast(
-                isLowBrightness = adaptive.isLowBrightness,
-                isDimOrBedtime = adaptive.isDimOrBedtime,
-                brightnessFraction = adaptive.brightnessFraction,
-                adaptiveNightContrastEnabled = adaptive.adaptiveNightContrastEnabled,
-            )
-        }
-
         private fun scheduleStaticDimmingRefreshIfNeeded() {
             cancelStaticDimmingRefresh()
             if (!canRenderActively() || activeSpec.kind != WallpaperKind.PHOTO || mediaPlayer != null) return
@@ -603,28 +452,23 @@ class VeilWallpaperService : WallpaperService() {
             val (next, hub) = resolveSpecForCurrentState()
             val slotTag = if (!isPreview && isLockScreenShowing) "lock" else "home"
             val resolvedBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(next, hub)
-            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}|$resolvedBrightness|${hub.cachedSunriseMinutes}|${hub.cachedSunsetMinutes}|${hub.twilightOffsetMinutes}"
+            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|$resolvedBrightness|${hub.cachedSunriseMinutes}|${hub.cachedSunsetMinutes}|${hub.twilightOffsetMinutes}"
             activeHubState = hub
             if (!forceReload && key == activeSpecKey) return
 
-            val previous = activeSpec
             activeSpecKey = key
             activeSpec = next
-            applyActiveSpecToSurface(next, previous)
+            applyActiveSpecToSurface(next)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 runCatching { notifyColorsChanged() }
             }
         }
 
-        private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec, previous: WallpaperSlotSpec?) {
+        private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec) {
             val videoFile = spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-            val useDirectSeasonalEngine = spec.kind == WallpaperKind.SEASONAL_VIDEO && spec.seasonalConfig != null
 
-            if (!useDirectSeasonalEngine &&
-                videoFile != null &&
-                (spec.kind == WallpaperKind.VIDEO || spec.kind == WallpaperKind.SEASONAL_VIDEO)
-            ) {
-                stopLiveSeasonalLoop()
+            if (videoFile != null && spec.kind == WallpaperKind.VIDEO) {
+                cancelStaticDimmingRefresh()
                 releaseMediaPlayer()
                 synchronized(renderLock) {
                     recycleBitmaps()
@@ -634,103 +478,26 @@ class VeilWallpaperService : WallpaperService() {
                 }
             }
 
-            if (spec.kind == WallpaperKind.DARK_GRADIENT) {
-                stopLiveSeasonalLoop()
-                releaseMediaPlayer()
-                synchronized(renderLock) {
-                    recycleBitmaps()
-                }
-                drawStaticCurrentSurface()
-                return
-            }
-
             if (spec.kind == WallpaperKind.PHOTO && spec.mediaPath != null) {
-                stopLiveSeasonalLoop()
                 releaseMediaPlayer()
                 val nextBitmap = decodeEngineWallpaperBitmap(spec.mediaPath, spec.fitMode)
                 var outgoingStatic: Bitmap?
-                var outgoingSeasonal: Bitmap?
                 synchronized(renderLock) {
                     outgoingStatic = staticBitmap
-                    outgoingSeasonal = seasonalBgBitmap
                     staticBitmap = nextBitmap
-                    seasonalBgBitmap = null
-                    seasonalBgTopLuminance = null
                 }
                 drawStaticCurrentSurface()
                 outgoingStatic?.let { if (it !== nextBitmap && !it.isRecycled) it.recycle() }
-                outgoingSeasonal?.let { if (it !== nextBitmap && !it.isRecycled) it.recycle() }
                 scheduleStaticDimmingRefreshIfNeeded()
                 return
             }
 
             cancelStaticDimmingRefresh()
-            val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
-            val prevSeasonal = previous?.seasonalConfig
-            val sameSeasonalStream = previous?.kind == WallpaperKind.SEASONAL_VIDEO &&
-                prevSeasonal != null &&
-                prevSeasonal == seasonal &&
-                mediaPlayer == null
-
-            if (sameSeasonalStream) {
-                synchronized(renderLock) {
-                    configureEngineAdaptiveNightDimming(spec)
-                    seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
-                    seasonalEngine.configure(
-                        config = seasonal,
-                        width = surfaceWidth,
-                        height = surfaceHeight,
-                        isLockScreen = !isPreview && isLockScreenShowing,
-                    )
-                }
-                if (canRenderActively()) {
-                    startLiveSeasonalLoop()
-                } else {
-                    stopLiveSeasonalLoop()
-                    if (isScreenCurrentlyInteractive()) {
-                        drawLiveSeasonalFrame(0L)
-                    }
-                }
-                return
-            }
-
-            stopLiveSeasonalLoop()
             releaseMediaPlayer()
-            val nextSeasonalBitmap = seasonal.backgroundPhotoPath?.let { path ->
-                decodeEngineWallpaperBitmap(path, seasonal.fitMode)
-            }
-            val nextTopLuminance = nextSeasonalBitmap?.let {
-                WallpaperBrightnessScorer.computeTopRegionLuminance(it)
-            }
-            var outgoingStatic: Bitmap?
-            var outgoingSeasonal: Bitmap?
             synchronized(renderLock) {
-                outgoingStatic = staticBitmap
-                outgoingSeasonal = seasonalBgBitmap
-                staticBitmap = null
-                seasonalBgBitmap = nextSeasonalBitmap
-                seasonalBgTopLuminance = nextTopLuminance
-                configureEngineAdaptiveNightDimming(spec)
-                seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
-                seasonalEngine.resetSimulation(
-                    config = seasonal,
-                    width = surfaceWidth,
-                    height = surfaceHeight,
-                    isLockScreen = !isPreview && isLockScreenShowing,
-                )
-                lastFrameNanos = 0L
-                elapsedSec = 0f
+                recycleBitmaps()
             }
-            if (canRenderActively()) {
-                startLiveSeasonalLoop()
-            } else {
-                stopLiveSeasonalLoop()
-                if (isScreenCurrentlyInteractive()) {
-                    drawLiveSeasonalFrame(0L)
-                }
-            }
-            outgoingStatic?.let { if (it !== nextSeasonalBitmap && !it.isRecycled) it.recycle() }
-            outgoingSeasonal?.let { if (it !== nextSeasonalBitmap && !it.isRecycled) it.recycle() }
+            drawStaticCurrentSurface()
         }
 
         private fun startVideoPlayback(path: String, fitMode: String): Boolean {
@@ -752,37 +519,10 @@ class VeilWallpaperService : WallpaperService() {
                 )
                 player.setOnErrorListener { _, _, _ ->
                     releaseMediaPlayer()
-                    val fallbackSeasonal = activeSpec.seasonalConfig
-                    if (fallbackSeasonal != null) {
-                        val nextFallbackBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
-                            decodeEngineWallpaperBitmap(p, fallbackSeasonal.fitMode)
-                        }
-                        val nextFallbackLuma = nextFallbackBitmap?.let {
-                            WallpaperBrightnessScorer.computeTopRegionLuminance(it)
-                        }
-                        var outgoingStatic: Bitmap?
-                        var outgoingSeasonal: Bitmap?
-                        synchronized(renderLock) {
-                            outgoingStatic = staticBitmap
-                            outgoingSeasonal = seasonalBgBitmap
-                            staticBitmap = null
-                            seasonalBgBitmap = nextFallbackBitmap
-                            seasonalBgTopLuminance = nextFallbackLuma
-                            configureEngineAdaptiveNightDimming(activeSpec)
-                            seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
-                            seasonalEngine.resetSimulation(
-                                config = fallbackSeasonal,
-                                width = surfaceWidth,
-                                height = surfaceHeight,
-                                isLockScreen = !isPreview && isLockScreenShowing,
-                            )
-                            lastFrameNanos = 0L
-                            elapsedSec = 0f
-                        }
-                        if (canRenderActively()) startLiveSeasonalLoop()
-                        outgoingStatic?.let { if (it !== nextFallbackBitmap && !it.isRecycled) it.recycle() }
-                        outgoingSeasonal?.let { if (it !== nextFallbackBitmap && !it.isRecycled) it.recycle() }
+                    synchronized(renderLock) {
+                        recycleBitmaps()
                     }
+                    drawStaticCurrentSurface()
                     true
                 }
                 player.prepare()
@@ -794,75 +534,6 @@ class VeilWallpaperService : WallpaperService() {
             }.getOrElse {
                 releaseMediaPlayer()
                 false
-            }
-        }
-
-        private fun startLiveSeasonalLoop() {
-            if (!canRenderActively()) return
-            synchronized(loopStateLock) {
-                if (liveSeasonalRunning) return
-                liveSeasonalRunning = true
-            }
-            val handler = renderHandler ?: run {
-                synchronized(loopStateLock) {
-                    liveSeasonalRunning = false
-                }
-                return
-            }
-            handler.removeCallbacks(stopLoopRunnable)
-            handler.removeCallbacks(startLoopRunnable)
-            handler.post(startLoopRunnable)
-        }
-
-        private fun stopLiveSeasonalLoop() {
-            synchronized(loopStateLock) {
-                liveSeasonalRunning = false
-            }
-            val handler = renderHandler ?: return
-            handler.removeCallbacks(startLoopRunnable)
-            handler.removeCallbacks(stopLoopRunnable)
-            if (Thread.currentThread() === renderThread) {
-                stopLoopRunnable.run()
-            } else {
-                handler.post(stopLoopRunnable)
-            }
-        }
-
-        private fun drawLiveSeasonalFrame(frameTimeNanos: Long = System.nanoTime()) {
-            val holder = surfaceHolder
-            if (!holder.surface.isValid) return
-
-            val canvas: Canvas? = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    holder.lockHardwareCanvas()
-                } else {
-                    holder.lockCanvas()
-                }
-            }.getOrNull()
-
-            if (canvas != null) {
-                try {
-                    synchronized(renderLock) {
-                        val dtSec = computeFrameDeltaSec(
-                            previousFrameNanos = lastFrameNanos,
-                            frameTimeNanos = frameTimeNanos,
-                        )
-                        if (frameTimeNanos > 0L) {
-                            lastFrameNanos = frameTimeNanos
-                        }
-                        elapsedSec += dtSec
-                        syncEngineAdaptiveNightContrast(force = false)
-
-                        seasonalEngine.renderFrame(
-                            canvas = canvas,
-                            backgroundBitmap = seasonalBgBitmap,
-                            dtSec = dtSec,
-                            elapsedSec = elapsedSec,
-                        )
-                    }
-                } finally {
-                    runCatching { holder.unlockCanvasAndPost(canvas) }
-                }
             }
         }
 
@@ -958,14 +629,7 @@ class VeilWallpaperService : WallpaperService() {
         private fun recycleBitmaps() {
             staticBitmap?.let { if (!it.isRecycled) it.recycle() }
             staticBitmap = null
-            seasonalBgBitmap?.let { if (!it.isRecycled) it.recycle() }
-            seasonalBgBitmap = null
-            seasonalBgTopLuminance = null
         }
-
-        private fun WallpaperSlotSpec.isRealTimeSeasonal(): Boolean =
-            kind == WallpaperKind.SEASONAL_VIDEO &&
-                (seasonalConfig != null || mediaPath.isNullOrBlank() || mediaPlayer == null)
 
         private fun maybeRotateSolarWindowShuffle() {
             if (!canRenderActively() || solarShuffleCheckInFlight) return
@@ -1025,114 +689,10 @@ class VeilWallpaperService : WallpaperService() {
                 }
             }
         }
-
-        private fun maybeSyncDynamicWeather(minIntervalMs: Long) {
-            if (!canRenderActively() || dynamicWeatherSyncInFlight) return
-            val config = WallpaperConfigStore.read(this@VeilWallpaperService)
-            val homeDynamic = config.home.seasonalConfig?.dynamicWeatherEnabled == true
-            val lockDynamic = config.lock.seasonalConfig?.dynamicWeatherEnabled == true
-            if (!homeDynamic && !lockDynamic) return
-
-            val needsInitialResolve =
-                (homeDynamic && config.home.seasonalConfig?.atmospherePreset == SeasonalAtmospherePreset.NONE) ||
-                    (lockDynamic && config.lock.seasonalConfig?.atmospherePreset == SeasonalAtmospherePreset.NONE)
-
-            val elapsed = SystemClock.elapsedRealtime() - lastDynamicWeatherSyncElapsedMs
-            if (!needsInitialResolve && lastDynamicWeatherSyncElapsedMs > 0L && elapsed < minIntervalMs) {
-                return
-            }
-
-            dynamicWeatherSyncInFlight = true
-            dynamicWeatherJob?.cancel()
-            dynamicWeatherJob = serviceScope.launch {
-                try {
-                    val weatherRepo = WeatherRepository(applicationContext)
-                    if (!weatherRepo.hasLocationPermission()) return@launch
-                    val fetched = weatherRepo.fetchCurrentWeather()
-                    lastDynamicWeatherSyncElapsedMs = SystemClock.elapsedRealtime()
-                    if (fetched !is WeatherState.Loaded) return@launch
-
-                    val latest = WallpaperConfigStore.read(applicationContext)
-                    val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(latest.hubState)
-                    val nextHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
-                        state = scoredHub,
-                        weatherState = fetched,
-                    )
-                    val activeMediaChanged =
-                        nextHub.activePhotoIndex != latest.hubState.activePhotoIndex ||
-                            nextHub.activeVideoIndex != latest.hubState.activeVideoIndex ||
-                            nextHub.activeVideoPath != latest.hubState.activeVideoPath
-                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched, nextHub)
-                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched, nextHub)
-                    val prefsRepo = LauncherPreferencesRepository(applicationContext)
-                    if (activeMediaChanged) {
-                        WallpaperMediaManager.syncTrackingSlotsWithHub(
-                            context = applicationContext,
-                            hubState = nextHub,
-                            weatherState = fetched,
-                            currentHome = nextHome,
-                            currentLock = nextLock,
-                            prefsRepository = prefsRepo,
-                        )
-                        renderHandler?.post {
-                            if (canRenderActively()) {
-                                refreshActiveSpec(forceReload = true)
-                            } else {
-                                pendingSpecRefresh = true
-                            }
-                        }
-                    } else if (nextHome != latest.home || nextLock != latest.lock || nextHub != latest.hubState) {
-                        prefsRepo.setWallpaperSpecs(
-                            homeSpec = nextHome,
-                            lockSpec = nextLock,
-                            hubState = nextHub,
-                        )
-                        renderHandler?.post {
-                            if (canRenderActively()) {
-                                refreshActiveSpec(forceReload = false)
-                            } else {
-                                pendingSpecRefresh = true
-                            }
-                        }
-                    }
-                    SolarShuffleScheduler.syncSchedule(
-                        context = applicationContext,
-                        hubState = nextHub,
-                        weatherState = fetched,
-                    )
-                } finally {
-                    dynamicWeatherSyncInFlight = false
-                }
-            }
-        }
-
-        private fun applyDynamicWeatherToSlot(
-            spec: WallpaperSlotSpec,
-            loaded: WeatherState.Loaded,
-            hubState: WallpaperHubState,
-        ): WallpaperSlotSpec {
-            val seasonal = spec.seasonalConfig ?: return spec
-            if (!seasonal.dynamicWeatherEnabled) return spec
-            val nextSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-                config = seasonal,
-                weatherState = loaded,
-                previewOverrideMode = hubState.previewWeatherMode,
-            )
-            return if (nextSeasonal != seasonal) {
-                spec.copy(
-                    seasonalConfig = nextSeasonal,
-                    updatedAtMs = System.currentTimeMillis(),
-                )
-            } else {
-                spec
-            }
-        }
     }
 
     internal companion object {
         internal const val MAX_FRAME_DT_SEC = 0.05f
-        internal const val UNLOCK_WEATHER_SYNC_COOLDOWN_MS = 5L * 60L * 1000L
-        internal const val PERIODIC_WEATHER_SYNC_COOLDOWN_MS = 15L * 60L * 1000L
         internal const val STATIC_NIGHT_DIMMING_REFRESH_MS = 30_000L
 
         @Volatile
@@ -1165,10 +725,7 @@ class VeilWallpaperService : WallpaperService() {
                 !isLocked && config.home.kind != WallpaperKind.SYSTEM -> config.home
                 config.home.kind != WallpaperKind.SYSTEM -> config.home
                 config.lock.kind != WallpaperKind.SYSTEM -> config.lock
-                else -> WallpaperSlotSpec(
-                    kind = WallpaperKind.SEASONAL_VIDEO,
-                    seasonalConfig = SeasonalWallpaperConfig(),
-                )
+                else -> WallpaperSlotSpec(kind = WallpaperKind.DARK_GRADIENT)
             }
         }
     }

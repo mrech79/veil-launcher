@@ -39,7 +39,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.TwilightScheduleResolver
 import kotlin.math.PI
 import kotlin.math.exp
@@ -622,8 +621,8 @@ fun RainStormBehindGlassCanvas(
     topLuminance: Float,
     overallBrightness: Float,
     modifier: Modifier = Modifier,
-    sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
-    sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
+    sunriseMinutes: Int = TwilightScheduleResolver.DEFAULT_SUNRISE_MINUTES,
+    sunsetMinutes: Int = TwilightScheduleResolver.DEFAULT_SUNSET_MINUTES,
     twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     isLockScreen: Boolean = false,
 ) {
@@ -822,8 +821,7 @@ fun Modifier.glassPaneRainEffect(
 
 /**
  * Native hardware-Canvas [RenderNode] wrapper applying the exact same parameterized AGSL
- * [RuntimeShader] glass-pane rain / storm [RenderEffect] inside [com.example.service.VeilWallpaperService] /
- * [SeasonalWallpaperEngine] on Android 13+ (API 33+).
+ * [RuntimeShader] glass-pane rain / storm [RenderEffect] for Android 13+ (API 33+).
  *
  * Gracefully falls back (returns `false`) on API < 33 or software canvases.
  */

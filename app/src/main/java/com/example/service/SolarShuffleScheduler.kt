@@ -8,7 +8,7 @@ import android.content.Intent
 import android.os.Build
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WeatherRepository
-import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WeatherState
@@ -38,7 +38,7 @@ object SolarShuffleScheduler {
     ): Long {
         val safeSunrise = sunriseMinutes.coerceIn(0, 23 * 60 + 58)
         val safeSunset = sunsetMinutes.coerceIn(safeSunrise + 1, 23 * 60 + 59)
-        val eveningStart = (safeSunset - SeasonalDynamicWeatherMapper.EVENING_LEAD_MINUTES)
+        val eveningStart = (safeSunset - TwilightScheduleResolver.EVENING_LEAD_MINUTES)
             .coerceAtLeast(safeSunrise + 1)
 
         fun calendarAtMinute(dayOffset: Int, totalMinutes: Int): Long {
@@ -76,7 +76,7 @@ object SolarShuffleScheduler {
             cancel(context)
             return
         }
-        val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        val (sunriseMinutes, sunsetMinutes) = TwilightScheduleResolver.resolveSunMinutes(
             weatherState = weatherState,
             cachedSunriseMinutes = hubState.cachedSunriseMinutes,
             cachedSunsetMinutes = hubState.cachedSunsetMinutes,

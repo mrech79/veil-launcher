@@ -221,7 +221,7 @@ import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.rememberActiveTopLuminance
 import com.example.ui.theme.UnreadFolderOrange
-import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.TwilightScheduleResolver
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingOverlay
 import com.example.wallpaper.GlassPaneRainShader
@@ -436,7 +436,6 @@ fun HomeScreen(
         wallpaperSampler,
         homeSpecForSampler.kind,
         homeSpecForSampler.mediaPath,
-        homeSpecForSampler.seasonalConfig?.backgroundPhotoPath,
         homeSpecForSampler.updatedAtMs,
     ) {
         wallpaperSampler?.refreshAsync()
@@ -627,7 +626,6 @@ fun HomeScreen(
         state.isSettingsOpen,
         state.isClockSettingsOpen,
         state.isWallpaperStyleOpen,
-        state.isSeasonalStudioOpen,
         hasExpandedFolder,
         state.shadeStage,
         state.isEdgePanelOpen,
@@ -638,7 +636,6 @@ fun HomeScreen(
             state.isSettingsOpen ||
             state.isClockSettingsOpen ||
             state.isWallpaperStyleOpen ||
-            state.isSeasonalStudioOpen ||
             hasExpandedFolder ||
             state.shadeStage > 0 ||
             state.isEdgePanelOpen
@@ -684,7 +681,6 @@ fun HomeScreen(
         !state.isSettingsOpen &&
         !state.isClockSettingsOpen &&
         !state.isWallpaperStyleOpen &&
-        !state.isSeasonalStudioOpen &&
         !hasExpandedFolder &&
         state.shadeStage == 0 &&
         !state.isEdgePanelOpen &&
@@ -695,7 +691,6 @@ fun HomeScreen(
         !state.isSettingsOpen &&
         !state.isClockSettingsOpen &&
         !state.isWallpaperStyleOpen &&
-        !state.isSeasonalStudioOpen &&
         !hasExpandedFolder &&
         state.shadeStage == 0 &&
         !state.isEdgePanelOpen
@@ -706,7 +701,6 @@ fun HomeScreen(
         !state.isSettingsOpen &&
         !state.isClockSettingsOpen &&
         !state.isWallpaperStyleOpen &&
-        !state.isSeasonalStudioOpen &&
         !hasExpandedFolder &&
         state.shadeStage == 0 &&
         !state.isEdgePanelOpen
@@ -873,7 +867,6 @@ fun HomeScreen(
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
                 state.isWallpaperStyleOpen,
-                state.isSeasonalStudioOpen,
                 state.shadeStage,
                 emptySpaceMenuExpanded,
                 isDoubleTapEnabled,
@@ -942,7 +935,6 @@ fun HomeScreen(
                                 state.isSettingsOpen ||
                                 state.isClockSettingsOpen ||
                                 state.isWallpaperStyleOpen ||
-                                state.isSeasonalStudioOpen ||
                                 state.shadeStage > 0
                             if (!blockedByOverlay) {
                                 val (isEmpty, _) = isEmptyWorkspaceTouch(offset)
@@ -986,7 +978,6 @@ fun HomeScreen(
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
                 state.isWallpaperStyleOpen,
-                state.isSeasonalStudioOpen,
                 state.isBedtimeSpotifySettingsOpen,
                 state.editingWidgetSettingsTarget,
                 state.reorderingFolderId,
@@ -1008,7 +999,6 @@ fun HomeScreen(
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
                     state.isWallpaperStyleOpen ||
-                    state.isSeasonalStudioOpen ||
                     state.isBedtimeSpotifySettingsOpen ||
                     state.editingWidgetSettingsTarget != null ||
                     state.reorderingFolderId != null ||
@@ -1135,7 +1125,6 @@ fun HomeScreen(
     ) {
         val homeWallpaperIsPlaying = !state.isDrawerOpen &&
             !state.isWallpaperStyleOpen &&
-            !state.isSeasonalStudioOpen &&
             !isSmokeBackdropOpen
         val homeBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
             Modifier.blur(
@@ -1206,10 +1195,7 @@ fun HomeScreen(
                     GlassPaneRainShader.isSupported()
                 )
         val rainShaderAppliedOnBackdrop = GlassPaneRainShader.isSupported() &&
-            (
-                canRefractComposeBackdrop ||
-                    (state.isVeilLiveWallpaperActive && homeSpecKind == WallpaperKind.SEASONAL_VIDEO)
-                )
+            canRefractComposeBackdrop
         val backdropWeatherClock = rememberGlassPaneWeatherClock(
             isPlaying = renderComposeWallpaperBackdrop &&
                 GlassPaneRainShader.isSupported() &&
@@ -1221,7 +1207,7 @@ fun HomeScreen(
             nightAttenuation = stormNightAttenuation,
         )
 
-        val (homeSunriseMinutes, homeSunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        val (homeSunriseMinutes, homeSunsetMinutes) = TwilightScheduleResolver.resolveSunMinutes(
             weatherState = state.weatherState,
             cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
             cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
@@ -2806,7 +2792,6 @@ fun HomeScreen(
                     !state.isSettingsOpen &&
                     !state.isClockSettingsOpen &&
                     !state.isWallpaperStyleOpen &&
-                    !state.isSeasonalStudioOpen &&
                     !state.isBedtimeSpotifySettingsOpen &&
                     state.editingWidgetSettingsTarget == null &&
                     state.editingWidgetKey == null &&
@@ -3305,7 +3290,6 @@ fun HomeScreen(
                 !state.isSettingsOpen &&
                 !state.isClockSettingsOpen &&
                 !state.isWallpaperStyleOpen &&
-                !state.isSeasonalStudioOpen &&
                 !hasExpandedFolder &&
                 state.shadeStage == 0 &&
                 !state.isEdgePanelOpen
@@ -3546,7 +3530,6 @@ fun HomeScreen(
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
             !state.isWallpaperStyleOpen &&
-            !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
             state.shadeStage == 0 &&
             !state.isEdgePanelOpen
@@ -3648,7 +3631,6 @@ fun HomeScreen(
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
             !state.isWallpaperStyleOpen &&
-            !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
             state.shadeStage == 0 &&
             !state.isEdgePanelOpen

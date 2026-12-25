@@ -7,7 +7,6 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,18 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.example.model.SeasonalAtmospherePreset
-import com.example.model.SeasonalDynamicWeatherMapper
-import com.example.model.SeasonalWallpaperConfig
-import com.example.model.SeasonalWeatherType
 import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
@@ -48,7 +38,6 @@ import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
 import com.example.ui.rememberIsForegroundInteractive
-import com.example.ui.theme.LocalAdaptiveContrast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -57,7 +46,7 @@ import java.io.File
 /**
  * Renders an interactive or launcher-hosted wallpaper layer inside Compose surfaces
  * (used for Wallpaper & Style previews, and as the instant in-launcher backdrop when a Home
- * video/seasonal wallpaper is configured before the Android Live Wallpaper service is enabled).
+ * video wallpaper is configured before the Android Live Wallpaper service is enabled).
  */
 @Composable
 fun WallpaperSpecCanvas(
@@ -82,7 +71,7 @@ fun WallpaperSpecCanvas(
     } else {
         null
     }
-    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+    val (sunriseMinutes, sunsetMinutes) = TwilightScheduleResolver.resolveSunMinutes(
         weatherState = weatherState,
         cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
         cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
@@ -196,64 +185,47 @@ fun WallpaperSpecCanvas(
             }
         }
 
-        WallpaperKind.VIDEO,
-        WallpaperKind.SEASONAL_VIDEO -> {
-            val seasonalCfg = spec.seasonalConfig
-            if (spec.kind == WallpaperKind.SEASONAL_VIDEO && seasonalCfg != null) {
-                SeasonalLiveCanvas(
-                    config = seasonalCfg.copy(fitMode = spec.fitMode),
-                    isPlaying = isPlaying,
-                    maxDecodeDimensionPx = maxDecodeDimensionPx,
-                    isLockScreen = isLockScreen,
-                    brightnessScore = activeBrightnessScore,
-                    sunriseMinutes = sunriseMinutes,
-                    sunsetMinutes = sunsetMinutes,
-                    twilightOffsetMinutes = twilightOffsetMinutes,
-                    suppressInternalRainEffect = suppressInternalRainEffect,
-                    modifier = modifier.fillMaxSize(),
-                )
-            } else {
-                val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
-                    spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-                }
-                var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
-                    mutableStateOf(false)
-                }
+        WallpaperKind.VIDEO -> {
+            val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
+                spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            }
+            var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
+                mutableStateOf(false)
+            }
 
-                if (videoFile != null && !videoPlaybackFailed) {
-                    Box(modifier = modifier.fillMaxSize()) {
-                        LoopingVideoSurface(
-                            videoPath = videoFile.absolutePath,
-                            fitMode = spec.fitMode,
+            if (videoFile != null && !videoPlaybackFailed) {
+                Box(modifier = modifier.fillMaxSize()) {
+                    LoopingVideoSurface(
+                        videoPath = videoFile.absolutePath,
+                        fitMode = spec.fitMode,
+                        isPlaying = isPlaying,
+                        onPlaybackError = { videoPlaybackFailed = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (enableAdaptiveNightDimming && activeBrightnessScore != null) {
+                        AdaptiveNightDimmingOverlay(
+                            brightnessScore = activeBrightnessScore,
+                            sunriseMinutes = sunriseMinutes,
+                            sunsetMinutes = sunsetMinutes,
                             isPlaying = isPlaying,
-                            onPlaybackError = { videoPlaybackFailed = true },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (enableAdaptiveNightDimming && activeBrightnessScore != null) {
-                            AdaptiveNightDimmingOverlay(
-                                brightnessScore = activeBrightnessScore,
-                                sunriseMinutes = sunriseMinutes,
-                                sunsetMinutes = sunsetMinutes,
-                                isPlaying = isPlaying,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
                     }
-                } else {
-                    val seasonal = seasonalCfg ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
-                    SeasonalLiveCanvas(
-                        config = seasonal,
-                        isPlaying = isPlaying,
-                        maxDecodeDimensionPx = maxDecodeDimensionPx,
-                        isLockScreen = isLockScreen,
-                        brightnessScore = activeBrightnessScore,
-                        sunriseMinutes = sunriseMinutes,
-                        sunsetMinutes = sunsetMinutes,
-                        twilightOffsetMinutes = twilightOffsetMinutes,
-                        suppressInternalRainEffect = suppressInternalRainEffect,
-                        modifier = modifier.fillMaxSize(),
-                    )
                 }
+            } else {
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF0A0F1C),
+                                    Color(0xFF0E1628),
+                                    Color(0xFF05070C),
+                                ),
+                            ),
+                        ),
+                )
             }
         }
 
@@ -346,9 +318,7 @@ fun rememberActiveTopLuminance(
     hubState: WallpaperHubState? = null,
     weatherState: WeatherState = WeatherState.Loading,
 ): Float {
-    val bgPhotoPath = spec.seasonalConfig?.backgroundPhotoPath
-    val atmospherePreset = spec.seasonalConfig?.atmospherePreset
-    var rawTopLuminance by remember(spec.kind, spec.mediaPath, bgPhotoPath, atmospherePreset, spec.updatedAtMs) {
+    var rawTopLuminance by remember(spec.kind, spec.mediaPath, spec.updatedAtMs) {
         mutableFloatStateOf(
             when (spec.kind) {
                 WallpaperKind.DARK_GRADIENT -> 0.06f
@@ -358,7 +328,7 @@ fun rememberActiveTopLuminance(
         )
     }
 
-    LaunchedEffect(spec.kind, spec.mediaPath, bgPhotoPath, atmospherePreset, spec.updatedAtMs, fallbackTopLuminance) {
+    LaunchedEffect(spec.kind, spec.mediaPath, spec.updatedAtMs, fallbackTopLuminance) {
         val computed = when (spec.kind) {
             WallpaperKind.DARK_GRADIENT -> 0.06f
             WallpaperKind.SYSTEM -> fallbackTopLuminance.coerceIn(0f, 1f)
@@ -378,15 +348,6 @@ fun rememberActiveTopLuminance(
                     fallbackTopLuminance.coerceIn(0f, 1f)
                 }
             }
-            WallpaperKind.SEASONAL_VIDEO -> {
-                when {
-                    bgPhotoPath != null ->
-                        withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scorePhotoTopLuminance(bgPhotoPath) }
-                    spec.mediaPath != null ->
-                        withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scoreVideoTopLuminance(spec.mediaPath) }
-                    else -> 0.10f
-                }
-            }
             else -> fallbackTopLuminance.coerceIn(0f, 1f)
         }
         rawTopLuminance = computed
@@ -400,7 +361,7 @@ fun rememberActiveTopLuminance(
     if (activeBrightnessScore == null || activeBrightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
         return rawTopLuminance
     }
-    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+    val (sunriseMinutes, sunsetMinutes) = TwilightScheduleResolver.resolveSunMinutes(
         weatherState = weatherState,
         cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
         cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
@@ -439,7 +400,7 @@ fun rememberEffectiveWallpaperBrightness(
     if (activeBrightnessScore == null || activeBrightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
         return baseBrightness
     }
-    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+    val (sunriseMinutes, sunsetMinutes) = TwilightScheduleResolver.resolveSunMinutes(
         weatherState = weatherState,
         cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
         cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
@@ -450,223 +411,6 @@ fun rememberEffectiveWallpaperBrightness(
         sunsetMinutes = sunsetMinutes,
     )
     return TopLuminanceWeatherRules.applyAdaptiveNightDimming(baseBrightness, nightStrength)
-}
-
-@Composable
-fun SeasonalLiveCanvas(
-    config: SeasonalWallpaperConfig,
-    isPlaying: Boolean = true,
-    maxDecodeDimensionPx: Int? = null,
-    isLockScreen: Boolean = false,
-    brightnessScore: Float? = null,
-    sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
-    sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
-    twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
-    suppressInternalRainEffect: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val isForegroundInteractive by rememberIsForegroundInteractive()
-    val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
-    var bgHandle by remember { mutableStateOf<ManagedWallpaperBitmap?>(null) }
-    var bgTopLuminance by remember(config.backgroundPhotoPath, config.fitMode, maxDecodeDimensionPx) {
-        mutableStateOf<Float?>(null)
-    }
-    LaunchedEffect(
-        config.backgroundPhotoPath,
-        config.fitMode,
-        maxDecodeDimensionPx,
-        isForegroundInteractive,
-        trimGeneration,
-    ) {
-        if (!isForegroundInteractive) {
-            val prev = bgHandle
-            bgHandle = null
-            if (prev != null) {
-                try {
-                    withFrameNanos {}
-                    withFrameNanos {}
-                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
-                } finally {
-                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
-                }
-            }
-            return@LaunchedEffect
-        }
-        var acquired: ManagedWallpaperBitmap? = null
-        try {
-            val (decodedHandle, topLuma) = withContext(Dispatchers.IO) {
-                val path = config.backgroundPhotoPath ?: return@withContext null to null
-                val handle = WallpaperMediaManager.acquireDisplayWallpaperBitmap(
-                    context = context,
-                    path = path,
-                    maxDimOverridePx = maxDecodeDimensionPx ?: 0,
-                    fitMode = config.fitMode,
-                )
-                val luma = handle?.bitmap?.takeIf { !it.isRecycled }?.let {
-                    WallpaperBrightnessScorer.computeTopRegionLuminance(it)
-                }
-                handle to luma
-            }
-            acquired = decodedHandle
-            val nextHandle = acquired
-            val prev = bgHandle
-            bgHandle = nextHandle
-            bgTopLuminance = topLuma
-            acquired = null
-            if (nextHandle != null) {
-                WallpaperMediaManager.commitActiveWallpaperBitmap(nextHandle)
-            }
-            if (prev != null && prev.bitmap !== nextHandle?.bitmap) {
-                try {
-                    withFrameNanos {}
-                    withFrameNanos {}
-                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
-                } finally {
-                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
-                }
-            } else if (prev != null && prev !== nextHandle) {
-                WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
-            }
-        } finally {
-            acquired?.let { WallpaperMediaManager.releaseWallpaperBitmap(it, safeToRecycle = true) }
-        }
-    }
-
-    val engine = remember { SeasonalWallpaperEngine() }
-    DisposableEffect(engine) {
-        onDispose {
-            val prev = bgHandle
-            bgHandle = null
-            if (prev != null) {
-                WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
-            }
-            engine.release()
-        }
-    }
-    var frameTickNanos by remember { mutableLongStateOf(0L) }
-    var elapsedSec by remember { mutableStateOf(0f) }
-    var lastFrameNanos by remember { mutableLongStateOf(0L) }
-    var lastFrameDtSec by remember { mutableFloatStateOf(0f) }
-    var lastAppliedTickNanos by remember { mutableLongStateOf(0L) }
-
-    val isStormEffect = config.atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
-    val isRainEffect = isStormEffect ||
-        config.atmospherePreset == SeasonalAtmospherePreset.RAIN ||
-        config.slot1.type == SeasonalWeatherType.RAIN ||
-        config.slot2.type == SeasonalWeatherType.RAIN
-    val useComposeAgslRain = isRainEffect && !suppressInternalRainEffect && GlassPaneRainShader.isSupported()
-    val adaptiveContrast = LocalAdaptiveContrast.current
-    val stormNightAttenuation = StormLightningRules.computeNightAttenuation(adaptiveContrast)
-    val nightStrength = if (brightnessScore != null && brightnessScore >= AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
-        AdaptiveNightDimming.computeDimmingStrength(
-            brightnessScore = brightnessScore,
-            sunriseMinutes = sunriseMinutes,
-            sunsetMinutes = sunsetMinutes,
-        )
-    } else {
-        0f
-    }
-    val effectiveTopLuminance = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
-        rawTopLuminance = bgTopLuminance ?: 0.14f,
-        adaptiveNightStrength = nightStrength,
-    )
-    val effectiveOverallBrightness = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
-        rawTopLuminance = brightnessScore ?: bgTopLuminance ?: 0.14f,
-        adaptiveNightStrength = nightStrength,
-    )
-
-    val weatherClock = rememberGlassPaneWeatherClock(
-        isPlaying = isPlaying && isForegroundInteractive && useComposeAgslRain,
-        stormIntensity = if (useComposeAgslRain && isStormEffect) 1f else 0f,
-        topLuminance = effectiveTopLuminance,
-        nightAttenuation = stormNightAttenuation,
-    )
-
-    LaunchedEffect(lifecycleOwner, isPlaying, isForegroundInteractive) {
-        lastFrameNanos = 0L
-        lastFrameDtSec = 0f
-        if (!isPlaying || !isForegroundInteractive) return@LaunchedEffect
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            lastFrameNanos = 0L
-            while (true) {
-                withFrameNanos { nanos ->
-                    val dt = if (lastFrameNanos == 0L) {
-                        0f
-                    } else {
-                        ((nanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    }
-                    lastFrameNanos = nanos
-                    lastFrameDtSec = dt
-                    elapsedSec += dt
-                    frameTickNanos = nanos
-                }
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .glassPaneRainEffect(
-                clockState = weatherClock,
-                intensity = if (useComposeAgslRain) 1f else 0f,
-                topLuminance = effectiveTopLuminance,
-                overallBrightness = effectiveOverallBrightness,
-                storminess = if (isStormEffect) 1f else 0f,
-            ),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width.toInt().coerceAtLeast(1)
-            val h = size.height.toInt().coerceAtLeast(1)
-            engine.configureAdaptiveNightDimming(
-                enabled = brightnessScore != null,
-                brightnessScore = brightnessScore,
-                sunriseMinutes = sunriseMinutes,
-                sunsetMinutes = sunsetMinutes,
-                twilightOffsetMinutes = twilightOffsetMinutes,
-            )
-            engine.configureAdaptiveNightContrast(
-                isLowBrightness = adaptiveContrast.isLowBrightness,
-                isDimOrBedtime = adaptiveContrast.isDimOrBedtime,
-                brightnessFraction = adaptiveContrast.brightnessFraction,
-                adaptiveNightContrastEnabled = adaptiveContrast.adaptiveNightContrastEnabled,
-            )
-            engine.configureTopLuminance(bgTopLuminance)
-            engine.configureExternalRainShaderActive(suppressInternalRainEffect || useComposeAgslRain)
-            engine.configure(config, w, h, isLockScreen = isLockScreen)
-            val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
-                lastAppliedTickNanos = frameTickNanos
-                lastFrameDtSec
-            } else {
-                0f
-            }
-            drawIntoCanvas { canvas ->
-                val activeBg = bgHandle?.bitmap?.takeIf { !it.isRecycled }
-                engine.renderFrame(
-                    canvas = canvas.nativeCanvas,
-                    backgroundBitmap = activeBg,
-                    dtSec = dt,
-                    elapsedSec = elapsedSec,
-                )
-            }
-        }
-        if (useComposeAgslRain) {
-            RainStormBehindGlassCanvas(
-                clockState = weatherClock,
-                rainIntensity = 1f,
-                stormIntensity = if (isStormEffect) 1f else 0f,
-                topLuminance = effectiveTopLuminance,
-                overallBrightness = effectiveOverallBrightness,
-                sunriseMinutes = sunriseMinutes,
-                sunsetMinutes = sunsetMinutes,
-                twilightOffsetMinutes = twilightOffsetMinutes,
-                isLockScreen = isLockScreen,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
 }
 
 @Composable

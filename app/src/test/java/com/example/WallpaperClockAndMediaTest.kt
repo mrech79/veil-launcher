@@ -8,7 +8,6 @@ import android.media.session.PlaybackState
 import android.os.Looper
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.MediaPlaybackRepository
@@ -23,16 +22,11 @@ import com.example.data.selectPreferredSpotifyDevice
 import com.example.data.wakeSpotifyInBackground
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
-import com.example.model.DailyWeatherForecast
 import com.example.model.DualWallpaperConfig
 import com.example.model.DynamicPreviewWeatherMode
 import com.example.model.LauncherPreferences
-import com.example.model.SeasonalAtmospherePreset
-import com.example.model.SeasonalDynamicWeatherMapper
-import com.example.model.SeasonalWallpaperConfig
-import com.example.model.SeasonalWeatherCatalog
-import com.example.model.SeasonalWeatherType
 import com.example.model.SurfaceStyleId
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
@@ -72,7 +66,6 @@ import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.shouldShowBedtimeSpotifyButton
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveContrastState
-import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
 import com.squareup.moshi.Moshi
 import java.util.Calendar
@@ -209,29 +202,6 @@ class WallpaperClockAndMediaTest {
   }
 
   @Test
-  fun `seasonal wallpaper engine configures and renders all five weather layers smoothly`() {
-    val engine = SeasonalWallpaperEngine()
-    val outBitmap = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(outBitmap)
-    val bgBitmap = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888)
-
-    SeasonalWeatherType.primaryChoices.forEach { weatherType ->
-      val config = SeasonalWallpaperConfig(
-        fitMode = WallpaperFitMode.COVER,
-        slot1 = SeasonalWeatherCatalog.defaultSlot(weatherType),
-        slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
-        loopDurationSec = 10,
-      )
-      engine.configure(config, 360, 720)
-      engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.2f)
-      engine.renderFrame(canvas, backgroundBitmap = bgBitmap, dtSec = 0.016f, elapsedSec = 2.4f)
-    }
-
-    bgBitmap.recycle()
-    outBitmap.recycle()
-  }
-
-  @Test
   fun `dual wallpaper specs persist independently for home and lock screen`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
@@ -243,34 +213,27 @@ class WallpaperClockAndMediaTest {
       fitMode = WallpaperFitMode.COVER,
       updatedAtMs = 1001L,
     )
-    val lockSeasonal = WallpaperSlotSpec(
-      kind = WallpaperKind.SEASONAL_VIDEO,
+    val lockVideo = WallpaperSlotSpec(
+      kind = WallpaperKind.VIDEO,
       mediaPath = "/tmp/lock_snow.mp4",
-      displayName = "Snow + Fog",
+      displayName = "Snow Loop",
       fitMode = WallpaperFitMode.CONTAIN,
-      seasonalConfig = SeasonalWallpaperConfig(
-        fitMode = WallpaperFitMode.CONTAIN,
-        slot1 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.SNOW),
-        slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
-        loopDurationSec = 15,
-      ),
       updatedAtMs = 2002L,
     )
 
-    repo.setWallpaperSpecs(homeSpec = homePhoto, lockSpec = lockSeasonal)
+    repo.setWallpaperSpecs(homeSpec = homePhoto, lockSpec = lockVideo)
 
     val loadedPrefs = repo.preferencesFlow.first()
     assertEquals(WallpaperKind.PHOTO, loadedPrefs.homeWallpaperSpec.kind)
     assertEquals("/tmp/home_photo.jpg", loadedPrefs.homeWallpaperSpec.mediaPath)
-    assertEquals(WallpaperKind.SEASONAL_VIDEO, loadedPrefs.lockWallpaperSpec.kind)
+    assertEquals(WallpaperKind.VIDEO, loadedPrefs.lockWallpaperSpec.kind)
     assertEquals("/tmp/lock_snow.mp4", loadedPrefs.lockWallpaperSpec.mediaPath)
-    assertEquals(15, loadedPrefs.lockWallpaperSpec.seasonalConfig?.loopDurationSec)
 
     val mirrored = WallpaperConfigStore.read(context)
     assertEquals(homePhoto.kind, mirrored.home.kind)
     assertEquals(homePhoto.mediaPath, mirrored.home.mediaPath)
-    assertEquals(lockSeasonal.kind, mirrored.lock.kind)
-    assertEquals(lockSeasonal.mediaPath, mirrored.lock.mediaPath)
+    assertEquals(lockVideo.kind, mirrored.lock.kind)
+    assertEquals(lockVideo.mediaPath, mirrored.lock.mediaPath)
   }
 
   @Test
@@ -373,15 +336,7 @@ class WallpaperClockAndMediaTest {
   }
 
   @Test
-  fun `fog wrap margin covers horizontal swirl and lock screen video prompts activation if unsynced`() {
-    val margin = SeasonalWallpaperEngine.computeFogWrapMarginPx(
-      radiusX = 220f,
-      swirlAmpX = 30f,
-      turbulence = 1.5f,
-      scaleFactor = 1.2f,
-    )
-    assertTrue(margin >= 220f + 54f)
-
+  fun `lock screen video prompts activation if unsynced`() {
     assertTrue(
       WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
         homeIsVideo = true,
@@ -517,33 +472,6 @@ class WallpaperClockAndMediaTest {
     val arbitraryY = 311.75f.coerceIn(bounds.minYdp, bounds.maxYdp)
     assertEquals(17.35f, arbitraryX, 0.001f)
     assertEquals(311.75f, arbitraryY, 0.001f)
-  }
-
-  @Test
-  fun `seasonal wallpaper engine caches baked fog sprites across frames and clears cache on release`() {
-    val engine = SeasonalWallpaperEngine()
-    val outBitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(outBitmap)
-    val config = SeasonalWallpaperConfig(
-      fitMode = WallpaperFitMode.COVER,
-      slot1 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
-      slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
-      loopDurationSec = 10,
-    )
-    engine.configure(config, 240, 480)
-    assertEquals(0, engine.fogSpriteCacheSize())
-
-    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 0.5f)
-    val cachedCount = engine.fogSpriteCacheSize()
-    assertTrue(cachedCount in 1..2)
-
-    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.0f)
-    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.5f)
-    assertEquals(cachedCount, engine.fogSpriteCacheSize())
-
-    engine.release()
-    assertEquals(0, engine.fogSpriteCacheSize())
-    outBitmap.recycle()
   }
 
   @Test
@@ -723,161 +651,6 @@ class WallpaperClockAndMediaTest {
   }
 
   @Test
-  fun `dynamic weather mapper maps day night cloud rain storm and snow conditions accurately`() {
-    val clearDay = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 0, isDay = true)
-    assertEquals(SeasonalAtmospherePreset.CLEAR_DAY, clearDay.first)
-    assertEquals(SeasonalWeatherType.NONE, clearDay.second.type)
-    assertEquals(SeasonalWeatherType.NONE, clearDay.third.type)
-
-    val cloudy = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 3, isDay = true)
-    assertEquals(SeasonalAtmospherePreset.CLOUDY_OVERCAST, cloudy.first)
-    assertEquals(SeasonalWeatherType.FOG, cloudy.second.type)
-    assertEquals(SeasonalWeatherType.NONE, cloudy.third.type)
-
-    val drizzle = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 53, isDay = true)
-    assertEquals(SeasonalAtmospherePreset.RAIN, drizzle.first)
-    assertEquals(SeasonalWeatherType.RAIN, drizzle.second.type)
-    assertEquals(SeasonalWeatherType.FOG, drizzle.third.type)
-    assertEquals(220f, drizzle.second.params["density"] ?: 0f, 0.1f)
-
-    val heavyRain = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 65, isDay = true)
-    assertEquals(SeasonalAtmospherePreset.RAIN, heavyRain.first)
-    assertEquals(SeasonalWeatherType.RAIN, heavyRain.second.type)
-    assertEquals(SeasonalWeatherType.FOG, heavyRain.third.type)
-    assertEquals(360f, heavyRain.second.params["density"] ?: 0f, 0.1f)
-
-    val storm = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 95, isDay = false)
-    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, storm.first)
-    assertEquals(SeasonalWeatherType.RAIN, storm.second.type)
-    assertEquals(SeasonalWeatherType.LIGHTNING, storm.third.type)
-
-    val snow = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 75, isDay = true)
-    assertEquals(SeasonalAtmospherePreset.SNOW, snow.first)
-    assertEquals(SeasonalWeatherType.SNOW, snow.second.type)
-    assertEquals(SeasonalWeatherType.FOG, snow.third.type)
-
-    val clearNight = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 0, isDay = false)
-    assertEquals(SeasonalAtmospherePreset.CLEAR_NIGHT, clearNight.first)
-    assertEquals(SeasonalWeatherType.NONE, clearNight.second.type)
-    assertEquals(SeasonalWeatherType.NONE, clearNight.third.type)
-
-    val applied = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-      config = SeasonalWallpaperConfig(fitMode = WallpaperFitMode.CONTAIN, loopDurationSec = 10),
-      weatherState = WeatherState.Loaded(temperatureC = 18.0, weatherCode = 95, summary = "Thunderstorm", isDay = true),
-    )
-    assertTrue(applied.dynamicWeatherEnabled)
-    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, applied.atmospherePreset)
-    assertEquals(WallpaperFitMode.CONTAIN, applied.fitMode)
-    assertEquals(10, applied.loopDurationSec)
-  }
-
-  @Test
-  fun `seasonal wallpaper engine renders all dynamic atmosphere presets and differentiates day from night`() {
-    val engine = SeasonalWallpaperEngine()
-    val customPhoto = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888).apply {
-      eraseColor(android.graphics.Color.rgb(120, 150, 190))
-    }
-    val outBitmap = Bitmap.createBitmap(160, 320, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(outBitmap)
-
-    fun topRegionLuminance(preset: String, bg: Bitmap?): Double {
-      val cfg = SeasonalDynamicWeatherMapper.applyDynamicWeather(
-        config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
-        weatherCode = when (preset) {
-          SeasonalAtmospherePreset.CLOUDY_OVERCAST,
-          SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
-          -> 3
-          SeasonalAtmospherePreset.FOG -> 45
-          SeasonalAtmospherePreset.RAIN -> 63
-          SeasonalAtmospherePreset.THUNDERSTORM -> 95
-          SeasonalAtmospherePreset.SNOW -> 73
-          else -> 0
-        },
-        isDay = preset != SeasonalAtmospherePreset.CLEAR_NIGHT,
-        precipitationProbability = if (preset == SeasonalAtmospherePreset.OVERCAST_PRE_STORM) 75 else null,
-        isTwilight = preset == SeasonalAtmospherePreset.DUSK_DAWN,
-      )
-      engine.configure(cfg, 160, 320)
-      engine.renderFrame(canvas, backgroundBitmap = bg, dtSec = 0.016f, elapsedSec = 1.2f)
-      var total = 0.0
-      for (y in 20..80 step 10) {
-        for (x in 20..140 step 20) {
-          total += ColorUtils.calculateLuminance(outBitmap.getPixel(x, y))
-        }
-      }
-      return total
-    }
-
-    val allPresets = listOf(
-      SeasonalAtmospherePreset.CLEAR_DAY,
-      SeasonalAtmospherePreset.CLOUDY_OVERCAST,
-      SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
-      SeasonalAtmospherePreset.FOG,
-      SeasonalAtmospherePreset.RAIN,
-      SeasonalAtmospherePreset.THUNDERSTORM,
-      SeasonalAtmospherePreset.SNOW,
-      SeasonalAtmospherePreset.DUSK_DAWN,
-      SeasonalAtmospherePreset.CLEAR_NIGHT,
-    )
-    allPresets.forEach { preset ->
-      topRegionLuminance(preset, null)
-      assertEquals(preset, engine.activeAtmospherePreset())
-      topRegionLuminance(preset, customPhoto)
-      assertEquals(preset, engine.activeAtmospherePreset())
-    }
-
-    val clearDaySkyLuma = ColorUtils.calculateLuminance(
-      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLEAR_DAY)[1],
-    )
-    val cloudySkyLuma = ColorUtils.calculateLuminance(
-      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLOUDY_OVERCAST)[1],
-    )
-    val stormSkyLuma = ColorUtils.calculateLuminance(
-      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.THUNDERSTORM)[1],
-    )
-    val clearNightSkyLuma = ColorUtils.calculateLuminance(
-      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLEAR_NIGHT)[1],
-    )
-    assertTrue(clearDaySkyLuma > cloudySkyLuma * 0.5)
-    assertTrue(clearDaySkyLuma > clearNightSkyLuma)
-    assertTrue(cloudySkyLuma > stormSkyLuma)
-    assertTrue(cloudySkyLuma > clearNightSkyLuma)
-
-    engine.release()
-    customPhoto.recycle()
-    outBitmap.recycle()
-  }
-
-  @Test
-  fun `wallpaper config store persists dynamicWeatherEnabled and atmospherePreset round-trip`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val dynamicConfig = SeasonalDynamicWeatherMapper.applyDynamicWeather(
-      config = SeasonalWallpaperConfig(fitMode = WallpaperFitMode.COVER, loopDurationSec = 15),
-      weatherCode = 63,
-      isDay = true,
-    )
-    val homeSpec = WallpaperSlotSpec(
-      kind = WallpaperKind.SEASONAL_VIDEO,
-      displayName = "Dynamic Live Weather",
-      fitMode = WallpaperFitMode.COVER,
-      seasonalConfig = dynamicConfig,
-      updatedAtMs = 123456L,
-    )
-    WallpaperConfigStore.write(
-      context = context,
-      home = homeSpec,
-      lock = WallpaperSlotSpec(),
-      notifyService = false,
-    )
-    val restored = WallpaperConfigStore.read(context)
-    assertEquals(WallpaperKind.SEASONAL_VIDEO, restored.home.kind)
-    assertTrue(restored.home.seasonalConfig?.dynamicWeatherEnabled == true)
-    assertEquals(SeasonalAtmospherePreset.RAIN, restored.home.seasonalConfig?.atmospherePreset)
-    assertEquals(SeasonalWeatherType.RAIN, restored.home.seasonalConfig?.slot1?.type)
-    assertEquals(SeasonalWeatherType.FOG, restored.home.seasonalConfig?.slot2?.type)
-  }
-
-  @Test
   fun `legacy built-in landscapes source kind falls back gracefully to system dark gradient`() {
     val legacyHub = WallpaperHubState(
       sourceKind = "built_in_landscapes",
@@ -930,19 +703,12 @@ class WallpaperClockAndMediaTest {
       sunriseTimeIso = "2026-06-15T06:00",
       sunsetTimeIso = "2026-06-15T20:15",
     )
-    assertTrue(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, noonCal.timeInMillis))
-    assertFalse(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, nightCal.timeInMillis))
-    assertTrue(SeasonalDynamicWeatherMapper.isTwilightFromWeatherOrClock(weatherWithSun, duskCal.timeInMillis))
+    assertTrue(TwilightScheduleResolver.isDayFromWeatherOrClock(weatherWithSun, noonCal.timeInMillis))
+    assertFalse(TwilightScheduleResolver.isDayFromWeatherOrClock(weatherWithSun, nightCal.timeInMillis))
+    assertTrue(TwilightScheduleResolver.isTwilightFromWeatherOrClock(weatherWithSun, duskCal.timeInMillis))
 
-    val duskLive = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-      config = SeasonalWallpaperConfig(),
-      weatherState = weatherWithSun,
-      previewOverrideMode = DynamicPreviewWeatherMode.AUTO,
-      nowMs = duskCal.timeInMillis,
-    )
     // Twilight is decoupled from weather conditions: live clear weather at dusk keeps its
-    // underlying clear weather preset/profile while backlit twilight layers independently.
-    assertEquals(SeasonalAtmospherePreset.CLEAR_DAY, duskLive.atmospherePreset)
+    // underlying clear weather profile while backlit twilight layers independently.
     assertEquals(
       WeatherVisualProfile.CLEAR_SUN,
       mapWeatherToProfile(
@@ -954,24 +720,6 @@ class WallpaperClockAndMediaTest {
       ),
     )
 
-    val preStormWeather = weatherWithSun.copy(
-      weatherCode = 3,
-      precipitationProbabilityPercent = 75,
-      dailyForecasts = listOf(
-        DailyWeatherForecast(
-          weatherCode = 3,
-          temperatureMaxC = 22.0,
-          precipitationProbabilityPercent = 75,
-        ),
-      ),
-    )
-    val preStormLive = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-      config = SeasonalWallpaperConfig(),
-      weatherState = preStormWeather,
-      previewOverrideMode = DynamicPreviewWeatherMode.AUTO,
-      nowMs = noonCal.timeInMillis,
-    )
-    assertEquals(SeasonalAtmospherePreset.OVERCAST_PRE_STORM, preStormLive.atmospherePreset)
     assertEquals(
       WeatherVisualProfile.PRE_STORM_OVERCAST,
       mapWeatherToProfile(
@@ -999,23 +747,6 @@ class WallpaperClockAndMediaTest {
         nowMs = noonCal.timeInMillis,
       ),
     )
-
-    val stormPreview = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-      config = SeasonalWallpaperConfig(),
-      weatherState = weatherWithSun,
-      previewOverrideMode = DynamicPreviewWeatherMode.STORM,
-      nowMs = noonCal.timeInMillis,
-    )
-    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, stormPreview.atmospherePreset)
-    assertEquals(SeasonalWeatherType.LIGHTNING, stormPreview.slot2.type)
-
-    val nightPreview = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-      config = SeasonalWallpaperConfig(),
-      weatherState = weatherWithSun,
-      previewOverrideMode = DynamicPreviewWeatherMode.NIGHT,
-      nowMs = noonCal.timeInMillis,
-    )
-    assertEquals(SeasonalAtmospherePreset.CLEAR_NIGHT, nightPreview.atmospherePreset)
 
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
@@ -1493,26 +1224,8 @@ class WallpaperClockAndMediaTest {
     assertEquals(MAX_DUSK_DAWN_PROGRESSION_ALPHA * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE, lockMax, 1e-4f)
     assertTrue(lockMax < homeMax)
 
-    assertEquals(
-      SeasonalWallpaperEngine.MAX_DUSK_DAWN_PROGRESSION_ALPHA,
-      SeasonalWallpaperEngine.computeDuskDawnProgressionScale(rawProgression = 1.5f, isLockScreen = false),
-      1e-4f,
-    )
-    assertEquals(
-      SeasonalWallpaperEngine.MAX_DUSK_DAWN_PROGRESSION_ALPHA * SeasonalWallpaperEngine.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE,
-      SeasonalWallpaperEngine.computeDuskDawnProgressionScale(rawProgression = 1.0f, isLockScreen = true),
-      1e-4f,
-    )
-
     // Verify weather-based twilight attenuation scales both sky-layer glow and cloud rim tint:
     // Clear/Partly Cloudy = 1.0f, Cloudy = 0.65f, Overcast/Fog = 0.35f, Rain/Storm = 0.25f.
-    assertEquals(1.0f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLEAR_DAY), 1e-4f)
-    assertEquals(1.0f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLEAR_NIGHT), 1e-4f)
-    assertEquals(0.65f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.CLOUDY_OVERCAST), 1e-4f)
-    assertEquals(0.35f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.OVERCAST_PRE_STORM), 1e-4f)
-    assertEquals(0.35f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.FOG), 1e-4f)
-    assertEquals(0.25f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.RAIN), 1e-4f)
-    assertEquals(0.25f, TwilightAtmosphereRules.attenuationForPreset(SeasonalAtmospherePreset.THUNDERSTORM), 1e-4f)
 
     assertEquals(1.0f, twilightAttenuationForProfile(WeatherVisualProfile.CLEAR_SUN), 1e-4f)
     assertEquals(1.0f, twilightAttenuationForProfile(WeatherVisualProfile.CLEAR_NIGHT), 1e-4f)
@@ -1570,36 +1283,5 @@ class WallpaperClockAndMediaTest {
       clearLockTwilight.skyGlowAlpha < clearTwilight.skyGlowAlpha &&
         clearLockTwilight.cloudRimAlpha < clearTwilight.cloudRimAlpha,
     )
-
-    val engine = SeasonalWallpaperEngine()
-    val origR = 30
-    val origG = 110
-    val origB = 185
-    val customPhoto = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888).apply {
-      eraseColor(android.graphics.Color.rgb(origR, origG, origB))
-    }
-    val homeOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
-    val lockOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
-    val duskConfig = SeasonalDynamicWeatherMapper.applyAtmospherePreset(
-      config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
-      preset = SeasonalAtmospherePreset.DUSK_DAWN,
-    )
-
-    engine.configure(duskConfig, 120, 240, isLockScreen = false, duskDawnProgress = 1.0f)
-    engine.renderFrame(android.graphics.Canvas(homeOut), backgroundBitmap = customPhoto, dtSec = 0.016f, elapsedSec = 0.5f)
-
-    engine.configure(duskConfig, 120, 240, isLockScreen = true, duskDawnProgress = 1.0f)
-    engine.renderFrame(android.graphics.Canvas(lockOut), backgroundBitmap = customPhoto, dtSec = 0.016f, elapsedSec = 0.5f)
-
-    // Lower foreground (below horizon fade-out) must remain untouched by any flat full-screen amber wash.
-    val lowerHomePixel = homeOut.getPixel(60, 210)
-    assertEquals(origR, android.graphics.Color.red(lowerHomePixel))
-    assertEquals(origG, android.graphics.Color.green(lowerHomePixel))
-    assertEquals(origB, android.graphics.Color.blue(lowerHomePixel))
-
-    engine.release()
-    customPhoto.recycle()
-    homeOut.recycle()
-    lockOut.recycle()
   }
 }

@@ -84,7 +84,6 @@ import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
-import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
@@ -96,7 +95,6 @@ import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.BedtimeSpotifySettingsDialog
 import com.example.ui.components.QuickControlsDropdown
-import com.example.ui.components.SeasonalWallpaperStudioDialog
 import com.example.ui.components.VeilWidgetPreviewData
 import com.example.ui.components.VeilWidgetSettingsSheet
 import com.example.ui.components.WallpaperStyleDialog
@@ -420,7 +418,6 @@ class MainActivity : ComponentActivity() {
                 snapshot.isQuickSearchOpen ||
                 snapshot.isSettingsOpen ||
                 snapshot.isWallpaperStyleOpen ||
-                snapshot.isSeasonalStudioOpen ||
                 snapshot.isClockSettingsOpen ||
                 snapshot.editingWidgetSettingsTarget != null ||
                 snapshot.isEdgePanelOpen ||
@@ -969,7 +966,6 @@ class MainActivity : ComponentActivity() {
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
                     state.isWallpaperStyleOpen ||
-                    state.isSeasonalStudioOpen ||
                     state.isEdgePanelOpen ||
                     state.shadeStage > 0 ||
                     hasExpandedFolder
@@ -1671,9 +1667,6 @@ class MainActivity : ComponentActivity() {
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
             onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
             onRequestWeatherPermission = onRequestWeatherPermission,
-            onOpenSeasonalStudio = { initialConfig ->
-                viewModel.openSeasonalStudio(initialConfig)
-            },
             onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
             onApplyDraft = { target ->
                 viewModel.applyPendingWallpaper(target) {
@@ -1705,30 +1698,6 @@ class MainActivity : ComponentActivity() {
             onSetGlobalFontScale = viewModel::setGlobalFontScale,
             onSetGlobalSurfaceOpacity = viewModel::setFolderPopupOpacity,
         )
-
-        if (state.isSeasonalStudioOpen) {
-            val existingSeasonal = state.editingSeasonalConfig
-                ?: state.preferences.homeWallpaperSpec.seasonalConfig
-                ?: state.preferences.lockWallpaperSpec.seasonalConfig
-                ?: SeasonalWallpaperConfig()
-            SeasonalWallpaperStudioDialog(
-                initialConfig = existingSeasonal,
-                isBusy = state.isWallpaperBusy,
-                onSetStaticPhoto = viewModel::applyStudioStaticPhoto,
-                onAddStaticPhotoToShuffle = viewModel::addStudioStaticPhotoToShuffle,
-                onSetVideoWallpaper = { draft, cfg ->
-                    viewModel.applyStudioVideoWallpaper(draft, cfg) {
-                        launchSystemLiveWallpaperChooser()
-                    }
-                },
-                onAddVideoToShuffle = { draft, cfg ->
-                    viewModel.addStudioVideoToShuffle(draft, cfg) {
-                        launchSystemLiveWallpaperChooser()
-                    }
-                },
-                onDismiss = viewModel::closeSeasonalStudio,
-            )
-        }
 
         val veilWidgetPreviewData = remember(
             state.timeText,

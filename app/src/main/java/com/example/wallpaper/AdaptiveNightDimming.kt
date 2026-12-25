@@ -6,7 +6,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.graphics.Color
-import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
@@ -80,9 +80,8 @@ object AdaptiveNightDimming {
                 null
             }
 
-            WallpaperKind.PHOTO,
-            WallpaperKind.SEASONAL_VIDEO -> {
-                val bgPath = spec.seasonalConfig?.backgroundPhotoPath ?: spec.mediaPath
+            WallpaperKind.PHOTO -> {
+                val bgPath = spec.mediaPath
                 if (bgPath != null) {
                     hubState?.photoBrightnessScores?.get(bgPath)?.let { return it.coerceIn(0f, 1f) }
                 }
@@ -127,7 +126,7 @@ object AdaptiveNightDimming {
     ): Float {
         val safeSunrise = sunriseMinutes.coerceIn(0, 23 * 60 + 58).toFloat()
         val safeSunset = sunsetMinutes.coerceIn(safeSunrise.toInt() + 1, 23 * 60 + 59).toFloat()
-        val eveningStart = (safeSunset - SeasonalDynamicWeatherMapper.EVENING_LEAD_MINUTES)
+        val eveningStart = (safeSunset - TwilightScheduleResolver.EVENING_LEAD_MINUTES)
             .coerceAtLeast(safeSunrise + 1f)
         val nowMin = localMinutesOfDay(nowMs)
 
@@ -181,7 +180,7 @@ object AdaptiveNightDimming {
         nowMs: Long = System.currentTimeMillis(),
     ): Float {
         val brightness = resolveActiveBrightnessScore(spec, hubState) ?: return 0f
-        val (sunrise, sunset) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        val (sunrise, sunset) = TwilightScheduleResolver.resolveSunMinutes(
             weatherState = weatherState,
             cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
             cachedSunsetMinutes = hubState?.cachedSunsetMinutes,

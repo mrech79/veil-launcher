@@ -44,7 +44,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.TwilightScheduleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.wallpaper.FallingRainLayerRenderer
@@ -1349,7 +1348,7 @@ private fun computeTimeOfDayWeights(
         hasExplicitSunTimes -> parsedSunrise!! to parsedSunset!!
         cachedSunriseMinutes != null && cachedSunsetMinutes != null && cachedSunsetMinutes > cachedSunriseMinutes ->
             cachedSunriseMinutes to cachedSunsetMinutes
-        else -> SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES to SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES
+        else -> TwilightScheduleResolver.DEFAULT_SUNRISE_MINUTES to TwilightScheduleResolver.DEFAULT_SUNSET_MINUTES
     }
 
     val currentMins = TwilightScheduleResolver.currentClockMinutes(nowMs)

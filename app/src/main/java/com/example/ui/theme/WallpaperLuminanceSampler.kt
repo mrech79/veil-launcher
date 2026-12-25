@@ -349,20 +349,6 @@ class WallpaperLuminanceSampler {
                 }
             }
 
-            WallpaperKind.SEASONAL_VIDEO -> {
-                val bgPath = homeSpec.seasonalConfig?.backgroundPhotoPath
-                if (bgPath != null) {
-                    val customBmp = runCatching {
-                        WallpaperMediaManager.decodeScaledBitmapFromFile(bgPath, MAX_SAMPLED_DIMENSION_PX)
-                    }.getOrNull()
-                    if (customBmp != null) {
-                        return customBmp to sampleFullBitmapLuminance(customBmp)
-                    }
-                } else {
-                    return null to 0.14f
-                }
-            }
-
             WallpaperKind.VIDEO -> {
                 val videoPath = homeSpec.mediaPath
                 if (videoPath != null && File(videoPath).exists()) {
