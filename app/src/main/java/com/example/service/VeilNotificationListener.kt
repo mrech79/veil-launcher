@@ -2085,7 +2085,7 @@ class VeilNotificationListener : NotificationListenerService() {
             ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
         runCatching {
             if (view.isAttachedToWindow) {
-                wm?.removeView(view)
+                wm?.removeViewImmediate(view)
             }
         }
     }

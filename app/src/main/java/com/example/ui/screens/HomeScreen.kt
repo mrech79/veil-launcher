@@ -84,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -807,8 +808,11 @@ fun HomeScreen(
     val isSmokeBoxOpen = isAnyNotificationBoxOpen || isMessageBubbleBoxVisible
     val isSmokeBackdropOpen = isSmokeBoxOpen || isQuickSearchBackdropVisible
 
-    DisposableEffect(isSmokeBackdropOpen, state.isVeilLiveWallpaperActive) {
-        val shouldSuspendService = isSmokeBackdropOpen && state.isVeilLiveWallpaperActive
+    val isVeilEngineActive by VeilWallpaperService.isLiveHomeEngineActive.collectAsState()
+    val isSystemLiveWallpaperActive = state.isVeilLiveWallpaperActive || isVeilEngineActive
+
+    DisposableEffect(isSmokeBackdropOpen, isSystemLiveWallpaperActive) {
+        val shouldSuspendService = isSmokeBackdropOpen && isSystemLiveWallpaperActive
         VeilWallpaperService.setOverlaySuspended(shouldSuspendService)
         onDispose {
             if (shouldSuspendService) {
@@ -1307,13 +1311,13 @@ fun HomeScreen(
         val canRefractComposeBackdrop = GlassPaneRainShader.isSupported() &&
             homeSpecKind != WallpaperKind.SYSTEM &&
             (
-                !state.isVeilLiveWallpaperActive ||
+                !isSystemLiveWallpaperActive ||
                     homeSpecKind == WallpaperKind.PHOTO ||
                     homeSpecKind == WallpaperKind.DARK_GRADIENT
                 )
-        val renderComposeWallpaperBackdrop = (homeSpecKind != WallpaperKind.SYSTEM && !state.isVeilLiveWallpaperActive) ||
+        val renderComposeWallpaperBackdrop = (homeSpecKind != WallpaperKind.SYSTEM && !isSystemLiveWallpaperActive) ||
             (
-                state.isVeilLiveWallpaperActive &&
+                isSystemLiveWallpaperActive &&
                     (homeSpecKind == WallpaperKind.PHOTO || homeSpecKind == WallpaperKind.DARK_GRADIENT) &&
                     rainShaderIntensity > 0.001f &&
                     GlassPaneRainShader.isSupported()
@@ -1357,6 +1361,7 @@ fun HomeScreen(
                     hubState = state.preferences.wallpaperHubState,
                     weatherState = state.weatherState,
                     suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
+                    useStaticVideoPreview = state.isWallpaperStyleOpen,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported()) {
@@ -1373,7 +1378,7 @@ fun HomeScreen(
                     )
                 }
             }
-        } else if (state.isVeilLiveWallpaperActive &&
+        } else if (isSystemLiveWallpaperActive &&
             homeSpecKind == WallpaperKind.VIDEO
         ) {
             // VeilWallpaperService plays live videos directly via buildSilentWallpaperExoPlayer onto the WallpaperService Surface,

@@ -270,7 +270,10 @@ class EdgePanelOverlayService :
             rootContainer?.let { syncSystemGestureExclusion(it, expanded = false) }
         }
         stopInteractiveWork()
-        rootContainer?.visibility = View.GONE
+        detachOverlayWindow()
+        cachedPackIconsKey = null
+        cachedPackIcons = emptyMap()
+        renderStateFlow.value = renderStateFlow.value.copy(appPackIcons = emptyMap())
         transitionLifecycleToPaused()
     }
 
@@ -477,11 +480,10 @@ class EdgePanelOverlayService :
     }
 
     private fun attachOverlayWindow() {
-        if (rootContainer != null) return
+        if (rootContainer != null || !isScreenInteractive) return
         val initialParams = buildCollapsedLayoutParams(latestPreferencesFlow.value)
         val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val container = OverlayRootContainer(themedContext).apply {
-            visibility = if (isScreenInteractive) View.VISIBLE else View.GONE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isForceDarkAllowed = false
             }
@@ -723,7 +725,7 @@ class EdgePanelOverlayService :
         container.removeAllViews()
         runCatching {
             if (container.isAttachedToWindow) {
-                windowManager.removeView(container)
+                windowManager.removeViewImmediate(container)
             }
         }
     }
@@ -742,13 +744,16 @@ class EdgePanelOverlayService :
             return
         }
 
-        if (rootContainer == null && isScreenInteractive) {
+        if (!isScreenInteractive) {
+            isExpandedFlow.value = false
+            detachOverlayWindow()
+            return
+        }
+
+        if (rootContainer == null) {
             attachOverlayWindow()
         }
-        if (isScreenInteractive) {
-            rootContainer?.visibility = View.VISIBLE
-            updateOverlayWindowLayout(prefs, expanded, blurRadiusDp)
-        }
+        updateOverlayWindowLayout(prefs, expanded, blurRadiusDp)
     }
 
     private fun expandToPanel() {

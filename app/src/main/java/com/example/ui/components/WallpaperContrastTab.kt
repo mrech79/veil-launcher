@@ -166,6 +166,7 @@ internal fun WallpaperOverviewBody(
     useFahrenheit: Boolean,
     isVeilLiveWallpaperActive: Boolean,
     isBusy: Boolean,
+    isHostVisible: Boolean = true,
     accentColor: Color,
     wallpaperLuminance: Float,
     isAdaptiveNightActive: Boolean,
@@ -341,7 +342,8 @@ internal fun WallpaperOverviewBody(
         }
     }
 
-    val isPreviewAnimating = isScrollSettled
+    val forceStaticVideoPreviews = !isHostVisible
+    val isPreviewAnimating = isHostVisible && isScrollSettled
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -373,7 +375,8 @@ internal fun WallpaperOverviewBody(
             weatherOverlayIsPreviewOverride = isPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
-            lockUsesStaticVideoPreview = lockSharesHomeVideo,
+            homeUsesStaticVideoPreview = forceStaticVideoPreviews,
+            lockUsesStaticVideoPreview = forceStaticVideoPreviews || lockSharesHomeVideo,
             isBusy = isBusy,
             onPickDirectHome = onPickDirectHome,
             onPickDirectLock = onPickDirectLock,
@@ -416,7 +419,7 @@ internal fun WallpaperOverviewBody(
             weatherTimeMeta = weatherTimeMeta,
             isPreviewOverride = isPreviewOverride,
             isPreviewAnimating = isPreviewAnimating,
-            useStaticVideoPreview = weatherPreviewSharesActiveVideo,
+            useStaticVideoPreview = forceStaticVideoPreviews || !dynamicWeatherEffectsEnabled || weatherPreviewSharesActiveVideo,
             onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
             onCyclePreviewWeather = onCyclePreviewWeather,
             onRequestWeatherPermission = onRequestWeatherPermission,
@@ -516,6 +519,7 @@ private fun WallpaperDualPreviewRow(
     weatherOverlayIsPreviewOverride: Boolean,
     weatherTimeMeta: WeatherOverlayTimeMeta,
     isPreviewAnimating: Boolean,
+    homeUsesStaticVideoPreview: Boolean = false,
     lockUsesStaticVideoPreview: Boolean,
     isBusy: Boolean,
     onPickDirectHome: () -> Unit,
@@ -540,6 +544,7 @@ private fun WallpaperDualPreviewRow(
             weatherOverlayIsPreviewOverride = weatherOverlayIsPreviewOverride,
             weatherTimeMeta = weatherTimeMeta,
             isPreviewAnimating = isPreviewAnimating,
+            useStaticVideoPreview = homeUsesStaticVideoPreview,
             onClick = if (!isBusy) onPickDirectHome else null,
             onClear = clearHome,
             modifier = Modifier

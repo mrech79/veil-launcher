@@ -275,6 +275,8 @@ fun WallpaperStyleDialog(
         onDismiss = requestDismiss,
     )
 
+    val isPreviewHostActive = visible && !isDismissing && !swipeDismissInFlight
+
     AnimatedVisibility(
         visibleState = visibilityState,
         enter = fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)),
@@ -504,6 +506,7 @@ fun WallpaperStyleDialog(
                                     useFahrenheit = useFahrenheit,
                                     isVeilLiveWallpaperActive = isVeilLiveWallpaperActive,
                                     isBusy = isBusy,
+                                    isHostVisible = isPreviewHostActive && activeCollectionModalKind == null,
                                     accentColor = accentColor,
                                     wallpaperLuminance = wallpaperLuminance,
                                     isAdaptiveNightActive = isAdaptiveNightActive,
@@ -543,6 +546,7 @@ fun WallpaperStyleDialog(
                             weatherState = weatherState,
                             selectedTarget = selectedTarget,
                             isBusy = isBusy,
+                            isHostVisible = isPreviewHostActive,
                             accentColor = accentColor,
                             onSelectTarget = { selectedTarget = it },
                             onToggleFitMode = onToggleDraftFitMode,
@@ -647,6 +651,7 @@ private fun WallpaperApplyDraftBody(
     weatherState: WeatherState,
     selectedTarget: WallpaperTarget,
     isBusy: Boolean,
+    isHostVisible: Boolean = true,
     accentColor: Color,
     onSelectTarget: (WallpaperTarget) -> Unit,
     onToggleFitMode: () -> Unit,
@@ -685,10 +690,11 @@ private fun WallpaperApplyDraftBody(
             ) {
                 WallpaperSpecCanvas(
                     spec = previewSpec,
-                    isPlaying = true,
+                    isPlaying = isHostVisible,
                     maxDecodeDimensionPx = 768,
                     hubState = hubState,
                     weatherState = weatherState,
+                    useStaticVideoPreview = !isHostVisible,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

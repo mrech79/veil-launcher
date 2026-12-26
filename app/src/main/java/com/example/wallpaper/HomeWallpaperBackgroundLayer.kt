@@ -252,9 +252,16 @@ fun WallpaperSpecCanvas(
                 ) {
                     if (useStaticVideoPreview) {
                         val isForegroundInteractive by rememberIsForegroundInteractive()
+                        val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
                         var previewFrame by remember(videoFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
                         var previewImageBitmap by remember(videoFile.absolutePath) { mutableStateOf<ImageBitmap?>(null) }
-                        LaunchedEffect(videoFile.absolutePath, maxDecodeDimensionPx, isForegroundInteractive) {
+                        LaunchedEffect(
+                            videoFile.absolutePath,
+                            maxDecodeDimensionPx,
+                            isForegroundInteractive,
+                            isPlaying,
+                            trimGeneration,
+                        ) {
                             if (!isForegroundInteractive) {
                                 val prev = previewFrame
                                 previewFrame = null
@@ -264,6 +271,9 @@ fun WallpaperSpecCanvas(
                                     withFrameNanos {}
                                     prev.recycle()
                                 }
+                                return@LaunchedEffect
+                            }
+                            if (!isPlaying && previewFrame == null) {
                                 return@LaunchedEffect
                             }
                             val decoded = withContext(Dispatchers.IO) {
@@ -1127,6 +1137,7 @@ fun LoopingVideoSurface(
     DisposableEffect(controller) {
         onDispose {
             fallbackThumbBitmap = null
+            controller.releaseNowForHiddenState()
             controller.dispose()
         }
     }

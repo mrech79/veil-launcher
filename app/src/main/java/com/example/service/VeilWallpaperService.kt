@@ -54,6 +54,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -114,6 +117,7 @@ class VeilWallpaperService : WallpaperService() {
         @Volatile private var pendingSpecRefresh = false
         private var lockReceiverRegistered = false
         private var configReceiverRegistered = false
+        private var countedAsLiveHomeEngine = false
 
         private var activeSpecKey: String? = null
         private var activeSpec: WallpaperSlotSpec = WallpaperSlotSpec()
@@ -248,6 +252,7 @@ class VeilWallpaperService : WallpaperService() {
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
             surfaceLockedForCanvas = false
+            setCountedAsLiveHomeEngine(!isPreview)
             screenInteractive = powerManager?.isInteractive != false
             isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
             if (isScreenCurrentlyInteractive()) {
@@ -301,6 +306,7 @@ class VeilWallpaperService : WallpaperService() {
             super.onSurfaceDestroyed(holder)
             visible = false
             surfaceLockedForCanvas = false
+            setCountedAsLiveHomeEngine(false)
             cancelIdleDecoderRelease()
             hardStopRendering()
             releaseExoPlayer()
@@ -313,6 +319,7 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             super.onDestroy()
+            setCountedAsLiveHomeEngine(false)
             idleTrimListeners.remove(idleTrimListener)
             overlaySuspendListeners.remove(overlaySuspendListener)
             activeEngines.remove(this)
@@ -369,6 +376,12 @@ class VeilWallpaperService : WallpaperService() {
                 screenInteractive = false
             }
             return interactive
+        }
+
+        private fun setCountedAsLiveHomeEngine(active: Boolean) {
+            if (countedAsLiveHomeEngine == active) return
+            countedAsLiveHomeEngine = active
+            VeilWallpaperService.setLiveHomeEngineActive(active)
         }
 
         private val idleTrimListener: (Int) -> Unit = { level ->
@@ -968,8 +981,26 @@ class VeilWallpaperService : WallpaperService() {
         @Volatile
         private var isOverlaySuspended: Boolean = false
         private val activeComposeVideoCount = AtomicInteger(0)
+        private val liveHomeEngineCount = AtomicInteger(0)
+        private val _isLiveHomeEngineActive = MutableStateFlow(false)
+        val isLiveHomeEngineActive: StateFlow<Boolean> = _isLiveHomeEngineActive.asStateFlow()
         private val overlaySuspendListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
         private val idleTrimListeners = CopyOnWriteArrayList<(Int) -> Unit>()
+
+        private fun setLiveHomeEngineActive(active: Boolean) {
+            val count = if (active) {
+                liveHomeEngineCount.incrementAndGet()
+            } else {
+                val updated = liveHomeEngineCount.decrementAndGet()
+                if (updated < 0) {
+                    liveHomeEngineCount.compareAndSet(updated, 0)
+                    0
+                } else {
+                    updated
+                }
+            }
+            _isLiveHomeEngineActive.value = count > 0
+        }
 
         fun trimIdleEngines(level: Int) {
             idleTrimListeners.forEach { listener -> listener(level) }
