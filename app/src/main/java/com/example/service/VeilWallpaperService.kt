@@ -42,6 +42,7 @@ import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
+import com.example.wallpaper.IDLE_DECODER_RELEASE_DELAY_MS
 import com.example.wallpaper.WallpaperBrightnessScorer
 import com.example.wallpaper.WallpaperMediaManager
 import com.example.wallpaper.buildSilentWallpaperExoPlayer
@@ -51,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -152,6 +154,7 @@ class VeilWallpaperService : WallpaperService() {
 
         private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var solarShuffleJob: Job? = null
+        private var idleReleaseJob: Job? = null
         @Volatile private var solarShuffleCheckInFlight = false
 
         private val configUpdateReceiver = object : BroadcastReceiver() {
@@ -195,6 +198,7 @@ class VeilWallpaperService : WallpaperService() {
                         screenInteractive = false
                         isLockScreenShowing = true
                         pendingSpecRefresh = true
+                        cancelIdleDecoderRelease()
                         hardStopRendering()
                         releaseExoPlayer()
                     }
@@ -237,6 +241,7 @@ class VeilWallpaperService : WallpaperService() {
             renderHandler = Handler(thread.looper)
             registerReceivers()
             overlaySuspendListeners.add(overlaySuspendListener)
+            idleTrimListeners.add(idleTrimListener)
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
@@ -279,12 +284,15 @@ class VeilWallpaperService : WallpaperService() {
                 screenInteractive = powerManager?.isInteractive != false
                 if (!isScreenCurrentlyInteractive()) {
                     hardStopRendering()
+                    scheduleIdleDecoderRelease()
                     return
                 }
+                cancelIdleDecoderRelease()
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 resumeRenderingIfActive(forceSpecReload = pendingSpecRefresh)
             } else {
                 hardStopRendering()
+                scheduleIdleDecoderRelease()
             }
         }
 
@@ -292,24 +300,30 @@ class VeilWallpaperService : WallpaperService() {
             super.onSurfaceDestroyed(holder)
             visible = false
             surfaceLockedForCanvas = false
+            cancelIdleDecoderRelease()
             hardStopRendering()
             releaseExoPlayer()
             synchronized(renderLock) {
                 recycleBitmaps()
+                activeSpecKey = null
             }
+            pendingSpecRefresh = true
         }
 
         override fun onDestroy() {
             super.onDestroy()
+            idleTrimListeners.remove(idleTrimListener)
             overlaySuspendListeners.remove(overlaySuspendListener)
             activeEngines.remove(this)
             visible = false
             screenInteractive = false
+            cancelIdleDecoderRelease()
             hardStopRendering()
             serviceScope.cancel()
             releaseExoPlayer()
             synchronized(renderLock) {
                 recycleBitmaps()
+                activeSpecKey = null
             }
             staticNightDimmingPass.release()
             unregisterReceivers()
@@ -329,7 +343,8 @@ class VeilWallpaperService : WallpaperService() {
             val isRunningLow = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
             if (!isHiddenOrBackground && !isRunningLow) return
 
-            if (!visible || !isScreenCurrentlyInteractive()) {
+            if (!canRenderActively()) {
+                cancelIdleDecoderRelease()
                 hardStopRendering()
                 releaseExoPlayer()
                 synchronized(renderLock) {
@@ -355,16 +370,39 @@ class VeilWallpaperService : WallpaperService() {
             return interactive
         }
 
+        private val idleTrimListener: (Int) -> Unit = { level ->
+            onTrimMemory(level)
+        }
+
         private val overlaySuspendListener: (Boolean) -> Unit = { suspended ->
             if (suspended) {
                 hardStopRendering()
+                scheduleIdleDecoderRelease()
             } else if (canRenderActively()) {
+                cancelIdleDecoderRelease()
                 resumeRenderingIfActive(forceSpecReload = false)
             }
         }
 
         private fun canRenderActively(): Boolean =
             visible && isScreenCurrentlyInteractive() && !isServiceSuspended()
+
+        private fun scheduleIdleDecoderRelease() {
+            if (idleReleaseJob?.isActive == true) return
+            idleReleaseJob = serviceScope.launch {
+                delay(IDLE_DECODER_RELEASE_DELAY_MS)
+                idleReleaseJob = null
+                if (!canRenderActively() && hasExoPlayer) {
+                    pendingSpecRefresh = true
+                    releaseExoPlayer()
+                }
+            }
+        }
+
+        private fun cancelIdleDecoderRelease() {
+            idleReleaseJob?.cancel()
+            idleReleaseJob = null
+        }
 
         private fun hardStopRendering() {
             cancelStaticDimmingRefresh()
@@ -388,8 +426,10 @@ class VeilWallpaperService : WallpaperService() {
         private fun resumeRenderingIfActive(forceSpecReload: Boolean) {
             if (!canRenderActively()) {
                 hardStopRendering()
+                scheduleIdleDecoderRelease()
                 return
             }
+            cancelIdleDecoderRelease()
             val shouldForceReload = forceSpecReload ||
                 (activeSpec.kind == WallpaperKind.VIDEO && !hasExoPlayer)
             pendingSpecRefresh = false
@@ -801,8 +841,9 @@ class VeilWallpaperService : WallpaperService() {
                 hasExoPlayer = false
                 runCatching { player.playWhenReady = false }
                 runCatching { player.pause() }
-                runCatching { player.stop() }
                 runCatching { player.clearVideoSurface() }
+                runCatching { player.stop() }
+                runCatching { player.clearMediaItems() }
                 runCatching { player.release() }
             }
         }
@@ -924,6 +965,11 @@ class VeilWallpaperService : WallpaperService() {
         private var isOverlaySuspended: Boolean = false
         private val activeComposeVideoCount = AtomicInteger(0)
         private val overlaySuspendListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
+        private val idleTrimListeners = CopyOnWriteArrayList<(Int) -> Unit>()
+
+        fun trimIdleEngines(level: Int) {
+            idleTrimListeners.forEach { listener -> listener(level) }
+        }
 
         private fun isServiceSuspended(): Boolean =
             isOverlaySuspended || activeComposeVideoCount.get() > 0

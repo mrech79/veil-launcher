@@ -115,6 +115,9 @@ object WallpaperMediaManager {
     private val _memoryTrimGeneration = MutableStateFlow(0)
     val memoryTrimGeneration: StateFlow<Int> = _memoryTrimGeneration.asStateFlow()
 
+    private val _idleVideoReleaseGeneration = MutableStateFlow(0)
+    val idleVideoReleaseGeneration: StateFlow<Int> = _idleVideoReleaseGeneration.asStateFlow()
+
     private val thumbnailCacheMaxKb: Int =
         ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 32).coerceIn(1024, 6 * 1024)
 
@@ -305,7 +308,8 @@ object WallpaperMediaManager {
     }
 
     /**
-     * Evicts cached/inactive wallpaper bitmaps when UI is hidden, backgrounded, or under memory pressure.
+     * Evicts cached/inactive wallpaper bitmaps and triggers idle video decoder release when UI is
+     * hidden, backgrounded, or under memory pressure.
      */
     fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
@@ -317,7 +321,11 @@ object WallpaperMediaManager {
         if (!isUiHidden && !isRunningLow && !isBackground) return
 
         clearThumbnailCache()
-        evictInactiveWallpaperCache(evictActiveSlot = isUiHidden || isRunningLow || isBackground)
+        evictInactiveWallpaperCache(
+            evictActiveSlot = isUiHidden || isBackground,
+            evictUnreferencedActiveSlot = isRunningLow,
+        )
+        _idleVideoReleaseGeneration.value = _idleVideoReleaseGeneration.value + 1
         if (isUiHidden || isBackground) {
             _memoryTrimGeneration.value = _memoryTrimGeneration.value + 1
         }
@@ -325,11 +333,15 @@ object WallpaperMediaManager {
 
     fun clearAllWallpaperCaches() {
         clearThumbnailCache()
-        evictInactiveWallpaperCache(evictActiveSlot = true)
+        evictInactiveWallpaperCache(evictActiveSlot = true, evictUnreferencedActiveSlot = true)
+        _idleVideoReleaseGeneration.value = _idleVideoReleaseGeneration.value + 1
         _memoryTrimGeneration.value = _memoryTrimGeneration.value + 1
     }
 
-    private fun evictInactiveWallpaperCache(evictActiveSlot: Boolean) {
+    private fun evictInactiveWallpaperCache(
+        evictActiveSlot: Boolean,
+        evictUnreferencedActiveSlot: Boolean = false,
+    ) {
         val toRecycle = ArrayList<Bitmap>(2)
         synchronized(activeCacheLock) {
             val inFlight = inFlightWallpaperEntry
@@ -342,13 +354,11 @@ object WallpaperMediaManager {
                     toRecycle.add(inFlight.bitmap)
                 }
             }
-            if (evictActiveSlot) {
-                val active = activeWallpaperEntry
-                if (active != null) {
-                    activeWallpaperEntry = null
-                    if (active.refCount <= 0 && !active.bitmap.isRecycled) {
-                        toRecycle.add(active.bitmap)
-                    }
+            val active = activeWallpaperEntry
+            if (active != null && (evictActiveSlot || (evictUnreferencedActiveSlot && active.refCount <= 0))) {
+                activeWallpaperEntry = null
+                if (active.refCount <= 0 && !active.bitmap.isRecycled) {
+                    toRecycle.add(active.bitmap)
                 }
             }
         }

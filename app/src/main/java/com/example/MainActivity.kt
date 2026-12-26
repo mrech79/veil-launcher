@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
@@ -92,6 +93,7 @@ import com.example.service.BackTapDetector
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
+import com.example.service.VeilWallpaperService
 import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.BedtimeSpotifySettingsDialog
@@ -382,6 +384,13 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         viewModel.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        val shouldTrimIdleEngines = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (shouldTrimIdleEngines) {
+            VeilWallpaperService.trimIdleEngines(level)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

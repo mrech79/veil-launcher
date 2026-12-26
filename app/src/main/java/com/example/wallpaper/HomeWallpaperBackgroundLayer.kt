@@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,14 +71,26 @@ import com.example.ui.ScreenInteractiveMonitor
 import com.example.ui.rememberIsForegroundInteractive
 import java.io.File
 import java.util.ArrayList
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val VIDEO_LOG_TAG = "VeilVideoPreview"
 private const val MAX_VIDEO_RETRY_ATTEMPTS = 5
 private const val BASE_VIDEO_RETRY_DELAY_MS = 350L
 private const val MAX_VIDEO_RETRY_DELAY_MS = 1_500L
+private const val WALLPAPER_MIN_BUFFER_MS = 1_500
+private const val WALLPAPER_MAX_BUFFER_MS = 3_000
+private const val WALLPAPER_BUFFER_FOR_PLAYBACK_MS = 500
+private const val WALLPAPER_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_000
+internal const val IDLE_DECODER_RELEASE_DELAY_MS = 12_000L
+private const val VIDEO_FADE_IN_DURATION_MS = 220
+private const val VIDEO_FALLBACK_THUMB_MAX_DIM_PX = 480
 
 /**
  * Renders an interactive or launcher-hosted wallpaper layer inside Compose surfaces
@@ -604,8 +618,20 @@ internal fun buildSilentWallpaperExoPlayer(
         ) = Unit
     }
 
+    val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            WALLPAPER_MIN_BUFFER_MS,
+            WALLPAPER_MAX_BUFFER_MS,
+            WALLPAPER_BUFFER_FOR_PLAYBACK_MS,
+            WALLPAPER_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        .setBackBuffer(/* backBufferDurationMs = */ 0, /* retainBackBufferFromKeyframe = */ false)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+
     return ExoPlayer.Builder(appContext, videoOnlyRenderersFactory)
         .setLooper(looper)
+        .setLoadControl(loadControl)
         .setWakeMode(C.WAKE_MODE_NONE)
         .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
         .build()
@@ -628,6 +654,8 @@ private class VideoPreviewController(
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var idleReleaseJob: Job? = null
     private var exoPlayer: ExoPlayer? = null
     private var videoSurface: Surface? = null
     var textureView: TextureView? = null
@@ -639,7 +667,10 @@ private class VideoPreviewController(
 
     var onVideoSizeChanged: ((Int, Int) -> Unit)? = null
     var onFatalError: (() -> Unit)? = null
+    var onFirstFrameRendered: (() -> Unit)? = null
+    var onPlayerReleased: (() -> Unit)? = null
     var shouldPlayProvider: () -> Boolean = { false }
+    var canPrepareProvider: () -> Boolean = { false }
 
     fun updateFitMode(nextFitMode: String) {
         fitMode = nextFitMode
@@ -655,19 +686,20 @@ private class VideoPreviewController(
         releaseSurfaceOnly()
         videoSurface = Surface(surfaceTexture)
         retryCount = 0
-        if (shouldPlayProvider()) {
+        if (canPrepareProvider()) {
             preparePlayer()
         }
     }
 
     fun onSurfaceDestroyed() {
+        cancelIdleRelease()
         cancelRetry()
         setServiceOcclusion(false)
         releasePlayerOnly()
         releaseSurfaceOnly()
     }
 
-    fun pauseImmediately() {
+    fun pauseAndScheduleIdleRelease() {
         if (isDisposed) return
         cancelRetry()
         setServiceOcclusion(false)
@@ -678,18 +710,31 @@ private class VideoPreviewController(
                 player.pause()
             }
         }
+        scheduleIdleRelease()
     }
 
-    fun stopForBackground() {
-        if (isDisposed) return
+    fun releaseNowForHiddenState() {
+        cancelIdleRelease()
         cancelRetry()
         setServiceOcclusion(false)
-        runOnMain {
-            val player = exoPlayer ?: return@runOnMain
-            runCatching {
-                player.playWhenReady = false
-                player.pause()
-                player.stop()
+        releasePlayerOnly()
+    }
+
+    fun releaseIfIdleForTrimMemory() {
+        if (isDisposed) return
+        if (!shouldPlayProvider()) {
+            releaseNowForHiddenState()
+        }
+    }
+
+    fun prepareIfReleased() {
+        if (isDisposed) return
+        cancelIdleRelease()
+        if (exoPlayer == null && videoSurface?.isValid == true && canPrepareProvider()) {
+            runOnMain {
+                if (!isDisposed && exoPlayer == null && canPrepareProvider()) {
+                    preparePlayer()
+                }
             }
         }
     }
@@ -697,13 +742,14 @@ private class VideoPreviewController(
     fun syncPlayback(shouldPlay: Boolean) {
         if (isDisposed) return
         if (!shouldPlay) {
-            pauseImmediately()
+            pauseAndScheduleIdleRelease()
             return
         }
+        cancelIdleRelease()
         val surface = videoSurface?.takeIf { it.isValid } ?: return
         runOnMain {
             if (isDisposed || !shouldPlayProvider()) {
-                pauseImmediately()
+                pauseAndScheduleIdleRelease()
                 return@runOnMain
             }
             val player = exoPlayer
@@ -731,13 +777,36 @@ private class VideoPreviewController(
 
     fun dispose() {
         isDisposed = true
+        cancelIdleRelease()
+        controllerScope.cancel()
         cancelRetry()
         setServiceOcclusion(false)
+        mainHandler.removeCallbacksAndMessages(null)
+        textureView?.surfaceTextureListener = null
+        textureView = null
         releasePlayerOnly()
         releaseSurfaceOnly()
-        textureView = null
         onVideoSizeChanged = null
         onFatalError = null
+        onFirstFrameRendered = null
+        onPlayerReleased = null
+    }
+
+    private fun scheduleIdleRelease() {
+        if (isDisposed || idleReleaseJob?.isActive == true || exoPlayer == null) return
+        idleReleaseJob = controllerScope.launch {
+            delay(IDLE_DECODER_RELEASE_DELAY_MS)
+            idleReleaseJob = null
+            if (!isDisposed && !shouldPlayProvider()) {
+                setServiceOcclusion(false)
+                releasePlayerOnly()
+            }
+        }
+    }
+
+    private fun cancelIdleRelease() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = null
     }
 
     private fun setServiceOcclusion(active: Boolean) {
@@ -747,7 +816,7 @@ private class VideoPreviewController(
     }
 
     private fun preparePlayer() {
-        if (isDisposed || !shouldPlayProvider()) return
+        if (isDisposed || !canPrepareProvider()) return
         val surface = videoSurface?.takeIf { it.isValid } ?: return
         val file = File(videoPath)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
@@ -782,6 +851,7 @@ private class VideoPreviewController(
             override fun onRenderedFirstFrame() {
                 if (token == generation && !isDisposed) {
                     retryCount = 0
+                    onFirstFrameRendered?.invoke()
                     Log.i(
                         WallpaperMediaManager.VIDEO_DIAG_TAG,
                         "LoopingVideoSurface firstFrame: file=${file.name} durMs=${player.duration}",
@@ -815,6 +885,7 @@ private class VideoPreviewController(
                 player.play()
             } else {
                 player.pause()
+                scheduleIdleRelease()
             }
         }.onFailure { throwable ->
             Log.e(
@@ -855,13 +926,16 @@ private class VideoPreviewController(
 
     private fun releasePlayerOnly() {
         generation += 1
-        val player = exoPlayer ?: return
+        val player = exoPlayer
         exoPlayer = null
+        if (player == null) return
+        onPlayerReleased?.invoke()
         runOnMain {
             runCatching { player.playWhenReady = false }
             runCatching { player.pause() }
-            runCatching { player.stop() }
             runCatching { player.clearVideoSurface() }
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
             runCatching { player.release() }
         }
     }
@@ -894,19 +968,57 @@ fun LoopingVideoSurface(
     val controller = remember(videoPath) { VideoPreviewController(context, videoPath, fitMode) }
     var videoWidth by remember(videoPath) { mutableIntStateOf(0) }
     var videoHeight by remember(videoPath) { mutableIntStateOf(0) }
+    var hasRenderedFirstFrame by remember(videoPath) { mutableStateOf(false) }
+    var fallbackThumbBitmap by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     val latestFitMode by rememberUpdatedState(fitMode)
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
+    val idleVideoTrimGeneration by WallpaperMediaManager.idleVideoReleaseGeneration.collectAsState()
 
     remember(context) {
         ScreenInteractiveMonitor.ensureInitialized(context)
         true
     }
+    var isLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     var isLifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
     val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsState()
+    val canPrepare = isPlaying && isLifecycleStarted && isScreenInteractive
     val effectiveIsPlaying = isPlaying && isLifecycleResumed && isScreenInteractive
+    val latestCanPrepare by rememberUpdatedState(canPrepare)
     val latestEffectiveIsPlaying by rememberUpdatedState(effectiveIsPlaying)
+
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (hasRenderedFirstFrame) 1f else 0f,
+        animationSpec = tween(durationMillis = VIDEO_FADE_IN_DURATION_MS),
+        label = "video_surface_fade_in",
+    )
+
+    LaunchedEffect(videoPath, hasRenderedFirstFrame, canPrepare) {
+        if (!canPrepare || (hasRenderedFirstFrame && videoAlpha >= 0.999f)) {
+            fallbackThumbBitmap = null
+            return@LaunchedEffect
+        }
+        if (!hasRenderedFirstFrame && fallbackThumbBitmap == null) {
+            val decoded = withContext(Dispatchers.IO) {
+                WallpaperMediaManager.getOrDecodeThumbnail(
+                    path = videoPath,
+                    isVideo = true,
+                    maxDimPx = VIDEO_FALLBACK_THUMB_MAX_DIM_PX,
+                )
+            }
+            if (!hasRenderedFirstFrame && decoded != null && !decoded.isRecycled) {
+                fallbackThumbBitmap = decoded.asImageBitmap()
+            }
+        }
+    }
+    LaunchedEffect(hasRenderedFirstFrame, videoAlpha) {
+        if (hasRenderedFirstFrame && videoAlpha >= 0.999f) {
+            fallbackThumbBitmap = null
+        }
+    }
 
     fun applyTransform(tv: TextureView, activeFitMode: String) {
         val vw = videoWidth
@@ -945,7 +1057,10 @@ fun LoopingVideoSurface(
 
     SideEffect {
         controller.shouldPlayProvider = { latestEffectiveIsPlaying }
+        controller.canPrepareProvider = { latestCanPrepare }
         controller.onFatalError = { latestOnPlaybackError() }
+        controller.onFirstFrameRendered = { hasRenderedFirstFrame = true }
+        controller.onPlayerReleased = { hasRenderedFirstFrame = false }
         controller.onVideoSizeChanged = { w, h ->
             videoWidth = w
             videoHeight = h
@@ -956,25 +1071,38 @@ fun LoopingVideoSurface(
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isLifecycleStarted = true
+                    ScreenInteractiveMonitor.ensureInitialized(context)
+                    controller.prepareIfReleased()
+                }
                 Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleStarted = true
                     isLifecycleResumed = true
                     ScreenInteractiveMonitor.ensureInitialized(context)
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     isLifecycleResumed = false
-                    controller.pauseImmediately()
+                    controller.pauseAndScheduleIdleRelease()
                 }
-                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> {
+                Lifecycle.Event.ON_STOP -> {
+                    isLifecycleStarted = false
                     isLifecycleResumed = false
-                    controller.stopForBackground()
+                    controller.pauseAndScheduleIdleRelease()
+                }
+                Lifecycle.Event.ON_DESTROY -> {
+                    isLifecycleStarted = false
+                    isLifecycleResumed = false
+                    controller.releaseNowForHiddenState()
                 }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (!isLifecycleResumed) {
-            controller.pauseImmediately()
+            controller.pauseAndScheduleIdleRelease()
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -983,7 +1111,13 @@ fun LoopingVideoSurface(
 
     LaunchedEffect(isScreenInteractive, controller) {
         if (!isScreenInteractive) {
-            controller.stopForBackground()
+            controller.releaseNowForHiddenState()
+        }
+    }
+
+    LaunchedEffect(idleVideoTrimGeneration, controller) {
+        if (idleVideoTrimGeneration > 0) {
+            controller.releaseIfIdleForTrimMemory()
         }
     }
 
@@ -998,42 +1132,64 @@ fun LoopingVideoSurface(
 
     DisposableEffect(controller) {
         onDispose {
+            fallbackThumbBitmap = null
             controller.dispose()
         }
     }
 
-    key(videoPath) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    controller.textureView = this
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            surfaceTexture: SurfaceTexture,
-                            width: Int,
-                            height: Int,
-                        ) {
-                            controller.onSurfaceAvailable(surfaceTexture)
-                        }
+    Box(modifier = modifier.background(Color(0xFF05070C))) {
+        val fallback = fallbackThumbBitmap
+        if (fallback != null) {
+            Image(
+                bitmap = fallback,
+                contentDescription = null,
+                contentScale = if (fitMode == WallpaperFitMode.CONTAIN) {
+                    ContentScale.Fit
+                } else {
+                    ContentScale.Crop
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        key(videoPath) {
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        controller.textureView = this
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(
+                                surfaceTexture: SurfaceTexture,
+                                width: Int,
+                                height: Int,
+                            ) {
+                                controller.onSurfaceAvailable(surfaceTexture)
+                            }
 
-                        override fun onSurfaceTextureSizeChanged(
-                            surfaceTexture: SurfaceTexture,
-                            width: Int,
-                            height: Int,
-                        ) {
-                            applyTransform(this@apply, latestFitMode)
-                        }
+                            override fun onSurfaceTextureSizeChanged(
+                                surfaceTexture: SurfaceTexture,
+                                width: Int,
+                                height: Int,
+                            ) {
+                                applyTransform(this@apply, latestFitMode)
+                            }
 
-                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                            controller.onSurfaceDestroyed()
-                            return true
-                        }
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                controller.onSurfaceDestroyed()
+                                return true
+                            }
 
-                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                        }
                     }
-                }
-            },
-            modifier = modifier.background(Color(0xFF05070C)),
-        )
+                },
+                onRelease = { tv ->
+                    tv.surfaceTextureListener = null
+                    controller.onSurfaceDestroyed()
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = videoAlpha },
+            )
+        }
     }
 }
