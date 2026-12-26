@@ -955,6 +955,7 @@ class LauncherViewModel(
             isDefaultHomeAppFlow.value = badgeObserver.isDefaultLauncher()
             hasNotificationAccessFlow.value = VeilNotificationListener.hasNotificationAccess(appContext)
             VeilNotificationListener.ensureBoundAndSynced(appContext)
+            migrateAndCleanupWallpaperStorage()
         }
         viewModelScope.launch {
             VeilNotificationListener.listenerConnectionTick.collect {
@@ -2074,6 +2075,9 @@ class LauncherViewModel(
     fun openWallpaperStyle() {
         refreshLiveWallpaperStatus()
         checkSolarWindowShuffle()
+        viewModelScope.launch(Dispatchers.IO) {
+            migrateAndCleanupWallpaperStorage()
+        }
         interactionStateFlow.update {
             it.copy(
                 isWallpaperStyleOpen = true,
@@ -3221,8 +3225,40 @@ class LauncherViewModel(
         }
     }
 
+    private suspend fun migrateAndCleanupWallpaperStorage() {
+        runCatching {
+            prefsRepository.migrateRemovedBundledWallpaperUrisIfNeeded()
+            val latestPrefs = prefsRepository.preferencesFlow.first()
+            val draftKeep = setOfNotNull(interactionStateFlow.value.pendingWallpaperDraft?.mediaPath)
+            WallpaperMediaManager.cleanupOrphanedFilesOnIo(
+                context = appContext,
+                home = latestPrefs.homeWallpaperSpec,
+                lock = latestPrefs.lockWallpaperSpec,
+                hubState = latestPrefs.wallpaperHubState,
+                extraKeepPaths = draftKeep,
+            )
+        }
+    }
+
     fun discardPendingWallpaperDraft() {
+        val discardedPath = interactionStateFlow.value.pendingWallpaperDraft?.mediaPath
         interactionStateFlow.update { it.copy(pendingWallpaperDraft = null) }
+        if (!discardedPath.isNullOrBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val latestPrefs = prefsRepository.preferencesFlow.first()
+                    val activeDraftKeep = setOfNotNull(interactionStateFlow.value.pendingWallpaperDraft?.mediaPath)
+                    WallpaperMediaManager.deleteLocalFileIfUnreferencedOnIo(
+                        context = appContext,
+                        rawPath = discardedPath,
+                        home = latestPrefs.homeWallpaperSpec,
+                        lock = latestPrefs.lockWallpaperSpec,
+                        hubState = latestPrefs.wallpaperHubState,
+                        extraKeepPaths = activeDraftKeep,
+                    )
+                }
+            }
+        }
     }
 
     fun applyPendingWallpaper(

@@ -40,6 +40,7 @@ import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.model.isRemovedBundledWallpaperUri
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
 import com.example.wallpaper.IDLE_DECODER_RELEASE_DELAY_MS
@@ -625,7 +626,10 @@ class VeilWallpaperService : WallpaperService() {
                 return
             }
 
-            if (spec.kind == WallpaperKind.PHOTO && !spec.mediaPath.isNullOrBlank()) {
+            if (spec.kind == WallpaperKind.PHOTO &&
+                !spec.mediaPath.isNullOrBlank() &&
+                !isRemovedBundledWallpaperUri(spec.mediaPath)
+            ) {
                 releaseExoPlayer()
                 val nextBitmap = decodeEngineWallpaperBitmap(spec.mediaPath, spec.fitMode)
                 var outgoingStatic: Bitmap?

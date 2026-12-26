@@ -30,6 +30,19 @@ object WallpaperKind {
     val allKinds = setOf(SYSTEM, PHOTO, VIDEO, DARK_GRADIENT)
 }
 
+/**
+ * Returns true if [rawPath] references a removed bundled APK asset or raw resource URI
+ * (`android.resource://`, `asset://`, or `file:///android_asset/`).
+ */
+fun isRemovedBundledWallpaperUri(rawPath: String?): Boolean {
+    val value = rawPath?.trim() ?: return false
+    if (value.isEmpty()) return false
+    return value.startsWith("android.resource://", ignoreCase = true) ||
+        value.startsWith("asset://", ignoreCase = true) ||
+        value.startsWith("file:///android_asset/", ignoreCase = true) ||
+        value.startsWith("file://android_asset/", ignoreCase = true)
+}
+
 object WallpaperSourceKind {
     const val SYSTEM = "system"
     const val UPLOADED_PHOTOS = "uploaded_photos"
@@ -576,28 +589,160 @@ data class WallpaperHubState(
     }
 
     fun sanitized(): WallpaperHubState {
-        val safeSource = if (sourceKind in WallpaperSourceKind.allSources) {
+        val cleanedPhotos = sanitizeMediaPool(
+            paths = photoPoolPaths,
+            names = photoPoolNames,
+            scores = photoBrightnessScores,
+            activeIndex = activePhotoIndex,
+        )
+        val cleanedVideos = sanitizeMediaPool(
+            paths = videoPoolPaths,
+            names = videoPoolNames,
+            scores = videoBrightnessScores,
+            activeIndex = activeVideoIndex,
+        )
+        val safeActiveVideoPath = activeVideoPath?.takeIf {
+            it.isNotBlank() && !isRemovedBundledWallpaperUri(it)
+        }
+        val safeActiveVideoName = if (safeActiveVideoPath == null) {
+            null
+        } else if (cleanedVideos.paths.isNotEmpty() && cleanedVideos.paths.size != videoPoolPaths.size) {
+            cleanedVideos.names.getOrNull(cleanedVideos.activeIndex) ?: activeVideoName
+        } else {
+            activeVideoName
+        }
+        val resolvedActiveVideoPath = when {
+            cleanedVideos.paths.isNotEmpty() -> {
+                if (safeActiveVideoPath != null && safeActiveVideoPath in cleanedVideos.paths) {
+                    safeActiveVideoPath
+                } else {
+                    cleanedVideos.paths[cleanedVideos.activeIndex]
+                }
+            }
+            else -> safeActiveVideoPath
+        }
+        val resolvedActiveVideoName = when {
+            cleanedVideos.paths.isNotEmpty() -> {
+                val idx = cleanedVideos.paths.indexOf(resolvedActiveVideoPath).takeIf { it >= 0 }
+                    ?: cleanedVideos.activeIndex
+                cleanedVideos.names.getOrNull(idx) ?: safeActiveVideoName
+            }
+            else -> safeActiveVideoName
+        }
+        val rawSafeSource = if (sourceKind in WallpaperSourceKind.allSources) {
             sourceKind
         } else {
             WallpaperSourceKind.SYSTEM
         }
+        val safeSource = when (rawSafeSource) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> {
+                if (photoPoolPaths.isNotEmpty() && cleanedPhotos.paths.isEmpty()) {
+                    WallpaperSourceKind.SYSTEM
+                } else {
+                    rawSafeSource
+                }
+            }
+            WallpaperSourceKind.VIDEO -> {
+                val hadVideoRef = videoPoolPaths.isNotEmpty() || !activeVideoPath.isNullOrBlank()
+                val hasVideoRef = cleanedVideos.paths.isNotEmpty() || !resolvedActiveVideoPath.isNullOrBlank()
+                if (hadVideoRef && !hasVideoRef) {
+                    WallpaperSourceKind.SYSTEM
+                } else {
+                    rawSafeSource
+                }
+            }
+            else -> rawSafeSource
+        }
+        val safePhotoPinned = if (cleanedPhotos.paths.isEmpty()) false else isPhotoPinned
+        val safeVideoPinned = if (cleanedVideos.paths.isEmpty() && resolvedActiveVideoPath == null) false else isVideoPinned
         val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(twilightOffsetMinutes)
         val safePhotoTarget = WallpaperTarget.fromStored(photoShuffleTarget).name
         val safeVideoTarget = WallpaperTarget.fromStored(videoShuffleTarget).name
-        return if (safeSource == sourceKind &&
+        val unchanged = safeSource == sourceKind &&
             safeOffset == twilightOffsetMinutes &&
             safePhotoTarget == photoShuffleTarget &&
-            safeVideoTarget == videoShuffleTarget
-        ) {
+            safeVideoTarget == videoShuffleTarget &&
+            !cleanedPhotos.changed &&
+            !cleanedVideos.changed &&
+            resolvedActiveVideoPath == activeVideoPath &&
+            resolvedActiveVideoName == activeVideoName &&
+            safePhotoPinned == isPhotoPinned &&
+            safeVideoPinned == isVideoPinned
+        return if (unchanged) {
             this
         } else {
             copy(
                 sourceKind = safeSource,
+                photoPoolPaths = cleanedPhotos.paths,
+                photoPoolNames = cleanedPhotos.names,
+                photoBrightnessScores = cleanedPhotos.scores,
+                activePhotoIndex = cleanedPhotos.activeIndex,
+                isPhotoPinned = safePhotoPinned,
+                activeVideoPath = resolvedActiveVideoPath,
+                activeVideoName = resolvedActiveVideoName,
+                videoPoolPaths = cleanedVideos.paths,
+                videoPoolNames = cleanedVideos.names,
+                videoBrightnessScores = cleanedVideos.scores,
+                activeVideoIndex = cleanedVideos.activeIndex,
+                isVideoPinned = safeVideoPinned,
                 twilightOffsetMinutes = safeOffset,
                 photoShuffleTarget = safePhotoTarget,
                 videoShuffleTarget = safeVideoTarget,
             )
         }
+    }
+
+    private data class SanitizedPool(
+        val paths: List<String>,
+        val names: List<String>,
+        val scores: Map<String, Float>,
+        val activeIndex: Int,
+        val changed: Boolean,
+    )
+
+    private fun sanitizeMediaPool(
+        paths: List<String>,
+        names: List<String>,
+        scores: Map<String, Float>,
+        activeIndex: Int,
+    ): SanitizedPool {
+        val removedAnyPath = paths.any { isRemovedBundledWallpaperUri(it) }
+        val removedAnyScore = scores.keys.any { isRemovedBundledWallpaperUri(it) }
+        if (!removedAnyPath && !removedAnyScore) {
+            return SanitizedPool(
+                paths = paths,
+                names = names,
+                scores = scores,
+                activeIndex = activeIndex,
+                changed = false,
+            )
+        }
+        val keptPaths = ArrayList<String>(paths.size)
+        val keptNames = ArrayList<String>(paths.size)
+        var nextActiveIndex = 0
+        val clampedActive = if (paths.isEmpty()) 0 else ((activeIndex % paths.size) + paths.size) % paths.size
+        paths.forEachIndexed { idx, path ->
+            if (!isRemovedBundledWallpaperUri(path)) {
+                if (idx == clampedActive) {
+                    nextActiveIndex = keptPaths.size
+                }
+                keptPaths.add(path)
+                keptNames.add(names.getOrNull(idx) ?: path.substringAfterLast('/'))
+            }
+        }
+        val finalActiveIndex = if (keptPaths.isEmpty()) 0 else nextActiveIndex.coerceIn(0, keptPaths.lastIndex)
+        val keptScores = if (removedAnyScore) {
+            scores.filterKeys { !isRemovedBundledWallpaperUri(it) }
+        } else {
+            scores
+        }
+        return SanitizedPool(
+            paths = keptPaths,
+            names = keptNames,
+            scores = keptScores,
+            activeIndex = finalActiveIndex,
+            changed = true,
+        )
     }
 
     fun activePhotoPath(): String? {
@@ -996,7 +1141,27 @@ data class WallpaperSlotSpec(
     val tracksHubSource: Boolean = false,
     val brightnessScore: Float? = null,
     val skyLuminance: Float? = null,
-)
+) {
+    /**
+     * Migrates any slot referencing a removed bundled APK URI (`android.resource://`, `asset://`,
+     * `file:///android_asset/`) to a clean theme-matched dark gradient fallback.
+     */
+    fun sanitizedForBundledRemoval(): WallpaperSlotSpec =
+        if (isRemovedBundledWallpaperUri(mediaPath)) {
+            WallpaperSlotSpec(
+                kind = WallpaperKind.DARK_GRADIENT,
+                mediaPath = null,
+                displayName = "Dark Gradient",
+                fitMode = WallpaperFitMode.COVER,
+                updatedAtMs = updatedAtMs,
+                tracksHubSource = false,
+                brightnessScore = null,
+                skyLuminance = null,
+            )
+        } else {
+            this
+        }
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)

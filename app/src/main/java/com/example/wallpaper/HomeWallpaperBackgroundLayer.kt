@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,9 +67,11 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.model.isRemovedBundledWallpaperUri
 import com.example.service.VeilWallpaperService
 import com.example.ui.ScreenInteractiveMonitor
 import com.example.ui.rememberIsForegroundInteractive
+import com.example.ui.theme.LocalVeilTheme
 import java.io.File
 import java.util.ArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -160,7 +163,7 @@ fun WallpaperSpecCanvas(
                     }
                     return@LaunchedEffect
                 }
-                val path = spec.mediaPath
+                val path = spec.mediaPath?.takeUnless { it.isBlank() || isRemovedBundledWallpaperUri(it) }
                 var acquired: ManagedWallpaperBitmap? = null
                 try {
                     acquired = if (path != null) {
@@ -208,11 +211,7 @@ fun WallpaperSpecCanvas(
                     }
                 }
             }
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF05070C)),
-            ) {
+            Box(modifier = modifier.fillMaxSize()) {
                 val img = photoImageBitmap
                 val bmp = photoHandle?.bitmap
                 if (img != null && bmp != null && !bmp.isRecycled) {
@@ -231,6 +230,8 @@ fun WallpaperSpecCanvas(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                } else {
+                    ThemeMatchedDarkBackdrop(modifier = Modifier.fillMaxSize())
                 }
             }
         }
@@ -318,42 +319,35 @@ fun WallpaperSpecCanvas(
                     }
                 }
             } else {
-                Box(
-                    modifier = modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF0A0F1C),
-                                    Color(0xFF0E1628),
-                                    Color(0xFF05070C),
-                                ),
-                            ),
-                        ),
-                )
+                ThemeMatchedDarkBackdrop(modifier = modifier)
             }
         }
 
         WallpaperKind.DARK_GRADIENT -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF0A0F1C),
-                                Color(0xFF0E1628),
-                                Color(0xFF05070C),
-                            ),
-                        ),
-                    ),
-            )
+            ThemeMatchedDarkBackdrop(modifier = modifier)
         }
 
         else -> {
             Box(modifier = modifier)
         }
     }
+}
+
+@Composable
+private fun ThemeMatchedDarkBackdrop(modifier: Modifier = Modifier) {
+    val themeBase = Color(LocalVeilTheme.current.surfaceBaseArgb.toInt()).copy(alpha = 1f)
+    val topColor = lerp(Color(0xFF0A0F1C), themeBase, 0.18f)
+    val midColor = lerp(Color(0xFF0E1628), themeBase, 0.12f)
+    val bottomColor = lerp(Color(0xFF04060B), themeBase, 0.06f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(topColor, midColor, bottomColor),
+                ),
+            ),
+    )
 }
 
 /**

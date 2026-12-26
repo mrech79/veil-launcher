@@ -25,8 +25,17 @@ object WallpaperConfigStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_DUAL_CONFIG_JSON, null) ?: return DualWallpaperConfig()
         val parsed = runCatching { dualAdapter.fromJson(raw) }.getOrNull() ?: return DualWallpaperConfig()
+        val sanitizedHome = parsed.home.sanitizedForBundledRemoval()
+        val sanitizedLock = parsed.lock.sanitizedForBundledRemoval()
         val sanitizedHub = parsed.hubState.sanitized()
-        return if (sanitizedHub === parsed.hubState) parsed else parsed.copy(hubState = sanitizedHub)
+        return if (sanitizedHome === parsed.home &&
+            sanitizedLock === parsed.lock &&
+            sanitizedHub === parsed.hubState
+        ) {
+            parsed
+        } else {
+            parsed.copy(home = sanitizedHome, lock = sanitizedLock, hubState = sanitizedHub)
+        }
     }
 
     fun write(

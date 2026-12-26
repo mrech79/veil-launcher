@@ -48,6 +48,7 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperTarget
+import com.example.model.isRemovedBundledWallpaperUri
 import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
@@ -516,12 +517,16 @@ class LauncherPreferencesRepository(
                 ).coerceIn(EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION, EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION),
             edgePanelHandleOpacity = unifiedSurfaceOpacity,
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
-            homeWallpaperSpec = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
-                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
-            } ?: WallpaperSlotSpec(),
-            lockWallpaperSpec = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
-                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
-            } ?: WallpaperSlotSpec(),
+            homeWallpaperSpec = (
+                prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
+                    runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+                } ?: WallpaperSlotSpec()
+                ).sanitizedForBundledRemoval(),
+            lockWallpaperSpec = (
+                prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
+                    runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+                } ?: WallpaperSlotSpec()
+                ).sanitizedForBundledRemoval(),
             wallpaperHubState = run {
                 val parsedHub = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
                     runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
@@ -549,8 +554,10 @@ class LauncherPreferencesRepository(
                     runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.resolvedVideoShuffleTarget()
                 }
                 ?: WallpaperTarget.BOTH,
-            homeDirectOverrideUri = prefs[Keys.HOME_DIRECT_OVERRIDE_URI]?.takeIf { it.isNotBlank() },
-            lockDirectOverrideUri = prefs[Keys.LOCK_DIRECT_OVERRIDE_URI]?.takeIf { it.isNotBlank() },
+            homeDirectOverrideUri = prefs[Keys.HOME_DIRECT_OVERRIDE_URI]
+                ?.takeIf { it.isNotBlank() && !isRemovedBundledWallpaperUri(it) },
+            lockDirectOverrideUri = prefs[Keys.LOCK_DIRECT_OVERRIDE_URI]
+                ?.takeIf { it.isNotBlank() && !isRemovedBundledWallpaperUri(it) },
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
@@ -2531,8 +2538,8 @@ class LauncherPreferencesRepository(
                 runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
             } ?: WallpaperHubState()
 
-            resolvedHome = homeSpec ?: currentHome
-            resolvedLock = lockSpec ?: currentLock
+            resolvedHome = (homeSpec ?: currentHome).sanitizedForBundledRemoval()
+            resolvedLock = (lockSpec ?: currentLock).sanitizedForBundledRemoval()
             resolvedHub = (hubState ?: currentHub).sanitized()
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedHome)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedLock)
@@ -2608,10 +2615,67 @@ class LauncherPreferencesRepository(
         }
     }
 
+    /**
+     * Migrates any persisted wallpaper preferences referencing removed bundled APK URIs
+     * (`android.resource://`, `asset://`, `file:///android_asset/`) and syncs the cleaned
+     * config to [WallpaperConfigStore]. Returns true if any entry was migrated.
+     */
+    suspend fun migrateRemovedBundledWallpaperUrisIfNeeded(): Boolean {
+        var didMigrate = false
+        var migratedHome = WallpaperSlotSpec()
+        var migratedLock = WallpaperSlotSpec()
+        var migratedHub = WallpaperHubState()
+        context.launcherDataStore.edit { prefs ->
+            val rawHome = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec()
+            val rawLock = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec()
+            val rawHub = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperHubState()
+            val rawHomeOverride = prefs[Keys.HOME_DIRECT_OVERRIDE_URI]
+            val rawLockOverride = prefs[Keys.LOCK_DIRECT_OVERRIDE_URI]
+
+            migratedHome = rawHome.sanitizedForBundledRemoval()
+            migratedLock = rawLock.sanitizedForBundledRemoval()
+            migratedHub = rawHub.sanitized()
+            val homeOverrideInvalid = isRemovedBundledWallpaperUri(rawHomeOverride)
+            val lockOverrideInvalid = isRemovedBundledWallpaperUri(rawLockOverride)
+
+            if (migratedHome != rawHome ||
+                migratedLock != rawLock ||
+                migratedHub != rawHub ||
+                homeOverrideInvalid ||
+                lockOverrideInvalid
+            ) {
+                didMigrate = true
+                prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(migratedHome)
+                prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(migratedLock)
+                prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(migratedHub)
+                if (homeOverrideInvalid) prefs.remove(Keys.HOME_DIRECT_OVERRIDE_URI)
+                if (lockOverrideInvalid) prefs.remove(Keys.LOCK_DIRECT_OVERRIDE_URI)
+            }
+        }
+        if (didMigrate) {
+            WallpaperConfigStore.write(
+                context = context,
+                home = migratedHome,
+                lock = migratedLock,
+                hubState = migratedHub,
+                notifyService = true,
+            )
+        }
+        return didMigrate
+    }
+
     private fun WallpaperSlotSpec.directOverrideUriOrNull(): String? =
         if (!tracksHubSource && (kind == WallpaperKind.PHOTO || kind == WallpaperKind.VIDEO)) {
             mediaPath?.takeIf {
-                it.isNotBlank() && !it.startsWith("content://", ignoreCase = true)
+                it.isNotBlank() &&
+                    !it.startsWith("content://", ignoreCase = true) &&
+                    !isRemovedBundledWallpaperUri(it)
             }
         } else {
             null

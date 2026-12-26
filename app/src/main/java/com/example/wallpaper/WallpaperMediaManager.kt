@@ -38,6 +38,7 @@ import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
+import com.example.model.isRemovedBundledWallpaperUri
 import com.example.service.VeilWallpaperService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -109,6 +110,7 @@ object WallpaperMediaManager {
     )
 
     private val activeCacheLock = Any()
+    private val fileCleanupLock = Any()
     private var activeWallpaperEntry: ActiveBitmapEntry? = null
     private var inFlightWallpaperEntry: ActiveBitmapEntry? = null
 
@@ -1155,71 +1157,81 @@ object WallpaperMediaManager {
         var formattedPhotoForSystem: Bitmap? = null
         val finalSpec: WallpaperSlotSpec = when (draft.kind) {
             WallpaperKind.PHOTO -> {
-                val srcPath = draft.mediaPath
-                val formattedFile = srcPath?.let { path ->
-                    val rawBmp = decodeScaledBitmapFromFile(
-                        path = path,
-                        maxDimPx = max(targetW, targetH),
-                        targetWidthPx = targetW,
-                        targetHeightPx = targetH,
-                        centerCrop = fitMode == WallpaperFitMode.COVER,
-                    )
-                    if (rawBmp != null) {
-                        val formatted = if (rawBmp.width == targetW && rawBmp.height == targetH) {
-                            rawBmp
+                val srcPath = draft.mediaPath?.takeUnless { it.isBlank() || isRemovedBundledWallpaperUri(it) }
+                if (srcPath == null) {
+                    buildDarkGradientFallbackSpec(now)
+                } else {
+                    val formattedFile = run {
+                        val rawBmp = decodeScaledBitmapFromFile(
+                            path = srcPath,
+                            maxDimPx = max(targetW, targetH),
+                            targetWidthPx = targetW,
+                            targetHeightPx = targetH,
+                            centerCrop = fitMode == WallpaperFitMode.COVER,
+                        )
+                        if (rawBmp != null) {
+                            val formatted = if (rawBmp.width == targetW && rawBmp.height == targetH) {
+                                rawBmp
+                            } else {
+                                val outBmp = formatBitmapForWallpaper(rawBmp, targetW, targetH, fitMode)
+                                rawBmp.recycle()
+                                outBmp
+                            }
+                            val out = File(wallpapersDir(context), "photo_fmt_${UUID.randomUUID()}.jpg")
+                            FileOutputStream(out).use { fos ->
+                                formatted.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+                            }
+                            if (wm != null) {
+                                formattedPhotoForSystem = formatted
+                            } else {
+                                formatted.recycle()
+                            }
+                            out
                         } else {
-                            val outBmp = formatBitmapForWallpaper(rawBmp, targetW, targetH, fitMode)
-                            rawBmp.recycle()
-                            outBmp
+                            null
                         }
-                        val out = File(wallpapersDir(context), "photo_fmt_${UUID.randomUUID()}.jpg")
-                        FileOutputStream(out).use { fos ->
-                            formatted.compress(Bitmap.CompressFormat.JPEG, 94, fos)
-                        }
-                        if (wm != null) {
-                            formattedPhotoForSystem = formatted
-                        } else {
-                            formatted.recycle()
-                        }
-                        out
-                    } else {
-                        null
                     }
+                    val resolvedPhotoPath = formattedFile?.absolutePath ?: srcPath
+                    val resolvedPhotoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+                        ?: TopLuminanceWeatherRules.samplePhotoSkyLuminance(resolvedPhotoPath)
+                    if (resolvedPhotoSky != null) {
+                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, resolvedPhotoPath, resolvedPhotoSky)
+                    }
+                    WallpaperSlotSpec(
+                        kind = WallpaperKind.PHOTO,
+                        mediaPath = resolvedPhotoPath,
+                        displayName = draft.displayName.ifBlank { "Photo" },
+                        fitMode = fitMode,
+                        updatedAtMs = now,
+                        tracksHubSource = draft.tracksHubSource,
+                        brightnessScore = resolvedDraftBrightness,
+                        skyLuminance = resolvedPhotoSky,
+                    )
                 }
-                val resolvedPhotoPath = formattedFile?.absolutePath ?: draft.mediaPath
-                val resolvedPhotoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-                    ?: resolvedPhotoPath?.let { TopLuminanceWeatherRules.samplePhotoSkyLuminance(it) }
-                if (resolvedPhotoSky != null) {
-                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, resolvedPhotoPath, resolvedPhotoSky)
-                }
-                WallpaperSlotSpec(
-                    kind = WallpaperKind.PHOTO,
-                    mediaPath = resolvedPhotoPath,
-                    displayName = draft.displayName.ifBlank { "Photo" },
-                    fitMode = fitMode,
-                    updatedAtMs = now,
-                    tracksHubSource = draft.tracksHubSource,
-                    brightnessScore = resolvedDraftBrightness,
-                    skyLuminance = resolvedPhotoSky,
-                )
             }
             WallpaperKind.VIDEO -> {
-                val resolvedVideoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-                    ?: draft.mediaPath?.let { TopLuminanceWeatherRules.sampleVideoSkyLuminance(it) }
-                if (resolvedVideoSky != null) {
-                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, draft.mediaPath, resolvedVideoSky)
+                val validVideoPath = draft.mediaPath?.takeUnless { it.isBlank() || isRemovedBundledWallpaperUri(it) }
+                if (validVideoPath == null) {
+                    buildDarkGradientFallbackSpec(now)
+                } else {
+                    val resolvedVideoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+                        ?: TopLuminanceWeatherRules.sampleVideoSkyLuminance(validVideoPath)
+                    if (resolvedVideoSky != null) {
+                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, validVideoPath, resolvedVideoSky)
+                    }
+                    WallpaperSlotSpec(
+                        kind = WallpaperKind.VIDEO,
+                        mediaPath = validVideoPath,
+                        displayName = draft.displayName.ifBlank { "Video" },
+                        fitMode = fitMode,
+                        updatedAtMs = now,
+                        tracksHubSource = draft.tracksHubSource,
+                        brightnessScore = resolvedDraftBrightness,
+                        skyLuminance = resolvedVideoSky,
+                    )
                 }
-                WallpaperSlotSpec(
-                    kind = WallpaperKind.VIDEO,
-                    mediaPath = draft.mediaPath,
-                    displayName = draft.displayName.ifBlank { "Video" },
-                    fitMode = fitMode,
-                    updatedAtMs = now,
-                    tracksHubSource = draft.tracksHubSource,
-                    brightnessScore = resolvedDraftBrightness,
-                    skyLuminance = resolvedVideoSky,
-                )
             }
+            WallpaperKind.DARK_GRADIENT -> buildDarkGradientFallbackSpec(now)
             else -> WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = now)
         }
 
@@ -1324,7 +1336,7 @@ object WallpaperMediaManager {
     internal fun resolveValidVideoFile(rawPath: String?): File? {
         if (rawPath.isNullOrBlank()) return null
         if (rawPath.startsWith("content://", ignoreCase = true) ||
-            rawPath.startsWith("android.resource://", ignoreCase = true)
+            isRemovedBundledWallpaperUri(rawPath)
         ) {
             return null
         }
@@ -1498,11 +1510,47 @@ object WallpaperMediaManager {
         home: WallpaperSlotSpec,
         lock: WallpaperSlotSpec,
         hubState: WallpaperHubState,
+        extraKeepPaths: Set<String> = emptySet(),
     ) {
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(home, lock, hubState),
+            keepPaths = collectReferencedPaths(home, lock, hubState, extraKeepPaths),
         )
+    }
+
+    suspend fun cleanupOrphanedFilesOnIo(
+        context: Context,
+        home: WallpaperSlotSpec,
+        lock: WallpaperSlotSpec,
+        hubState: WallpaperHubState,
+        extraKeepPaths: Set<String> = emptySet(),
+    ) = withContext(Dispatchers.IO) {
+        cleanupOrphanedFilesForState(
+            context = context,
+            home = home,
+            lock = lock,
+            hubState = hubState,
+            extraKeepPaths = extraKeepPaths,
+        )
+    }
+
+    suspend fun deleteLocalFileIfUnreferencedOnIo(
+        context: Context,
+        rawPath: String?,
+        home: WallpaperSlotSpec,
+        lock: WallpaperSlotSpec,
+        hubState: WallpaperHubState,
+        extraKeepPaths: Set<String> = emptySet(),
+    ) = withContext(Dispatchers.IO) {
+        val candidatePath = normalizeLocalFilePath(rawPath) ?: return@withContext
+        val keepPaths = collectReferencedPaths(home, lock, hubState, extraKeepPaths)
+        if (candidatePath in keepPaths) return@withContext
+        synchronized(fileCleanupLock) {
+            val file = File(candidatePath)
+            if (file.isFile && isManagedInternalWallpaperFile(context, file)) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     /**
@@ -1726,24 +1774,70 @@ object WallpaperMediaManager {
         )
     }
 
+    private fun normalizeLocalFilePath(rawPath: String?): String? {
+        val trimmed = rawPath?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("content://", ignoreCase = true) ||
+            isRemovedBundledWallpaperUri(trimmed)
+        ) {
+            return null
+        }
+        val unwrapped = if (trimmed.startsWith("file://", ignoreCase = true)) {
+            runCatching { Uri.parse(trimmed).path }.getOrNull() ?: return null
+        } else {
+            trimmed
+        }
+        if (unwrapped.isBlank()) return null
+        val file = File(unwrapped)
+        return runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+    }
+
+    private fun isManagedInternalWallpaperFile(context: Context, file: File): Boolean {
+        val targetCanonical = runCatching { file.canonicalPath }.getOrNull() ?: return false
+        val managedRoots = listOf(
+            File(context.filesDir, WALLPAPERS_DIR),
+            File(context.cacheDir, WALLPAPERS_DIR),
+        )
+        return managedRoots.any { root ->
+            val rootCanonical = runCatching { root.canonicalPath }.getOrNull() ?: return@any false
+            targetCanonical.startsWith(rootCanonical + File.separator)
+        }
+    }
+
     private fun collectReferencedPaths(
         home: WallpaperSlotSpec,
         lock: WallpaperSlotSpec,
         hubState: WallpaperHubState = WallpaperHubState(),
+        extraKeepPaths: Set<String> = emptySet(),
     ): Set<String> = buildSet {
         listOf(home, lock).forEach { spec ->
-            spec.mediaPath?.let { add(it) }
+            normalizeLocalFilePath(spec.mediaPath)?.let { add(it) }
         }
-        hubState.photoPoolPaths.forEach { add(it) }
-        hubState.videoPoolPaths.forEach { add(it) }
-        hubState.activeVideoPath?.let { add(it) }
+        hubState.photoPoolPaths.forEach { normalizeLocalFilePath(it)?.let { p -> add(p) } }
+        hubState.videoPoolPaths.forEach { normalizeLocalFilePath(it)?.let { p -> add(p) } }
+        normalizeLocalFilePath(hubState.activeVideoPath)?.let { add(it) }
+        extraKeepPaths.forEach { normalizeLocalFilePath(it)?.let { p -> add(p) } }
     }
 
     private fun cleanupOrphanedFiles(context: Context, keepPaths: Set<String>) {
-        val dir = wallpapersDir(context)
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile && file.absolutePath !in keepPaths) {
-                runCatching { file.delete() }
+        synchronized(fileCleanupLock) {
+            val dirsToScan = buildList {
+                add(wallpapersDir(context))
+                val cacheWallpapers = File(context.cacheDir, WALLPAPERS_DIR)
+                if (cacheWallpapers.exists() && cacheWallpapers.isDirectory) {
+                    add(cacheWallpapers)
+                }
+            }
+            dirsToScan.forEach { dir ->
+                dir.listFiles()?.forEach { file ->
+                    if (!file.isFile || !isManagedInternalWallpaperFile(context, file)) {
+                        return@forEach
+                    }
+                    val canonical = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+                    if (canonical !in keepPaths) {
+                        runCatching { file.delete() }
+                    }
+                }
             }
         }
     }

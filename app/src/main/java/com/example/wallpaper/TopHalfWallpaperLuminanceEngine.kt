@@ -9,6 +9,7 @@ import android.os.Build
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.isRemovedBundledWallpaperUri
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -400,7 +401,7 @@ object TopLuminanceWeatherRules {
     internal fun normalizeLocalPath(rawPath: String?): String? {
         if (rawPath.isNullOrBlank()) return null
         if (rawPath.startsWith("content://", ignoreCase = true) ||
-            rawPath.startsWith("android.resource://", ignoreCase = true)
+            isRemovedBundledWallpaperUri(rawPath)
         ) {
             return null
         }
