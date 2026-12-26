@@ -168,6 +168,7 @@ class LauncherPreferencesRepository(
         val MENU_ICON_SCALE = floatPreferencesKey("menu_icon_scale")
         val USE_MONOCHROME_ICONS = booleanPreferencesKey("use_monochrome_icons")
         val USE_FILLED_COLOR_ICONS = booleanPreferencesKey("use_filled_color_icons")
+        val USE_VEIL_GLASS_ICONS = booleanPreferencesKey("use_veil_glass_icons")
         val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
         val SHOW_SYSTEM_BARS = booleanPreferencesKey("show_system_bars")
         val HEADER_FONT_SCALE = floatPreferencesKey("header_font_scale")
@@ -445,6 +446,7 @@ class LauncherPreferencesRepository(
             menuIconScale = (prefs[Keys.MENU_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 2.20f),
             useMonochromeIcons = prefs[Keys.USE_MONOCHROME_ICONS] ?: true,
             useFilledColorIcons = prefs[Keys.USE_FILLED_COLOR_ICONS] ?: false,
+            useVeilGlassIcons = prefs[Keys.USE_VEIL_GLASS_ICONS] ?: false,
             iconPackPackage = prefs[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
             showSystemBars = prefs[Keys.SHOW_SYSTEM_BARS] ?: false,
             headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
@@ -769,6 +771,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.MENU_ICON_SCALE] = 1.0f
             prefs[Keys.USE_MONOCHROME_ICONS] = true
             prefs[Keys.USE_FILLED_COLOR_ICONS] = false
+            prefs[Keys.USE_VEIL_GLASS_ICONS] = false
             prefs[Keys.SHOW_SYSTEM_BARS] = false
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
@@ -832,6 +835,7 @@ class LauncherPreferencesRepository(
             menuIconScale = current.menuIconScale,
             useMonochromeIcons = current.useMonochromeIcons,
             useFilledColorIcons = current.useFilledColorIcons,
+            useVeilGlassIcons = current.useVeilGlassIcons,
             iconPackPackage = current.iconPackPackage,
             showSystemBars = current.showSystemBars,
             headerFontScale = current.headerFontScale,
@@ -1013,6 +1017,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.MENU_ICON_SCALE] = parsed.menuIconScale.coerceIn(0.80f, 2.20f)
             prefs[Keys.USE_MONOCHROME_ICONS] = parsed.useMonochromeIcons
             prefs[Keys.USE_FILLED_COLOR_ICONS] = parsed.useFilledColorIcons
+            prefs[Keys.USE_VEIL_GLASS_ICONS] = parsed.useVeilGlassIcons
             if (parsed.iconPackPackage.isNullOrBlank()) prefs.remove(Keys.ICON_PACK_PACKAGE)
             else prefs[Keys.ICON_PACK_PACKAGE] = parsed.iconPackPackage
             prefs[Keys.SHOW_SYSTEM_BARS] = parsed.showSystemBars
@@ -1990,6 +1995,7 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.USE_MONOCHROME_ICONS] = useMonochrome
             it[Keys.USE_FILLED_COLOR_ICONS] = false
+            it[Keys.USE_VEIL_GLASS_ICONS] = false
             if (iconPackPackage.isNullOrBlank()) it.remove(Keys.ICON_PACK_PACKAGE)
             else it[Keys.ICON_PACK_PACKAGE] = iconPackPackage
         }
@@ -1998,6 +2004,16 @@ class LauncherPreferencesRepository(
     suspend fun setFilledColorIconStyle() {
         context.launcherDataStore.edit {
             it[Keys.USE_FILLED_COLOR_ICONS] = true
+            it[Keys.USE_VEIL_GLASS_ICONS] = false
+            it[Keys.USE_MONOCHROME_ICONS] = false
+            it.remove(Keys.ICON_PACK_PACKAGE)
+        }
+    }
+
+    suspend fun setVeilGlassIconStyle() {
+        context.launcherDataStore.edit {
+            it[Keys.USE_VEIL_GLASS_ICONS] = true
+            it[Keys.USE_FILLED_COLOR_ICONS] = false
             it[Keys.USE_MONOCHROME_ICONS] = false
             it.remove(Keys.ICON_PACK_PACKAGE)
         }

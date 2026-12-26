@@ -3955,6 +3955,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setFilledColorIconStyle() }
     }
 
+    fun setVeilGlassIconStyle() {
+        viewModelScope.launch { prefsRepository.setVeilGlassIconStyle() }
+    }
+
     suspend fun loadPackDrawableNames(packPackage: String): List<String> =
         iconPackRepository.loadPackDrawableNames(packPackage)
 

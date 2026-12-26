@@ -281,6 +281,7 @@ fun SettingsBottomSheet(
     onSetMenuIconScale: (Float) -> Unit,
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSelectFilledColorIconStyle: () -> Unit = {},
+    onSelectVeilGlassIconStyle: () -> Unit = {},
     onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
@@ -1012,6 +1013,7 @@ fun SettingsBottomSheet(
                 ?.label ?: state.preferences.iconPackPackage
             stringResource(R.string.settings_icon_style_pack_prefix, packLabel)
         }
+        state.preferences.useVeilGlassIcons -> stringResource(R.string.settings_icon_style_veil_glass)
         state.preferences.useFilledColorIcons -> stringResource(R.string.settings_icon_style_filled_color)
         state.preferences.useMonochromeIcons -> stringResource(R.string.settings_icon_style_monochrome)
         else -> stringResource(R.string.settings_icon_style_original)
@@ -2873,6 +2875,7 @@ fun SettingsBottomSheet(
             IconStylePickerDialog(
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 useFilledColorIcons = state.preferences.useFilledColorIcons,
+                useVeilGlassIcons = state.preferences.useVeilGlassIcons,
                 selectedPackPackage = state.preferences.iconPackPackage,
                 installedPacks = state.installedIconPacks,
                 onSelect = { monochrome, packPkg ->
@@ -2881,6 +2884,10 @@ fun SettingsBottomSheet(
                 },
                 onSelectFilledColor = {
                     onSelectFilledColorIconStyle()
+                    subDialog = null
+                },
+                onSelectVeilGlass = {
+                    onSelectVeilGlassIconStyle()
                     subDialog = null
                 },
                 onDismiss = { subDialog = null },
@@ -4788,10 +4795,12 @@ fun PackageAppPickerDialog(
 private fun IconStylePickerDialog(
     useMonochromeIcons: Boolean,
     useFilledColorIcons: Boolean = false,
+    useVeilGlassIcons: Boolean = false,
     selectedPackPackage: String?,
     installedPacks: List<IconPackInfo>,
     onSelect: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSelectFilledColor: () -> Unit = {},
+    onSelectVeilGlass: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -4819,21 +4828,28 @@ private fun IconStylePickerDialog(
 
                 IconStyleChoiceRow(
                     title = stringResource(R.string.settings_icon_style_monochrome),
-                    selected = selectedPackPackage == null && useMonochromeIcons && !useFilledColorIcons,
+                    selected = selectedPackPackage == null && useMonochromeIcons && !useFilledColorIcons && !useVeilGlassIcons,
                     onClick = { onSelect(true, null) },
                     modifier = Modifier.testTag("setting_icon_style_monochrome"),
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 IconStyleChoiceRow(
                     title = stringResource(R.string.settings_icon_style_filled_color),
-                    selected = selectedPackPackage == null && useFilledColorIcons,
+                    selected = selectedPackPackage == null && useFilledColorIcons && !useVeilGlassIcons,
                     onClick = onSelectFilledColor,
                     modifier = Modifier.testTag("setting_icon_style_filled_color"),
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 IconStyleChoiceRow(
+                    title = stringResource(R.string.settings_icon_style_veil_glass),
+                    selected = selectedPackPackage == null && useVeilGlassIcons,
+                    onClick = onSelectVeilGlass,
+                    modifier = Modifier.testTag("setting_icon_style_veil_glass"),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                IconStyleChoiceRow(
                     title = stringResource(R.string.settings_icon_style_original),
-                    selected = selectedPackPackage == null && !useMonochromeIcons && !useFilledColorIcons,
+                    selected = selectedPackPackage == null && !useMonochromeIcons && !useFilledColorIcons && !useVeilGlassIcons,
                     onClick = { onSelect(false, null) },
                     modifier = Modifier.testTag("setting_icon_style_original"),
                 )

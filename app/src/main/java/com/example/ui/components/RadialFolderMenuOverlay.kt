@@ -107,6 +107,7 @@ import com.example.model.FolderPopupDefaults
 import com.example.model.FolderQuickSlot
 import com.example.model.HomeFolderUi
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.OrbCategoryIconMapper
 import com.example.model.RadialFanDefaults
 import com.example.model.RadialFanNotificationItem
 import com.example.model.UnifiedVeilColorScale
@@ -120,8 +121,10 @@ import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilGenieTransitionContainer
+import com.example.ui.theme.VeilMiniOrbBlueGlassTint
 import com.example.ui.theme.VeilNotificationAmberHighlight
 import com.example.ui.theme.VeilNotificationOrangeCore
+import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.drawSwipeDismissSmokeTrail
 import com.example.ui.theme.rememberOrbSmokeRotationPhase
@@ -2025,6 +2028,7 @@ fun RadialFolderMenuOverlay(
     menuIconScale: Float = 1.0f,
     useMonochromeIcons: Boolean = true,
     useFilledColorIcons: Boolean = false,
+    useVeilGlassIcons: Boolean = false,
     folderNotificationsByFolderId: Map<String, List<RadialFanNotificationItem>> = emptyMap(),
     isStackScrollLocked: Boolean = false,
     highlightedNotificationIndex: Int? = null,
@@ -2093,6 +2097,29 @@ fun RadialFolderMenuOverlay(
 
     val activeSlot = remember(layout, activeSlotId) {
         layout.slots.firstOrNull { it.entryId == activeSlotId }
+    }
+    val folderOrbStyles = remember(folders, useVeilGlassIcons) {
+        if (useVeilGlassIcons) {
+            folders.associate { it.folder.id to OrbCategoryIconMapper.resolveFolder(it.folder) }
+        } else {
+            emptyMap()
+        }
+    }
+    val activeOrbPrimaryColor = when {
+        !useVeilGlassIcons || activeSlot == null -> accentColor
+        activeSlot.entryId == RADIAL_BUTTON_SETTINGS_ID -> VeilMiniOrbBlueGlassTint
+        else -> {
+            val activeFolderId = activeSlot.entryId.removePrefix("folder_")
+            folderOrbStyles[activeFolderId]?.primaryColor ?: OrbCategoryIconMapper.customFolderStyle.primaryColor
+        }
+    }
+    val activeOrbSecondaryColor = when {
+        !useVeilGlassIcons || activeSlot == null -> accentColor
+        activeSlot.entryId == RADIAL_BUTTON_SETTINGS_ID -> VeilSilver
+        else -> {
+            val activeFolderId = activeSlot.entryId.removePrefix("folder_")
+            folderOrbStyles[activeFolderId]?.secondaryColor ?: OrbCategoryIconMapper.customFolderStyle.secondaryColor
+        }
     }
 
     val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
@@ -2253,11 +2280,19 @@ fun RadialFolderMenuOverlay(
                         drawPath(
                             path = conePath,
                             brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.05f * spotlightAlpha),
-                                    Color.White.copy(alpha = 0.22f * spotlightAlpha),
-                                    Color.White.copy(alpha = 0.36f * spotlightAlpha),
-                                ),
+                                colors = if (useVeilGlassIcons) {
+                                    listOf(
+                                        activeOrbPrimaryColor.copy(alpha = 0.03f * spotlightAlpha),
+                                        activeOrbPrimaryColor.copy(alpha = 0.14f * spotlightAlpha),
+                                        activeOrbPrimaryColor.copy(alpha = 0.24f * spotlightAlpha),
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.05f * spotlightAlpha),
+                                        Color.White.copy(alpha = 0.22f * spotlightAlpha),
+                                        Color.White.copy(alpha = 0.36f * spotlightAlpha),
+                                    )
+                                },
                                 start = origin,
                                 end = beamTip,
                             ),
@@ -2274,7 +2309,11 @@ fun RadialFolderMenuOverlay(
                         )
                         if (hypot(dashEnd.x - dashStart.x, dashEnd.y - dashStart.y) > 8f) {
                             drawLine(
-                                color = Color.White.copy(alpha = 0.72f * spotlightAlpha),
+                                color = if (useVeilGlassIcons) {
+                                    activeOrbPrimaryColor.copy(alpha = 0.72f * spotlightAlpha)
+                                } else {
+                                    Color.White.copy(alpha = 0.72f * spotlightAlpha)
+                                },
                                 start = dashStart,
                                 end = dashEnd,
                                 strokeWidth = 1.6.dp.toPx(),
@@ -2285,60 +2324,78 @@ fun RadialFolderMenuOverlay(
 
                         // Soft outer bloom behind targeted icon
                         val bloomRadius = (54f * haloScale).dp.toPx() * shimmerPulse
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.56f * spotlightAlpha),
-                                    accentColor.copy(alpha = 0.18f * spotlightAlpha),
-                                    Color.Transparent,
-                                ),
-                                center = beamTip,
-                                radius = bloomRadius,
-                            ),
-                            radius = bloomRadius,
-                            center = beamTip,
-                        )
-
-                        // Bright luminous halo orb around targeted icon
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.90f * spotlightAlpha),
-                                    Color(0xFFEBF4FF).copy(alpha = 0.72f * spotlightAlpha),
-                                ),
-                                center = beamTip,
-                                radius = haloRadius,
-                            ),
-                            radius = haloRadius,
-                            center = beamTip,
-                        )
-
-                        // Rotating shimmer highlight ring
-                        rotate(degrees = shimmerAngle, pivot = beamTip) {
+                        if (useVeilGlassIcons) {
+                            // Soft category-colored bloom behind selected GlassOrbIcon (no solid white circle)
                             drawCircle(
-                                brush = Brush.sweepGradient(
+                                brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
-                                        Color(0xFFFFF4D6).copy(alpha = 0.85f * spotlightAlpha),
-                                        accentColor.copy(alpha = 0.55f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.40f * spotlightAlpha),
-                                        Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                        activeOrbPrimaryColor.copy(alpha = 0.34f * spotlightAlpha),
+                                        activeOrbSecondaryColor.copy(alpha = 0.16f * spotlightAlpha),
+                                        Color.Transparent,
                                     ),
                                     center = beamTip,
+                                    radius = bloomRadius,
+                                ),
+                                radius = bloomRadius,
+                                center = beamTip,
+                            )
+                        } else {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.56f * spotlightAlpha),
+                                        accentColor.copy(alpha = 0.18f * spotlightAlpha),
+                                        Color.Transparent,
+                                    ),
+                                    center = beamTip,
+                                    radius = bloomRadius,
+                                ),
+                                radius = bloomRadius,
+                                center = beamTip,
+                            )
+
+                            // Bright luminous halo orb around targeted icon
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.90f * spotlightAlpha),
+                                        Color(0xFFEBF4FF).copy(alpha = 0.72f * spotlightAlpha),
+                                    ),
+                                    center = beamTip,
+                                    radius = haloRadius,
                                 ),
                                 radius = haloRadius,
                                 center = beamTip,
-                                style = Stroke(width = 2.4.dp.toPx()),
                             )
+
+                            // Rotating shimmer highlight ring
+                            rotate(degrees = shimmerAngle, pivot = beamTip) {
+                                drawCircle(
+                                    brush = Brush.sweepGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                            Color(0xFFFFF4D6).copy(alpha = 0.85f * spotlightAlpha),
+                                            accentColor.copy(alpha = 0.55f * spotlightAlpha),
+                                            Color.White.copy(alpha = 0.40f * spotlightAlpha),
+                                            Color.White.copy(alpha = 0.98f * spotlightAlpha),
+                                        ),
+                                        center = beamTip,
+                                    ),
+                                    radius = haloRadius,
+                                    center = beamTip,
+                                    style = Stroke(width = 2.4.dp.toPx()),
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // 4) Arc item icons (index 0 = Veil Orb Settings at far-left; remaining = homeFolders)
-            val slotBoxDp = (if (useFilledColorIcons) 54f else 50f) * clampedIconScale
+            val slotBoxDp = (if (useVeilGlassIcons || useFilledColorIcons) 54f else 50f) * clampedIconScale
             val slotBoxSize = slotBoxDp.coerceAtLeast(48f).dp
             val iconBoxPx = with(density) { slotBoxSize.roundToPx() }
+            val glassOrbSize = (48f * clampedIconScale).dp
             val filledBadgeSize = (48f * clampedIconScale).dp
             val filledPadding = (7f * clampedIconScale).dp
             val filledGlyphSize = (34f * clampedIconScale).dp
@@ -2367,7 +2424,7 @@ fun RadialFolderMenuOverlay(
             layout.slots.forEach { slot ->
                 val isTargeted = slot.entryId == activeSlotId && gestureTier != RadialFanTier.CANCELLED
                 val itemScale by animateFloatAsState(
-                    targetValue = if (isTargeted) 1.35f else 1.0f,
+                    targetValue = if (isTargeted && !useVeilGlassIcons) 1.35f else 1.0f,
                     animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     label = "radial_item_scale_${slot.entryId}",
                 )
@@ -2397,7 +2454,17 @@ fun RadialFolderMenuOverlay(
                             }
                             .testTag("radial_slot_button_settings"),
                     ) {
-                        if (useFilledColorIcons) {
+                        if (useVeilGlassIcons) {
+                            GlassOrbIcon(
+                                icon = Icons.Outlined.Settings,
+                                primaryColor = VeilMiniOrbBlueGlassTint,
+                                secondaryColor = VeilSilver,
+                                size = glassOrbSize,
+                                isSelected = isTargeted,
+                                contentDescription = stringResource(R.string.radial_menu_button_settings_title),
+                                tintIcon = true,
+                            )
+                        } else if (useFilledColorIcons) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -2484,6 +2551,16 @@ fun RadialFolderMenuOverlay(
                                 .testTag("radial_slot_folder_${folderUi.folder.id}"),
                         ) {
                             when {
+                                useVeilGlassIcons -> {
+                                    val orbStyle = folderOrbStyles[folderUi.folder.id]
+                                        ?: OrbCategoryIconMapper.resolveFolder(folderUi.folder)
+                                    GlassOrbIcon(
+                                        style = orbStyle,
+                                        size = glassOrbSize,
+                                        isSelected = isTargeted,
+                                        contentDescription = folderUi.folder.name,
+                                    )
+                                }
                                 packBitmap != null -> {
                                     val packSize = (32f * clampedIconScale).dp
                                     if (!isTargeted && iconStyle.shouldTintUntargetedPackBitmap) {

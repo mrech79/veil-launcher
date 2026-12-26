@@ -1547,6 +1547,7 @@ class MainActivity : ComponentActivity() {
             onSetMenuIconScale = viewModel::setMenuIconScale,
             onSetIconStyle = viewModel::setIconStyle,
             onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
+            onSelectVeilGlassIconStyle = viewModel::setVeilGlassIconStyle,
             onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,

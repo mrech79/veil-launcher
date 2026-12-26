@@ -2406,6 +2406,7 @@ fun HomeScreen(
                 menuIconScale = state.preferences.menuIconScale,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 useFilledColorIcons = state.preferences.useFilledColorIcons,
+                useVeilGlassIcons = state.preferences.useVeilGlassIcons,
                 folderNotificationsByFolderId = state.radialFanNotificationsByFolderId,
                 isStackScrollLocked = radialGestureState.isStackScrollLocked,
                 highlightedNotificationIndex = radialGestureState.highlightedNotificationIndex,
