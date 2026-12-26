@@ -1931,7 +1931,6 @@ data class LauncherUiState(
     val contactBubbles: List<ContactBubbleThread> = emptyList(),
     val pinnedContactThreadsByKey: Map<String, ContactBubbleThread> = emptyMap(),
     val expandedContactBubbleId: String? = null,
-    val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val bubbleReplyAttachments: Map<String, Uri> = emptyMap(),
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val placePredictions: List<PlacePredictionItem> = emptyList(),

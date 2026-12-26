@@ -199,6 +199,7 @@ import com.example.service.VeilWallpaperService
 import com.example.ui.components.NotificationBoxSelection
 import com.example.ui.components.OrbNotificationBoxOverlay
 import com.example.ui.components.QuickReplyContactBubblesOverlay
+import com.example.ui.components.QuickReplySpeechInsertion
 import com.example.ui.components.RADIAL_ADAPTIVE_NOTIF_SLOT_ID
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcSafeInsets
@@ -384,10 +385,11 @@ fun HomeScreen(
     onSwipeLeftContactBubble: (ContactBubbleThread) -> Unit = {},
     onSwipeRightContactBubble: (ContactBubbleThread) -> Unit = {},
     onPersistContactBubbleAnchor: (Float, Float) -> Unit = { _, _ -> },
-    onContactBubbleDraftChange: (String, String) -> Unit = { _, _ -> },
     onLaunchContactBubbleAttachment: (ContactBubbleThread) -> Unit = {},
     onClearContactBubbleAttachment: (String) -> Unit = {},
     onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit = {},
+    pendingContactBubbleSpeechInsertion: QuickReplySpeechInsertion? = null,
+    onConsumeContactBubbleSpeechInsertion: (Long) -> Unit = {},
     onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
     onOpenContactBubbleConversation: (ContactBubbleThread) -> Unit = {},
     onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
@@ -3884,7 +3886,6 @@ fun HomeScreen(
             QuickReplyContactBubblesOverlay(
                 bubbles = activeQuickReplyBubbles,
                 expandedBubbleId = state.expandedContactBubbleId,
-                draftsByThreadId = state.bubbleReplyDrafts,
                 attachmentsByThreadId = state.bubbleReplyAttachments,
                 anchorXFraction = state.preferences.quickReplyAnchorXFraction,
                 anchorYFraction = state.preferences.quickReplyAnchorYFraction,
@@ -3893,10 +3894,11 @@ fun HomeScreen(
                 onSwipeLeftBubble = onSwipeLeftContactBubble,
                 onSwipeRightBubble = onSwipeRightContactBubble,
                 onPersistAnchorPosition = onPersistContactBubbleAnchor,
-                onDraftChange = onContactBubbleDraftChange,
                 onLaunchAttachmentPicker = onLaunchContactBubbleAttachment,
                 onClearAttachment = onClearContactBubbleAttachment,
                 onLaunchVoiceInput = onLaunchContactBubbleVoice,
+                pendingSpeechInsertion = pendingContactBubbleSpeechInsertion,
+                onConsumeSpeechInsertion = onConsumeContactBubbleSpeechInsertion,
                 onSendReply = onSendContactBubbleReply,
                 onOpenConversation = onOpenContactBubbleConversation,
                 onOverlayBoundsChanged = { bounds -> quickReplyBoundsInRoot = bounds },

@@ -41,8 +41,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -97,6 +99,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -134,11 +137,16 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+data class QuickReplySpeechInsertion(
+    val threadId: String,
+    val text: String,
+    val token: Long,
+)
+
 @Composable
 fun QuickReplyContactBubblesOverlay(
     bubbles: List<ContactBubbleThread>,
     expandedBubbleId: String?,
-    draftsByThreadId: Map<String, String>,
     attachmentsByThreadId: Map<String, Uri> = emptyMap(),
     anchorXFraction: Float?,
     anchorYFraction: Float?,
@@ -147,10 +155,11 @@ fun QuickReplyContactBubblesOverlay(
     onSwipeLeftBubble: (ContactBubbleThread) -> Unit,
     onSwipeRightBubble: (ContactBubbleThread) -> Unit,
     onPersistAnchorPosition: (Float, Float) -> Unit,
-    onDraftChange: (String, String) -> Unit,
     onLaunchAttachmentPicker: (ContactBubbleThread) -> Unit = {},
     onClearAttachment: (String) -> Unit = {},
     onLaunchVoiceInput: (ContactBubbleThread) -> Unit,
+    pendingSpeechInsertion: QuickReplySpeechInsertion? = null,
+    onConsumeSpeechInsertion: (Long) -> Unit = {},
     onSendReply: (ContactBubbleThread, String) -> Unit,
     onOpenConversation: (ContactBubbleThread) -> Unit = {},
     onOverlayBoundsChanged: (List<Rect>) -> Unit,
@@ -158,11 +167,20 @@ fun QuickReplyContactBubblesOverlay(
     onCardExited: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val draftStatesByThreadId = remember { mutableMapOf<String, TextFieldState>() }
+
     if (bubbles.isEmpty()) {
         LaunchedEffect(Unit) {
             onOverlayBoundsChanged(emptyList())
         }
         return
+    }
+
+    LaunchedEffect(pendingSpeechInsertion?.token) {
+        val insertion = pendingSpeechInsertion ?: return@LaunchedEffect
+        val stateForThread = draftStatesByThreadId.getOrPut(insertion.threadId) { TextFieldState() }
+        stateForThread.insertSpokenText(insertion.text)
+        onConsumeSpeechInsertion(insertion.token)
     }
 
     val density = LocalDensity.current
@@ -322,8 +340,14 @@ fun QuickReplyContactBubblesOverlay(
                     isRepositioning = isRepositioning,
                     accentColor = accentColor,
                     onTap = { onTapBubble(bubble) },
-                    onSwipeLeft = { onSwipeLeftBubble(bubble) },
-                    onSwipeRight = { onSwipeRightBubble(bubble) },
+                    onSwipeLeft = {
+                        draftStatesByThreadId.remove(bubble.threadId)?.clearText()
+                        onSwipeLeftBubble(bubble)
+                    },
+                    onSwipeRight = {
+                        draftStatesByThreadId.remove(bubble.threadId)?.clearText()
+                        onSwipeRightBubble(bubble)
+                    },
                     onRepositionStart = {
                         if (expandedBubbleId != null) {
                             onCollapseBubble()
@@ -371,7 +395,7 @@ fun QuickReplyContactBubblesOverlay(
                     y = anchorYPx + bubbleSizePx * 0.5f,
                 )
             }
-            val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
+            val textFieldState = draftStatesByThreadId.getOrPut(activeBubble.threadId) { TextFieldState() }
             val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
             val hasAttachment = selectedAttachmentUri != null
             val glassSmokePalette = remember(isActiveNotificationBubble, veilTheme, wallpaperTint, adaptive.isOverrideActive) {
@@ -533,6 +557,7 @@ fun QuickReplyContactBubblesOverlay(
                                                 targetValue = offscreenRight,
                                                 animationSpec = tween(durationMillis = 160),
                                             )
+                                            draftStatesByThreadId.remove(latestActiveBubble.threadId)?.clearText()
                                             latestOnSwipeRightBubble(latestActiveBubble)
                                             latestOnCollapseBubble()
                                         }
@@ -545,6 +570,7 @@ fun QuickReplyContactBubblesOverlay(
                                                 targetValue = offscreenLeft,
                                                 animationSpec = tween(durationMillis = 160),
                                             )
+                                            draftStatesByThreadId.remove(latestActiveBubble.threadId)?.clearText()
                                             latestOnSwipeLeftBubble(latestActiveBubble)
                                             latestOnCollapseBubble()
                                         }
@@ -805,7 +831,14 @@ fun QuickReplyContactBubblesOverlay(
                                 }
                                 .testTag("quick_reply_input_bar_${activeBubble.threadId}"),
                         ) {
-                            val canSend = draftText.isNotBlank() || hasAttachment
+                            val canSend = textFieldState.text.isNotBlank() || hasAttachment
+                            val sendCurrentReply: () -> Unit = {
+                                val messageToSend = textFieldState.text.toString()
+                                if (messageToSend.isNotBlank() || hasAttachment) {
+                                    textFieldState.clearText()
+                                    onSendReply(activeBubble, messageToSend)
+                                }
+                            }
 
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -924,10 +957,7 @@ fun QuickReplyContactBubblesOverlay(
                                     ) {
                                         val placeholderText = rememberQuickReplyComposerPlaceholder(activeBubble)
                                         BasicTextField(
-                                            value = draftText,
-                                            onValueChange = { value ->
-                                                onDraftChange(activeBubble.threadId, value)
-                                            },
+                                            state = textFieldState,
                                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                                 color = primaryInk,
                                                 fontSize = 14.sp,
@@ -937,26 +967,25 @@ fun QuickReplyContactBubblesOverlay(
                                                 capitalization = KeyboardCapitalization.Sentences,
                                                 imeAction = ImeAction.Send,
                                             ),
-                                            keyboardActions = KeyboardActions(
-                                                onSend = {
-                                                    if (canSend) {
-                                                        onSendReply(activeBubble, draftText)
-                                                    }
-                                                },
+                                            onKeyboardAction = {
+                                                sendCurrentReply()
+                                            },
+                                            lineLimits = TextFieldLineLimits.MultiLine(
+                                                minHeightInLines = 1,
+                                                maxHeightInLines = 3,
                                             ),
-                                            maxLines = 3,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .focusRequester(inputFocusRequester)
                                                 .testTag("quick_reply_input_${activeBubble.threadId}"),
-                                            decorationBox = { innerTextField ->
+                                            decorator = { innerTextField ->
                                                 Box(
                                                     contentAlignment = Alignment.CenterStart,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                                 ) {
-                                                    if (draftText.isEmpty()) {
+                                                    if (textFieldState.text.isEmpty()) {
                                                         Text(
                                                             text = placeholderText,
                                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
@@ -1035,7 +1064,7 @@ fun QuickReplyContactBubblesOverlay(
                                                     onClickLabel = stringResource(R.string.cd_quick_reply_send),
                                                     onClick = {
                                                         if (canSend) {
-                                                            onSendReply(activeBubble, draftText)
+                                                            sendCurrentReply()
                                                         }
                                                     },
                                                 )
@@ -1439,3 +1468,19 @@ private fun rememberQuickReplyComposerPlaceholder(bubble: ContactBubbleThread): 
     }
 }
 
+private fun TextFieldState.insertSpokenText(rawSpoken: String) {
+    val clean = rawSpoken.trim()
+    if (clean.isEmpty()) return
+    edit {
+        val currentText = asCharSequence()
+        val selStart = selection.min.coerceIn(0, currentText.length)
+        val selEnd = selection.max.coerceIn(selStart, currentText.length)
+        val beforeChar = if (selStart > 0) currentText[selStart - 1] else null
+        val afterChar = if (selEnd < currentText.length) currentText[selEnd] else null
+        val prefix = if (beforeChar != null && !beforeChar.isWhitespace()) " " else ""
+        val suffix = if (afterChar != null && !afterChar.isWhitespace()) " " else ""
+        val insertion = "$prefix$clean$suffix"
+        replace(selStart, selEnd, insertion)
+        selection = TextRange(selStart + insertion.length)
+    }
+}

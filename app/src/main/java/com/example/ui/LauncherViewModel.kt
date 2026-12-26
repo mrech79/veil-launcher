@@ -171,7 +171,6 @@ private data class InteractionState(
     val expandedContactBubbleId: String? = null,
     val adHocContactBubble: ContactBubbleThread? = null,
     val adHocContactPhoneNumber: String? = null,
-    val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val bubbleReplyAttachments: Map<String, Uri> = emptyMap(),
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
@@ -918,7 +917,6 @@ class LauncherViewModel(
             contactBubbles = effectiveContactBubbles,
             pinnedContactThreadsByKey = pinnedContactThreadsByKey,
             expandedContactBubbleId = activeExpandedBubbleId,
-            bubbleReplyDrafts = ui.bubbleReplyDrafts,
             bubbleReplyAttachments = ui.bubbleReplyAttachments,
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
@@ -4916,31 +4914,11 @@ class LauncherViewModel(
         }
     }
 
-    fun updateBubbleReplyDraft(threadId: String, text: String) {
-        interactionStateFlow.update { current ->
-            val updated = current.bubbleReplyDrafts.toMutableMap()
-            if (text.isEmpty()) updated.remove(threadId) else updated[threadId] = text
-            current.copy(bubbleReplyDrafts = updated)
-        }
-    }
-
-    fun appendSpeechResultToBubbleDraft(threadId: String, spokenText: String) {
-        val clean = spokenText.trim()
-        if (clean.isEmpty()) return
-        interactionStateFlow.update { current ->
-            val updated = current.bubbleReplyDrafts.toMutableMap()
-            val existing = updated[threadId].orEmpty().trim()
-            updated[threadId] = if (existing.isEmpty()) clean else "$existing $clean"
-            current.copy(bubbleReplyDrafts = updated)
-        }
-    }
-
     fun swipeRightContactBubble(bubble: ContactBubbleThread) {
         if (bubble.sbnKeys.isNotEmpty()) {
             VeilNotificationListener.markAsReadAndDismiss(appContext, bubble.sbnKeys)
         }
         interactionStateFlow.update { current ->
-            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
             val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
                 expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
@@ -4953,7 +4931,6 @@ class LauncherViewModel(
                 } else {
                     current.adHocContactBubble
                 },
-                bubbleReplyDrafts = updatedDrafts,
                 bubbleReplyAttachments = updatedAttachments,
             )
         }
@@ -4964,7 +4941,6 @@ class LauncherViewModel(
             VeilNotificationListener.dismissMessagingWithoutRead(bubble.sbnKeys)
         }
         interactionStateFlow.update { current ->
-            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
             val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
                 expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
@@ -4977,7 +4953,6 @@ class LauncherViewModel(
                 } else {
                     current.adHocContactBubble
                 },
-                bubbleReplyDrafts = updatedDrafts,
                 bubbleReplyAttachments = updatedAttachments,
             )
         }
@@ -5162,13 +5137,11 @@ class LauncherViewModel(
 
     private fun clearAndCloseContactBubble(threadId: String) {
         interactionStateFlow.update { current ->
-            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(threadId) }
             val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(threadId) }
             current.copy(
                 expandedContactBubbleId = null,
                 adHocContactBubble = null,
                 adHocContactPhoneNumber = null,
-                bubbleReplyDrafts = updatedDrafts,
                 bubbleReplyAttachments = updatedAttachments,
             )
         }

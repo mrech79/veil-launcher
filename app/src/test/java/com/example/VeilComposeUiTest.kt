@@ -1637,7 +1637,6 @@ class VeilComposeUiTest {
       packageName = "com.google.android.apps.messaging",
     )
 
-    var draftText by mutableStateOf("")
     var attachmentClickedCount = 0
     var micClickedCount = 0
     var sentReplies = mutableListOf<String>()
@@ -1653,7 +1652,6 @@ class VeilComposeUiTest {
         QuickReplyContactBubblesOverlay(
           bubbles = listOf(bubble),
           expandedBubbleId = bubble.threadId,
-          draftsByThreadId = mapOf(bubble.threadId to draftText),
           anchorXFraction = 1f,
           anchorYFraction = 0.5f,
           surfaceOpacity = 0.9f,
@@ -1662,7 +1660,6 @@ class VeilComposeUiTest {
           onSwipeLeftBubble = {},
           onSwipeRightBubble = {},
           onPersistAnchorPosition = { _, _ -> },
-          onDraftChange = { _, updated -> draftText = updated },
           onLaunchAttachmentPicker = { attachmentClickedCount++ },
           onLaunchVoiceInput = { micClickedCount++ },
           onSendReply = { _, msg -> sentReplies.add(msg) },

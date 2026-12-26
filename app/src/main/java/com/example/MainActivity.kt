@@ -48,6 +48,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,6 +96,7 @@ import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.BedtimeSpotifySettingsDialog
 import com.example.ui.components.QuickControlsDropdown
+import com.example.ui.components.QuickReplySpeechInsertion
 import com.example.ui.components.VeilWidgetPreviewData
 import com.example.ui.components.VeilWidgetSettingsSheet
 import com.example.ui.components.WallpaperStyleDialog
@@ -745,6 +747,8 @@ class MainActivity : ComponentActivity() {
             }
 
             var pendingSpeechThreadId by remember { mutableStateOf<String?>(null) }
+            var pendingSpeechInsertion by remember { mutableStateOf<QuickReplySpeechInsertion?>(null) }
+            var nextSpeechInsertionToken by remember { mutableLongStateOf(0L) }
             val speechRecognizerLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -757,7 +761,12 @@ class MainActivity : ComponentActivity() {
                         ?.trim()
                         .orEmpty()
                     if (spoken.isNotEmpty()) {
-                        viewModel.appendSpeechResultToBubbleDraft(targetThreadId, spoken)
+                        nextSpeechInsertionToken += 1L
+                        pendingSpeechInsertion = QuickReplySpeechInsertion(
+                            threadId = targetThreadId,
+                            text = spoken,
+                            token = nextSpeechInsertionToken,
+                        )
                     }
                 }
             }
@@ -1058,6 +1067,12 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             },
+                            pendingContactBubbleSpeechInsertion = pendingSpeechInsertion,
+                            onConsumeContactBubbleSpeechInsertion = { token ->
+                                if (pendingSpeechInsertion?.token == token) {
+                                    pendingSpeechInsertion = null
+                                }
+                            },
                             onSendContactBubbleReply = { bubble, rawMessage ->
                                 if (viewModel.hasValidRemoteInput(bubble) ||
                                     viewModel.hasPendingAttachment(bubble.threadId)
@@ -1234,6 +1249,8 @@ class MainActivity : ComponentActivity() {
         onShowEdgePanelAppPickerChange: (Boolean) -> Unit,
         onLaunchContactBubbleAttachment: (ContactBubbleThread) -> Unit,
         onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit,
+        pendingContactBubbleSpeechInsertion: QuickReplySpeechInsertion?,
+        onConsumeContactBubbleSpeechInsertion: (Long) -> Unit,
         onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit,
         onConnectHealthConnect: () -> Unit,
     ) {
@@ -1370,10 +1387,11 @@ class MainActivity : ComponentActivity() {
             onSwipeLeftContactBubble = viewModel::swipeLeftContactBubble,
             onSwipeRightContactBubble = viewModel::swipeRightContactBubble,
             onPersistContactBubbleAnchor = viewModel::setQuickReplyAnchorPosition,
-            onContactBubbleDraftChange = viewModel::updateBubbleReplyDraft,
             onLaunchContactBubbleAttachment = onLaunchContactBubbleAttachment,
             onClearContactBubbleAttachment = viewModel::clearContactBubbleAttachment,
             onLaunchContactBubbleVoice = onLaunchContactBubbleVoice,
+            pendingContactBubbleSpeechInsertion = pendingContactBubbleSpeechInsertion,
+            onConsumeContactBubbleSpeechInsertion = onConsumeContactBubbleSpeechInsertion,
             onSendContactBubbleReply = onSendContactBubbleReply,
             onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
             onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
