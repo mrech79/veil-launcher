@@ -16,16 +16,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Shared volumetric upper-sky cloud renderer driving both **Cloudy** (`overcastMix = 0f`) and
- * **Overcast** (`overcastMix = 1f`) in [com.example.ui.components.DynamicWeatherOverlay].
+ * Shared volumetric upper-sky cloud renderer driving **Cloudy** (`overcastMix = 0f, stormMix = 0f`),
+ * **Overcast** (`overcastMix = 1f, stormMix = 0f`), and **Storm** (`overcastMix = 1f, stormMix = 1f`)
+ * in [com.example.ui.components.DynamicWeatherOverlay] and [RainStormBehindGlassCanvas].
  *
  * - On Android 13+ (API 33+) with a hardware-accelerated canvas, evaluates a single parameterized
  *   AGSL [RuntimeShader] featuring domain-warped multi-octave billow FBM, directional
- *   self-shadowing, subtle silver-gray highlight edges, organic undulating lower-edge erosion,
- *   and `topLuminance`-adaptive tint & opacity.
+ *   self-shadowing, organic undulating lower-edge erosion, internal Storm lightning underside
+ *   illumination, and a smooth `uSkyLuminance`-adaptive contrast curve across `0.35..0.65`.
  * - On API < 33 or software canvases, falls back cleanly to a sculpted multi-lobe Canvas renderer
- *   calibrated to the same coverage, contrast, and feathering targets without flat washes or
- *   horizontal stripe bands.
+ *   calibrated to the same `uSkyLuminance` contrast curve, coverage, and feathering targets.
  */
 object VolumetricCloudShader {
 
@@ -40,7 +40,7 @@ object VolumetricCloudShader {
     const val AGSL_SOURCE: String = """
         uniform float2 resolution;
         uniform float time;
-        uniform float topLuminance;
+        uniform float uSkyLuminance;
         uniform float overcastMix;
         uniform float stormMix;
         uniform float masterAlpha;
@@ -136,10 +136,15 @@ object VolumetricCloudShader {
             float y = uv.y;
 
             float ov = clamp(overcastMix, 0.0, 1.0);
+            float storm = clamp(stormMix, 0.0, 1.0) * ov;
             float alphaMaster = clamp(masterAlpha, 0.0, 1.0);
 
-            // Hard zero-cost early exit well before mid-screen.
-            float outerEnd = mix(0.41, 0.485, ov);
+            // Vertical coverage per state:
+            // - Cloudy (ov=0): distinct separated wisps across the top half (y up to 0.50).
+            // - Overcast (ov=1, storm=0): broader, softer mist veil across the top third (y up to 0.41).
+            // - Storm (ov=1, storm=1): heavier billowing storm canopy (y up to 0.485).
+            float outerStart = mix(mix(0.32, 0.26, ov), 0.35, storm);
+            float outerEnd = mix(mix(0.50, 0.41, ov), 0.485, storm);
             if (y >= outerEnd || alphaMaster <= 0.002) {
                 return half4(0.0);
             }
@@ -147,12 +152,12 @@ object VolumetricCloudShader {
             float aspect = res.x / res.y;
             float2 p = float2((uv.x - 0.5) * aspect, y);
 
-            // Aspect-independent multi-scale cloud space (slightly wider than tall like real clouds).
-            float2 baseP = p * float2(4.1, 5.2) + float2(seedOffset * 3.7, seedOffset * 1.9);
+            // Aspect-independent multi-scale cloud space (wider wisps on Cloudy, broader veil on Overcast).
+            float2 baseScale = mix(mix(float2(4.3, 5.4), float2(3.15, 4.35), ov), float2(3.85, 4.95), storm);
+            float2 baseP = p * baseScale + float2(seedOffset * 3.7, seedOffset * 1.9);
 
             // Gentle, continuous parallax drift + subtle internal billowing evolution.
             // Storm clouds drift +50% faster than standard Overcast without altering Cloudy/Overcast.
-            float storm = clamp(stormMix, 0.0, 1.0) * ov;
             float driftFar = time * mix(mix(0.021, 0.030, ov), 0.045, storm);
             float driftMain = time * mix(mix(0.036, 0.051, ov), 0.0765, storm);
             float morph = time * mix(0.00975, 0.014625, storm);
@@ -162,101 +167,129 @@ object VolumetricCloudShader {
                 smoothFbm3(baseP * 0.82 + float2(-driftFar, 1.4 + morph)),
                 smoothFbm3(baseP * 0.82 + float2(-driftFar * 0.74 + 5.3, 3.8 - morph))
             );
-            float2 warpedP = baseP + (warp - 0.5) * mix(0.72, 0.90, ov);
+            float2 warpedP = baseP + (warp - 0.5) * mix(mix(0.76, 0.88, ov), 0.94, storm);
             float2 driftingP = warpedP + float2(-driftMain, 0.0);
 
             // Multi-scale primary sculpted billows, far backing canopy, and macro open-sky pockets.
             float cMain = billowFbm5(driftingP);
-            float cFar = smoothFbm3(baseP * 0.66 + float2(-driftFar * 0.88 + 11.7, 2.5));
-            float macroOpen = smoothFbm3(baseP * float2(0.44, 0.56) + float2(-driftFar * 0.52 + 7.3, 0.6));
+            float cFar = smoothFbm3(baseP * 0.64 + float2(-driftFar * 0.88 + 11.7, 2.5));
+            float macroOpen = smoothFbm3(baseP * float2(0.42, 0.58) + float2(-driftFar * 0.52 + 7.3, 0.6));
             float fineWisp = vnoise(driftingP * 3.8 + float2(-driftMain * 0.6, 4.1));
 
             // Undulating lower cloud silhouette prevents any horizontal cutoff or stripe band.
             float edgeWave = smoothFbm3(float2(p.x * 2.8 - driftFar * 0.75 + seedOffset * 1.3, 2.2 + morph * 0.4));
-            float yCenter = mix(0.245, 0.355, ov) + (edgeWave - 0.5) * mix(0.135, 0.120, ov);
-            float yFeather = mix(0.115, 0.130, ov);
+            float yCenter = mix(mix(0.275, 0.240, ov), 0.325, storm) + (edgeWave - 0.5) * mix(mix(0.165, 0.105, ov), 0.125, storm);
+            float yFeather = mix(mix(0.145, 0.155, ov), 0.135, storm);
             float vertMask = 1.0 - smoothstep(yCenter - yFeather, yCenter + yFeather * 0.55, y);
-            float outerMask = 1.0 - smoothstep(mix(0.275, 0.365, ov), outerEnd, y);
+            float outerMask = 1.0 - smoothstep(outerStart, outerEnd, y);
             float env = vertMask * outerMask;
 
-            // Combine scales: Cloudy keeps open sky breaks; Overcast builds airy layered wisps without blocking out the sky.
-            float cloudyField = cMain * 0.64 + cFar * 0.14 + macroOpen * 0.24 + (fineWisp - 0.5) * 0.10 - 0.08;
-            float overcastField = cMain * 0.62 + cFar * 0.19 + macroOpen * 0.22 + (fineWisp - 0.5) * 0.09 - 0.015;
-            float rawField = mix(cloudyField, overcastField, ov);
+            // Combine scales:
+            // - Cloudy carves crisp open-sky pockets between distinct drifting wisps.
+            // - Overcast softens into a broader continuous luminous mist veil across the top third.
+            // - Storm rebuilds deeper billowing contrast above the rain/lightning.
+            float cloudyField = cMain * 0.62 + cFar * 0.10 + macroOpen * 0.30 + (fineWisp - 0.5) * 0.11 - 0.105;
+            float overcastField = cMain * 0.48 + cFar * 0.28 + macroOpen * 0.24 + (fineWisp - 0.5) * 0.06 + 0.025;
+            float stormField = cMain * 0.64 + cFar * 0.18 + macroOpen * 0.20 + (fineWisp - 0.5) * 0.09 - 0.015;
+            float rawField = mix(mix(cloudyField, overcastField, ov), stormField, storm);
 
-            // Anchor top edge lightly so upper clouds remain translucent and preserve sky warmth.
-            float topAnchor = (1.0 - smoothstep(0.0, mix(0.13, 0.25, ov), y)) * mix(0.025, 0.082, ov);
+            // Light top anchor keeps Overcast cohesive across the top third while Cloudy stays wispy.
+            float topAnchor = (1.0 - smoothstep(0.0, mix(mix(0.11, 0.24, ov), 0.26, storm), y)) * mix(mix(0.01, 0.135, ov), 0.095, storm);
             // Erode density downward into frayed wispy tendrils before fading completely.
-            float erode = (1.0 - env) * mix(0.36, 0.45, ov);
+            float erode = (1.0 - env) * mix(mix(0.38, 0.34, ov), 0.44, storm);
             float field = rawField + topAnchor - erode;
 
-            float loThresh = mix(0.435, 0.345, ov);
-            float hiThresh = mix(0.815, 0.785, ov);
+            float loThresh = mix(mix(0.460, 0.240, ov), 0.330, storm);
+            float hiThresh = mix(mix(0.780, 0.800, ov), 0.770, storm);
             float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.28, env);
 
-            // Directional self-shadowing: upper/right light gives 3D cumulus crests & silver rifts.
+            // Smooth adaptive contrast curve driven by cached uSkyLuminance:
+            // - Dark wallpapers (< 0.35): lightMix = 0.0 (moonlit silver-white crests, luminous edges,
+            //   semi-translucent interiors so the wallpaper underneath breathes).
+            // - Light wallpapers (> 0.65): lightMix = 1.0 (darker slate/charcoal undersides with
+            //   soft white tops for daylight contrast).
+            // - Mid-range (0.35..0.65): smooth Hermite blend via smoothstep.
+            float skyLuma = clamp(uSkyLuminance, 0.0, 1.0);
+            float lightMix = smoothstep(0.35, 0.65, skyLuma);
+            float darkMix = 1.0 - lightMix;
+
+            // Directional self-shadowing: upper/right light gives 3D crests & rifts.
             float2 lightStep = float2(0.052, -0.068);
             float cLight1 = billowFbm3(driftingP + lightStep);
             float cLight2 = billowFbm3(driftingP + lightStep * 2.15);
             float slope = (cMain - cLight1) * 2.75 + (cMain - cLight2) * 1.15;
 
-            // Ambient upper illumination + billow thickness self-occlusion.
-            float lit = clamp(0.47 + slope + (0.26 - y) * 0.42, 0.0, 1.0);
-            float bellyShadow = smoothstep(0.34, 0.90, density) * (1.0 - smoothstep(0.28, 0.76, lit));
-            float rimGleam = smoothstep(0.54, 0.90, lit) * smoothstep(0.06, 0.56, density);
-            // Secondary silver-gray edge accent along Overcast rifts between heavy dark cloud masses.
-            float riftEdge = smoothstep(0.18, 0.54, density) * (1.0 - smoothstep(0.52, 0.88, density)) * smoothstep(0.36, 0.82, lit);
+            float lit = clamp(0.47 + slope + (0.28 - y) * 0.42, 0.0, 1.0);
+            float bellyShadow = smoothstep(0.18, 0.86, density) * (1.0 - smoothstep(0.24, 0.74, lit));
+            float rimGleam = smoothstep(0.50, 0.88, lit) * smoothstep(0.05, 0.56, density);
+            float riftEdge = smoothstep(0.14, 0.50, density) * (1.0 - smoothstep(0.50, 0.86, density)) * smoothstep(0.32, 0.82, lit);
+            // Edge contour band lets dark-sky clouds read sharply while keeping dense cores translucent.
+            float edgeContour = smoothstep(0.06, 0.32, density) * (1.0 - smoothstep(0.44, 0.88, density));
 
-            // Cached topLuminance (top 40% of wallpaper) scales both palette tint and opacity.
-            float skyBright = smoothstep(0.08, 0.70, clamp(topLuminance, 0.0, 1.0));
+            // Cloudy palette:
+            // Dark sky -> moonlit silver-white crests with cool slate translucent body.
+            // Light sky -> darker slate/charcoal undersides with soft white tops.
+            float3 cShadow = mix(float3(0.320, 0.380, 0.480), float3(0.240, 0.285, 0.355), lightMix);
+            float3 cBody   = mix(float3(0.560, 0.630, 0.735), float3(0.620, 0.675, 0.745), lightMix);
+            float3 cRim    = mix(float3(0.890, 0.930, 0.985), float3(0.955, 0.975, 0.995), lightMix);
 
-            // Cloudy palette: moody moonlit cool-slate wisps on dark skies -> crisp airy cumulus on bright skies.
-            float3 cShadow = mix(float3(0.115, 0.145, 0.195), float3(0.470, 0.545, 0.635), skyBright);
-            float3 cBody   = mix(float3(0.285, 0.340, 0.415), float3(0.735, 0.790, 0.855), skyBright);
-            float3 cRim    = mix(float3(0.565, 0.630, 0.705), float3(0.935, 0.960, 0.985), skyBright);
+            float3 cloudyRgb = mix(cShadow, cBody, smoothstep(0.14, 0.70, lit));
+            cloudyRgb = mix(cloudyRgb, cRim, clamp(rimGleam * mix(0.88, 0.80, lightMix) + edgeContour * darkMix * 0.32, 0.0, 0.94));
+            cloudyRgb = mix(cloudyRgb, cShadow * mix(0.90, 0.76, lightMix), bellyShadow * mix(0.22, 0.56, lightMix));
 
-            float3 cloudyRgb = mix(cShadow, cBody, smoothstep(0.14, 0.72, lit));
-            cloudyRgb = mix(cloudyRgb, cRim, rimGleam * mix(0.68, 0.82, skyBright));
-            cloudyRgb = mix(cloudyRgb, cShadow * 0.88, bellyShadow * 0.17);
+            // Overcast palette:
+            // Dark sky -> broader luminous silver-gray mist veil clearly distinct from Clear.
+            // Light sky -> slate/charcoal mist undersides with soft white-silver upper sheen.
+            float3 oDeep   = mix(float3(0.300, 0.345, 0.415), float3(0.205, 0.245, 0.305), lightMix);
+            float3 oSlate  = mix(float3(0.465, 0.515, 0.590), float3(0.345, 0.395, 0.465), lightMix);
+            float3 oMid    = mix(float3(0.625, 0.675, 0.745), float3(0.540, 0.590, 0.655), lightMix);
+            float3 oSilver = mix(float3(0.855, 0.895, 0.945), float3(0.880, 0.910, 0.945), lightMix);
 
-            // Overcast palette: softened moody slate-gray wisps with subtle silver-gray highlight edges.
-            float3 oDeep   = mix(float3(0.120, 0.145, 0.180), float3(0.215, 0.255, 0.305), skyBright);
-            float3 oSlate  = mix(float3(0.220, 0.260, 0.310), float3(0.345, 0.395, 0.455), skyBright);
-            float3 oMid    = mix(float3(0.325, 0.370, 0.425), float3(0.470, 0.520, 0.580), skyBright);
-            float3 oSilver = mix(float3(0.575, 0.625, 0.678), float3(0.720, 0.768, 0.818), skyBright);
+            float3 overcastRgb = mix(oDeep, oSlate, smoothstep(0.10, 0.54, lit));
+            overcastRgb = mix(overcastRgb, oMid, smoothstep(0.44, 0.86, lit) * 0.82);
+            overcastRgb = mix(overcastRgb, oDeep * mix(0.92, 0.78, lightMix), bellyShadow * mix(0.20, 0.48, lightMix));
+            overcastRgb = mix(overcastRgb, oSilver, clamp(rimGleam * 0.66 + riftEdge * 0.48 + edgeContour * darkMix * 0.24, 0.0, 0.84));
 
-            float3 overcastRgb = mix(oDeep, oSlate, smoothstep(0.10, 0.56, lit));
-            overcastRgb = mix(overcastRgb, oMid, smoothstep(0.46, 0.86, lit) * 0.78);
-            overcastRgb = mix(overcastRgb, oDeep * 0.86, bellyShadow * 0.31);
-            overcastRgb = mix(overcastRgb, oSilver, clamp(rimGleam * 0.62 + riftEdge * 0.52, 0.0, 0.78));
+            // Storm palette:
+            // Dark sky -> moodier steel-slate interiors with luminous moonlit silver-white rims.
+            // Light sky -> deep charcoal undersides with crisp soft-white billow tops.
+            float3 sDeep   = mix(float3(0.205, 0.250, 0.330), float3(0.155, 0.190, 0.250), lightMix);
+            float3 sSlate  = mix(float3(0.385, 0.440, 0.540), float3(0.275, 0.325, 0.400), lightMix);
+            float3 sMid    = mix(float3(0.545, 0.605, 0.705), float3(0.465, 0.520, 0.600), lightMix);
+            float3 sSilver = mix(float3(0.865, 0.910, 0.975), float3(0.840, 0.880, 0.925), lightMix);
 
-            float3 rgb = mix(cloudyRgb, overcastRgb, ov);
+            float3 stormRgb = mix(sDeep, sSlate, smoothstep(0.10, 0.54, lit));
+            stormRgb = mix(stormRgb, sMid, smoothstep(0.44, 0.86, lit) * 0.80);
+            stormRgb = mix(stormRgb, sDeep * mix(0.88, 0.74, lightMix), bellyShadow * mix(0.26, 0.54, lightMix));
+            stormRgb = mix(stormRgb, sSilver, clamp(rimGleam * 0.76 + riftEdge * 0.58 + edgeContour * darkMix * 0.34, 0.0, 0.88));
+
+            float3 rgb = mix(mix(cloudyRgb, overcastRgb, ov), stormRgb, storm);
+
+            // Sample downward slope once when twilight rim or Storm lightning underside glow is active.
+            float twi = clamp(twilightIntensity, 0.0, 1.0);
+            float flash = clamp(lightningFlash, 0.0, 1.0) * ov;
+            float needsBelow = ((twi > 0.002 && density > 0.01) || flash > 0.002) ? 1.0 : 0.0;
+            float cBelow = cMain;
+            if (needsBelow > 0.5) {
+                cBelow = billowFbm3(driftingP + float2(0.0, 0.085));
+            }
+            float undersideSlope = clamp((cMain - cBelow) * 2.4, 0.0, 1.0) * smoothstep(0.06, 0.56, density);
+            float lowerBand = smoothstep(yCenter - yFeather * 0.92, yCenter + yFeather * 0.22, y)
+                * smoothstep(0.05, 0.46, density)
+                * (1.0 - smoothstep(0.58, 0.94, density) * 0.78);
 
             // Backlit dawn/dusk twilight rim & underside tint: applied strictly to cloud edges,
-            // rifts, and lower cloud boundaries using SoftLight + low-alpha Screen blending so
-            // dense cloud cores retain their natural dark/brooding contrast.
-            float twi = clamp(twilightIntensity, 0.0, 1.0);
+            // rifts, and lower cloud boundaries using SoftLight + low-alpha Screen blending.
             if (twi > 0.002 && density > 0.01) {
                 float duskBias = clamp(twilightDuskBias, 0.0, 1.0);
                 float sunX = mix(0.18, 0.82, duskBias);
                 float sunSide = 0.52 + 0.48 * exp(-pow((uv.x - sunX) * 1.15, 2.0));
 
-                // Strong core protection keeps dense cloud interiors dark & brooding.
                 float coreProtect = 1.0 - smoothstep(0.40, 0.80, density);
-                // Thin outer cloud fringes & rifts where backlit sky light wraps around.
                 float edgeBand = smoothstep(0.04, 0.28, density) * coreProtect;
-                // Undulating lower cloud boundary facing the low horizon glow.
-                float lowerBand = smoothstep(yCenter - yFeather * 0.92, yCenter + yFeather * 0.18, y)
-                    * smoothstep(0.05, 0.44, density)
-                    * (1.0 - smoothstep(0.56, 0.92, density) * 0.80);
-                // Downward-facing underside slope catches warm horizon bounce.
-                float cBelow = billowFbm3(driftingP + float2(0.0, 0.085));
-                float undersideSlope = clamp((cMain - cBelow) * 2.2, 0.0, 1.0)
-                    * smoothstep(0.06, 0.46, density)
-                    * coreProtect;
 
                 float rimMask = clamp(
-                    (lowerBand * 0.95 + edgeBand * 0.58 + riftEdge * 0.52 * coreProtect + undersideSlope * 0.42) * sunSide,
+                    (lowerBand * 0.95 + edgeBand * 0.58 + riftEdge * 0.52 * coreProtect + undersideSlope * 0.42 * coreProtect) * sunSide,
                     0.0,
                     1.0
                 );
@@ -273,37 +306,63 @@ object VolumetricCloudShader {
                 rgb = mix(rgb, blendScreen(rgb, twilightTint * 0.74), screenAlpha);
             }
 
-            // Opacity reduced by 50% so upper cloud plumes render as translucent swirling wisps
-            // letting the sky and wallpaper show through cleanly behind widgets.
-            float cloudyOpacity = mix(0.34, 0.45, skyBright) * density * 0.85;
-            float overcastBacking = 0.12 * env * smoothstep(0.22, 0.80, cFar) * mix(0.84, 0.96, skyBright);
-            float overcastOpacity = clamp(mix(0.42, 0.485, skyBright) * density * 0.94 + overcastBacking * (1.0 - density * 0.65), 0.0, 0.475);
-            float baseOpacity = mix(cloudyOpacity, overcastOpacity, ov);
+            // Adaptive opacity:
+            // - Dark skies boost edge/crest contrast while softening thick cloud interiors so the
+            //   wallpaper underneath continues to breathe.
+            // - Light skies keep balanced daylight density so dark undersides read cleanly.
+            float interiorBreath = mix(1.0 - 0.32 * smoothstep(0.50, 0.94, density), 1.0, lightMix);
+            float darkEdgeLift = (edgeContour * 0.22 + rimGleam * 0.16) * darkMix;
 
-            // Internal in-cloud sheet lightning glow (Storm only): blooms from WITHIN the dark
-            // cloud canopy, lighting up cloud fissures, thin pockets, and surrounding billow rims
-            // with cool white-blue radiance (no jagged bolts).
-            float flash = clamp(lightningFlash, 0.0, 1.0) * ov;
+            float cloudyOpacity = clamp(
+                mix(0.48, 0.56, lightMix) * density * interiorBreath + darkEdgeLift * 0.85,
+                0.0,
+                mix(0.58, 0.56, lightMix)
+            );
+
+            // Overcast adds a delicate top-third silver-gray mist veil even across softer pockets.
+            float overcastVeil = env * mix(0.19, 0.12, lightMix) * mix(0.68, 1.0, smoothstep(0.18, 0.84, cFar));
+            float overcastOpacity = clamp(
+                mix(0.44, 0.50, lightMix) * density * interiorBreath
+                    + darkEdgeLift * 0.42
+                    + overcastVeil * (1.0 - density * 0.62),
+                0.0,
+                mix(0.54, 0.52, lightMix)
+            );
+
+            float stormBacking = env * mix(0.14, 0.11, lightMix) * smoothstep(0.20, 0.82, cFar);
+            float stormOpacity = clamp(
+                mix(0.52, 0.58, lightMix) * density * mix(1.0 - 0.24 * smoothstep(0.56, 0.95, density), 1.0, lightMix)
+                    + darkEdgeLift * 0.72
+                    + stormBacking * (1.0 - density * 0.60),
+                0.0,
+                mix(0.64, 0.60, lightMix)
+            );
+
+            float baseOpacity = mix(mix(cloudyOpacity, overcastOpacity, ov), stormOpacity, storm);
+
+            // Internal in-cloud sheet lightning glow (Storm only): blooms from WITHIN the cloud
+            // canopy and strongly illuminates downward-facing cloud undersides, crevices, and rim
+            // edges with cool white-blue radiance during lightning flashes.
             float flashAlphaLift = 0.0;
             if (flash > 0.002) {
-                float2 d1 = float2((uv.x - lightningOrigin.x) * aspect * 0.68, (uv.y - lightningOrigin.y) * 1.55);
-                float2 d2 = float2((uv.x - secondaryLightningOrigin.x) * aspect * 0.78, (uv.y - secondaryLightningOrigin.y) * 1.75);
-                float core1 = exp(-dot(d1, d1) * 11.5);
-                float core2 = exp(-dot(d2, d2) * 15.0) * 0.62;
-                float wideScatter = exp(-dot(d1, d1) * 2.35) + exp(-dot(d2, d2) * 3.1) * 0.45;
+                float2 d1 = float2((uv.x - lightningOrigin.x) * aspect * 0.68, (uv.y - lightningOrigin.y) * 1.48);
+                float2 d2 = float2((uv.x - secondaryLightningOrigin.x) * aspect * 0.78, (uv.y - secondaryLightningOrigin.y) * 1.68);
+                float core1 = exp(-dot(d1, d1) * 10.5);
+                float core2 = exp(-dot(d2, d2) * 14.0) * 0.64;
+                float wideScatter = exp(-dot(d1, d1) * 2.15) + exp(-dot(d2, d2) * 2.9) * 0.48;
 
-                // Forward-scattered glow peaks in thinner crevices & cloud edges while dense bellies stay sculpted.
-                float creviceScatter = smoothstep(0.06, 0.58, density) * (1.18 - 0.54 * smoothstep(0.42, 0.95, density));
-                float edgeRimScatter = clamp(rimGleam * 0.85 + riftEdge * 1.15, 0.0, 1.0);
-                float internalCore = clamp((core1 + core2) * (0.58 + 0.78 * creviceScatter), 0.0, 1.35) * env;
-                float edgeLight = clamp(wideScatter * (0.28 * creviceScatter + 0.62 * edgeRimScatter), 0.0, 1.0) * env;
+                float creviceScatter = smoothstep(0.06, 0.58, density) * (1.20 - 0.52 * smoothstep(0.42, 0.95, density));
+                float undersideGlow = clamp(undersideSlope * 0.85 + lowerBand * 0.75, 0.0, 1.15);
+                float edgeRimScatter = clamp(rimGleam * 0.80 + riftEdge * 1.15 + undersideGlow * 0.65, 0.0, 1.25);
 
-                float3 sheetCoreColor = float3(0.88, 0.95, 1.0);
-                float3 sheetRimColor = float3(0.68, 0.82, 0.98);
-                rgb += sheetCoreColor * (internalCore * flash * 0.95);
-                rgb += sheetRimColor * (edgeLight * flash * 0.62);
-                // Slight localized cloud-bank glow lift in semi-transparent rifts during peak flash.
-                flashAlphaLift = (internalCore * 0.26 + wideScatter * env * 0.08) * flash;
+                float internalCore = clamp((core1 + core2) * (0.60 + 0.78 * creviceScatter + 0.42 * undersideGlow), 0.0, 1.45) * env;
+                float edgeLight = clamp(wideScatter * (0.30 * creviceScatter + 0.68 * edgeRimScatter), 0.0, 1.15) * env;
+
+                float3 sheetCoreColor = float3(0.90, 0.96, 1.0);
+                float3 sheetRimColor = float3(0.68, 0.84, 1.0);
+                rgb += sheetCoreColor * (internalCore * flash * mix(1.05, 0.85, lightMix));
+                rgb += sheetRimColor * (edgeLight * flash * mix(0.76, 0.54, lightMix));
+                flashAlphaLift = (internalCore * mix(0.32, 0.24, lightMix) + wideScatter * env * undersideGlow * 0.12) * flash;
             }
 
             float outAlpha = clamp((baseOpacity + flashAlphaLift) * alphaMaster, 0.0, 0.97);
@@ -350,16 +409,29 @@ class VolumetricCloudRenderer(
         0f, 0f, 0f, 1f,
         intArrayOf(
             0xFFFFFFFF.toInt(),
-            0xD8FFFFFF.toInt(),
-            0x92FFFFFF.toInt(),
-            0x36FFFFFF,
-            0x0CFFFFFF,
+            0xE0FFFFFF.toInt(),
+            0xA8FFFFFF.toInt(),
+            0x52FFFFFF,
+            0x14FFFFFF,
             0x00FFFFFF,
         ),
-        floatArrayOf(0f, 0.18f, 0.27f, 0.34f, 0.39f, TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END),
+        floatArrayOf(0f, 0.20f, 0.31f, 0.40f, 0.46f, 0.50f),
         Shader.TileMode.CLAMP,
     )
     private val fallbackOvercastMaskShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            0xFFFFFFFF.toInt(),
+            0xDCFFFFFF.toInt(),
+            0x90FFFFFF.toInt(),
+            0x36FFFFFF,
+            0x0AFFFFFF,
+            0x00FFFFFF,
+        ),
+        floatArrayOf(0f, 0.17f, 0.26f, 0.33f, 0.38f, 0.41f),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackStormMaskShader = LinearGradient(
         0f, 0f, 0f, 1f,
         intArrayOf(
             0xFFFFFFFF.toInt(),
@@ -411,6 +483,32 @@ class VolumetricCloudRenderer(
     )
     private val fallbackCloudShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
     private val fallbackOvercastShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
+    private val fallbackStormShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
+    private val fallbackMistVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isDither = true
+    }
+    private val fallbackDarkMistVeilShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            0x38909EB0,
+            0x2E8090A4,
+            0x186E7D92,
+            0x00607084,
+        ),
+        floatArrayOf(0f, 0.16f, 0.30f, 0.41f),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackLightMistVeilShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            0x36526072,
+            0x2A606E80,
+            0x14707E90,
+            0x007E8C9E,
+        ),
+        floatArrayOf(0f, 0.16f, 0.30f, 0.41f),
+        Shader.TileMode.CLAMP,
+    )
     private val fallbackCloudFormations: List<OrganicCloudSpec> by lazy(LazyThreadSafetyMode.NONE) {
         TopLuminanceWeatherRules.buildOrganicClouds(seed = cloudySeed, isOvercastCanopy = false)
     }
@@ -426,7 +524,7 @@ class VolumetricCloudRenderer(
     }
 
     /**
-     * Draws the **Cloudy** (defined upper-sky wisps & soft billows, top ~25–30%) overlay.
+     * Draws the **Cloudy** (distinct, separated drifting wisps across the top half) overlay.
      */
     fun drawCloudy(
         canvas: Canvas,
@@ -435,6 +533,7 @@ class VolumetricCloudRenderer(
         elapsedSec: Float,
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float = 1f,
+        skyLuminance: Float = weatherProfile.topLuminance,
         twilightRimIntensity: Float = 0f,
         twilightDuskBias: Float = 0.5f,
     ) {
@@ -443,7 +542,7 @@ class VolumetricCloudRenderer(
             width = width,
             height = height,
             elapsedSec = elapsedSec,
-            weatherProfile = weatherProfile,
+            skyLuminance = skyLuminance,
             masterAlpha = masterAlpha,
             isOvercast = false,
             twilightRimIntensity = twilightRimIntensity,
@@ -452,11 +551,11 @@ class VolumetricCloudRenderer(
     }
 
     /**
-     * Draws the **Overcast** (brooding dark slate-gray & charcoal canopy with silver-gray
-     * highlight edges, top ~35–40%, feathering smoothly before mid-screen) overlay.
+     * Draws the **Overcast** (broader, softer luminous silver-gray mist veil across the top third)
+     * or **Storm** (billowing storm canopy with internal lightning underside illumination) overlay.
      *
-     * When [lightningFlash] > 0 (Storm mode), illuminates the cloud canopy internally with a
-     * cool white-blue in-cloud sheet glow blooming from `(lightningOriginX, lightningOriginY)`
+     * When [lightningFlash] > 0 (Storm mode), illuminates the cloud undersides and crevices
+     * internally with a cool white-blue sheet glow blooming from `(lightningOriginX, lightningOriginY)`
      * and `(secondaryOriginX, secondaryOriginY)`.
      */
     fun drawOvercast(
@@ -467,6 +566,7 @@ class VolumetricCloudRenderer(
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float = 1f,
         isStorm: Boolean = false,
+        skyLuminance: Float = weatherProfile.topLuminance,
         lightningFlash: Float = 0f,
         lightningOriginX: Float = 0.5f,
         lightningOriginY: Float = 0.14f,
@@ -480,7 +580,7 @@ class VolumetricCloudRenderer(
             width = width,
             height = height,
             elapsedSec = elapsedSec,
-            weatherProfile = weatherProfile,
+            skyLuminance = skyLuminance,
             masterAlpha = masterAlpha,
             isOvercast = true,
             isStorm = isStorm,
@@ -499,7 +599,7 @@ class VolumetricCloudRenderer(
         width: Float,
         height: Float,
         elapsedSec: Float,
-        weatherProfile: TopLuminanceWeatherProfile,
+        skyLuminance: Float,
         masterAlpha: Float,
         isOvercast: Boolean,
         isStorm: Boolean = false,
@@ -514,6 +614,11 @@ class VolumetricCloudRenderer(
         val alpha = masterAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.002f || width <= 1f || height <= 1f) return
         val safeTime = if (elapsedSec.isFinite()) (elapsedSec % 86_400f) else 0f
+        val safeSkyLuma = if (skyLuminance.isFinite()) {
+            skyLuminance.coerceIn(0f, 1f)
+        } else {
+            TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+        }
         val safeFlash = if (isOvercast) lightningFlash.coerceIn(0f, 1f) else 0f
         val safeTwilightRim = twilightRimIntensity.coerceIn(0f, 1f)
         val safeDuskBias = twilightDuskBias.coerceIn(0f, 1f)
@@ -525,7 +630,7 @@ class VolumetricCloudRenderer(
                 width = width,
                 height = height,
                 elapsedSec = safeTime,
-                topLuminance = weatherProfile.topLuminance,
+                skyLuminance = safeSkyLuma,
                 masterAlpha = alpha,
                 isOvercast = isOvercast,
                 isStorm = safeStorm,
@@ -546,7 +651,7 @@ class VolumetricCloudRenderer(
             width = width,
             height = height,
             elapsedSec = safeTime,
-            weatherProfile = weatherProfile,
+            skyLuminance = safeSkyLuma,
             masterAlpha = alpha,
             isOvercast = isOvercast,
             isStorm = safeStorm,
@@ -565,7 +670,7 @@ class VolumetricCloudRenderer(
         width: Float,
         height: Float,
         elapsedSec: Float,
-        topLuminance: Float,
+        skyLuminance: Float,
         masterAlpha: Float,
         isOvercast: Boolean,
         isStorm: Boolean,
@@ -590,17 +695,16 @@ class VolumetricCloudRenderer(
             }
         } ?: return false
 
-        val safeTopLuma = if (topLuminance.isFinite()) {
-            topLuminance.coerceIn(0f, 1f)
-        } else {
-            TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-        }
-        val bandHeight = (height * if (isOvercast) 0.50f else 0.43f).coerceAtLeast(1f)
+        val bandHeight = (height * when {
+            isStorm -> 0.50f
+            isOvercast -> 0.43f
+            else -> 0.52f
+        }).coerceAtLeast(1f)
 
         return runCatching {
             shader.setFloatUniform("resolution", width, height)
             shader.setFloatUniform("time", elapsedSec)
-            shader.setFloatUniform("topLuminance", safeTopLuma)
+            shader.setFloatUniform("uSkyLuminance", skyLuminance)
             shader.setFloatUniform("overcastMix", if (isOvercast) 1f else 0f)
             shader.setFloatUniform("stormMix", if (isStorm) 1f else 0f)
             shader.setFloatUniform("masterAlpha", masterAlpha)
@@ -626,7 +730,7 @@ class VolumetricCloudRenderer(
         width: Float,
         height: Float,
         elapsedSec: Float,
-        weatherProfile: TopLuminanceWeatherProfile,
+        skyLuminance: Float,
         masterAlpha: Float,
         isOvercast: Boolean,
         isStorm: Boolean,
@@ -638,39 +742,57 @@ class VolumetricCloudRenderer(
         twilightRimIntensity: Float,
         twilightDuskBias: Float,
     ) {
+        val lightMix = smoothstepFallback(0.35f, 0.65f, skyLuminance)
         val formations = when {
             isOvercast && isStorm -> fallbackStormFormations
             isOvercast -> fallbackOvercastFormations
             else -> fallbackCloudFormations
         }
-        val shaders = if (isOvercast) {
-            getFallbackOvercastShaders(weatherProfile.overcastTintBrightness)
-        } else {
-            getFallbackCloudShaders(weatherProfile.cloudTintBrightness)
+        val shaders = when {
+            isOvercast && isStorm -> getFallbackStormShaders(lightMix)
+            isOvercast -> getFallbackOvercastShaders(lightMix)
+            else -> getFallbackCloudShaders(lightMix)
         }
-        val densityScale = if (isOvercast) weatherProfile.overcastDensityScale else weatherProfile.cloudDensityScale
-        val opacityScale = (if (isOvercast) weatherProfile.overcastOpacityScale else weatherProfile.cloudOpacityScale) * masterAlpha
-        if (opacityScale <= 0.004f || densityScale <= 0.01f) return
+        val opacityScale = masterAlpha
+        if (opacityScale <= 0.004f) return
 
-        val fadeEnd = if (isOvercast) {
-            TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END
-        } else {
-            TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END
+        val fadeEnd = when {
+            isStorm -> TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END
+            isOvercast -> 0.41f
+            else -> 0.50f
         }
         val maskBottom = (height * fadeEnd).coerceAtLeast(1f)
-        val maskShader = if (isOvercast) fallbackOvercastMaskShader else cloudyMaskShader
-        val maxCenterYNorm = if (isOvercast) 0.37f else 0.27f
+        val maskShader = when {
+            isStorm -> fallbackStormMaskShader
+            isOvercast -> fallbackOvercastMaskShader
+            else -> cloudyMaskShader
+        }
+        val maxCenterYNorm = when {
+            isStorm -> 0.37f
+            isOvercast -> 0.27f
+            else -> 0.36f
+        }
 
         val saveCount = canvas.saveLayer(0f, 0f, width, maskBottom, null)
         try {
+            // For plain Overcast, lay down a soft luminous top-third mist veil behind wisps.
+            if (isOvercast && !isStorm) {
+                val veilAlpha = ((0.72f + 0.18f * (1f - lightMix)) * masterAlpha).coerceIn(0f, 1f)
+                val veilAlphaByte = (veilAlpha * 255f).roundToInt().coerceIn(0, 255)
+                if (veilAlphaByte > 0) {
+                    val veilShader = if (lightMix < 0.5f) fallbackDarkMistVeilShader else fallbackLightMistVeilShader
+                    fallbackMatrix.reset()
+                    fallbackMatrix.setScale(1f, height)
+                    veilShader.setLocalMatrix(fallbackMatrix)
+                    fallbackMistVeilPaint.shader = veilShader
+                    fallbackMistVeilPaint.alpha = veilAlphaByte
+                    canvas.drawRect(0f, 0f, width, maskBottom, fallbackMistVeilPaint)
+                    fallbackMistVeilPaint.shader = null
+                }
+            }
+
             for (i in formations.indices) {
                 val cloud = formations[i]
-                val densityWeight = TopLuminanceWeatherRules.computeDensityWeight(
-                    densityRank = cloud.densityRank,
-                    densityScale = densityScale,
-                )
-                if (densityWeight <= 0.01f) continue
-
                 val baseRx = width * cloud.widthNorm
                 val baseRy = height * cloud.heightNorm
                 val spanX = width + baseRx * 2.5f
@@ -678,8 +800,14 @@ class VolumetricCloudRenderer(
                 val cx = -baseRx * 1.25f + uX * spanX
                 val bobY = sin((2f * PI.toFloat() * elapsedSec / cloud.bobPeriodSec.toFloat()) + cloud.bobPhase.toFloat()) * height * 0.005f
                 val maxCenterY = (height * maxCenterYNorm - baseRy * 0.45f).coerceAtLeast(0f)
-                val cy = (height * cloud.yNorm + bobY).coerceAtMost(maxCenterY)
-                val cloudAlpha = (cloud.alpha * opacityScale * densityWeight).coerceIn(0f, 0.47f)
+                val yScale = if (!isOvercast) 1.22f else 1f
+                val cy = (height * cloud.yNorm * yScale + bobY).coerceAtMost(maxCenterY)
+                val adaptiveGain = when {
+                    isStorm -> 1.02f + 0.10f * (1f - lightMix)
+                    isOvercast -> 0.88f + 0.10f * (1f - lightMix)
+                    else -> 0.96f + 0.14f * (1f - lightMix)
+                }
+                val cloudAlpha = (cloud.alpha * opacityScale * adaptiveGain).coerceIn(0f, 0.58f)
                 if (cloudAlpha <= 0.004f) continue
 
                 val idx = cloud.layerIndex.coerceIn(0, shaders.bodyShaders.lastIndex)
@@ -687,7 +815,8 @@ class VolumetricCloudRenderer(
                 val highlightShader = if (cloud.isWisp) shaders.wispShaders[idx] else shaders.highlightShaders[idx]
                 val shadowShader = shaders.shadowShaders[idx]
 
-                // Sculpted underside shadow for depth (deeper on Overcast billows).
+                // Sculpted underside shadow (stronger on light daylight skies for charcoal depth).
+                val shadowStrength = (0.34f + 0.42f * lightMix) * if (isOvercast) 1.08f else 0.82f
                 if (!cloud.isWisp || isOvercast) {
                     drawFallbackEllipse(
                         canvas = canvas,
@@ -697,7 +826,7 @@ class VolumetricCloudRenderer(
                         ry = baseRy * (if (isOvercast) 0.62f else 0.48f),
                         angleDeg = cloud.angleDeg,
                         shader = shadowShader,
-                        alpha = (cloudAlpha * if (isOvercast) 0.72f else 0.46f).coerceAtMost(0.46f),
+                        alpha = (cloudAlpha * shadowStrength).coerceAtMost(0.54f),
                     )
                 }
 
@@ -707,6 +836,12 @@ class VolumetricCloudRenderer(
                     val ly = cy + baseRy * lobe.dyNorm
                     val lrx = baseRx * lobe.rxScale
                     val lry = baseRy * lobe.ryScale
+                    // Slightly translucent thick interiors on dark skies; bright crests remain crisp.
+                    val lobeAlphaScale = if (lobe.isHighlight) {
+                        lobe.alphaScale * (1.0f + 0.18f * (1f - lightMix))
+                    } else {
+                        lobe.alphaScale * (0.76f + 0.24f * lightMix)
+                    }
                     drawFallbackEllipse(
                         canvas = canvas,
                         cx = lx,
@@ -715,12 +850,12 @@ class VolumetricCloudRenderer(
                         ry = lry,
                         angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
                         shader = if (lobe.isHighlight) highlightShader else bodyShader,
-                        alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.46f),
+                        alpha = (cloudAlpha * lobeAlphaScale).coerceAtMost(0.56f),
                     )
                 }
 
                 // Subtle twilight rim/underside tint masked strictly to lower cloud boundary &
-                // thin wisps via SRC_ATOP so dense cloud cores stay brooding and sky gaps stay clear.
+                // thin wisps via SRC_ATOP so dense cloud cores stay sculpted and sky gaps stay clear.
                 if (twilightRimIntensity > 0.002f) {
                     val rimShader = if (twilightDuskBias >= 0.5f) fallbackDuskRimShader else fallbackDawnRimShader
                     val rimAlphaScale = if (isOvercast) 0.30f else 0.42f
@@ -751,28 +886,30 @@ class VolumetricCloudRenderer(
                 }
             }
 
-            // Internal in-cloud sheet glow blooming within the overcast canopy during Storm flashes.
+            // Internal in-cloud sheet glow blooming from within cloud undersides during Storm flashes.
             if (isOvercast && lightningFlash > 0.002f) {
-                val primaryAlpha = (lightningFlash * masterAlpha * 0.72f).coerceIn(0f, 0.80f)
+                val primaryAlpha = (lightningFlash * masterAlpha * (0.82f - 0.14f * lightMix)).coerceIn(0f, 0.88f)
                 drawFallbackEllipse(
                     canvas = canvas,
                     cx = width * lightningOriginX,
-                    cy = height * lightningOriginY,
-                    rx = width * 0.56f,
-                    ry = height * 0.19f,
+                    cy = height * (lightningOriginY + 0.04f).coerceAtMost(0.36f),
+                    rx = width * 0.58f,
+                    ry = height * 0.20f,
                     angleDeg = 0f,
                     shader = fallbackSheetGlowShader,
                     alpha = primaryAlpha,
+                    paint = fallbackRimPaint,
                 )
                 drawFallbackEllipse(
                     canvas = canvas,
                     cx = width * secondaryOriginX,
-                    cy = height * secondaryOriginY,
-                    rx = width * 0.42f,
-                    ry = height * 0.14f,
+                    cy = height * (secondaryOriginY + 0.03f).coerceAtMost(0.36f),
+                    rx = width * 0.44f,
+                    ry = height * 0.15f,
                     angleDeg = 0f,
                     shader = fallbackSheetGlowShader,
-                    alpha = (primaryAlpha * 0.58f).coerceIn(0f, 0.60f),
+                    alpha = (primaryAlpha * 0.62f).coerceIn(0f, 0.64f),
+                    paint = fallbackRimPaint,
                 )
             }
 
@@ -823,24 +960,115 @@ class VolumetricCloudRenderer(
         paint.shader = null
     }
 
-    private fun getFallbackCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return fallbackCloudShaders[bucket] ?: TopLuminanceWeatherRules.buildAdaptiveCloudShaders(
+    private fun getFallbackCloudShaders(lightMix: Float): AdaptiveCloudShaderSet {
+        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(lightMix)
+        return fallbackCloudShaders[bucket] ?: buildAdaptiveFallbackCloudShaders(
             TopLuminanceWeatherRules.bucketToTintFraction(bucket),
         ).also { fallbackCloudShaders[bucket] = it }
     }
 
-    private fun getFallbackOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return fallbackOvercastShaders[bucket] ?: TopLuminanceWeatherRules.buildAdaptiveOvercastShaders(
+    private fun getFallbackOvercastShaders(lightMix: Float): AdaptiveCloudShaderSet {
+        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(lightMix)
+        return fallbackOvercastShaders[bucket] ?: buildAdaptiveFallbackOvercastShaders(
             TopLuminanceWeatherRules.bucketToTintFraction(bucket),
         ).also { fallbackOvercastShaders[bucket] = it }
+    }
+
+    private fun getFallbackStormShaders(lightMix: Float): AdaptiveCloudShaderSet {
+        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(lightMix)
+        return fallbackStormShaders[bucket] ?: buildAdaptiveFallbackStormShaders(
+            TopLuminanceWeatherRules.bucketToTintFraction(bucket),
+        ).also { fallbackStormShaders[bucket] = it }
+    }
+
+    private fun buildAdaptiveFallbackCloudShaders(t: Float): AdaptiveCloudShaderSet {
+        val r = TopLuminanceWeatherRules
+        return AdaptiveCloudShaderSet(
+            bodyShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF8FA1BA.toInt(), 0xFF9EACC0.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF7B8DA6.toInt(), 0xFF8C9AB0.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF687A93.toInt(), 0xFF79889E.toInt(), t)),
+            ),
+            highlightShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFE3EDFB.toInt(), 0xFFF4F8FE.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFCDE0F4.toInt(), 0xFFE6EEF7.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFB5C7DF.toInt(), 0xFFD5E1EE.toInt(), t)),
+            ),
+            shadowShaders = arrayOf(
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF52617A.toInt(), 0xFF3D495A.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF45536B.toInt(), 0xFF323C4C.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF39465B.toInt(), 0xFF28303E.toInt(), t)),
+            ),
+            wispShaders = arrayOf(
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFFD2DEF0.toInt(), 0xFFE8EFF8.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFFBACAE0.toInt(), 0xFFD5E0EC.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFFA2B5CD.toInt(), 0xFFC0CEDE.toInt(), t)),
+            ),
+        )
+    }
+
+    private fun buildAdaptiveFallbackOvercastShaders(t: Float): AdaptiveCloudShaderSet {
+        val r = TopLuminanceWeatherRules
+        return AdaptiveCloudShaderSet(
+            bodyShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF8491A3.toInt(), 0xFF6B7788.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF727F91.toInt(), 0xFF5B6677.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF606D7E.toInt(), 0xFF4B5565.toInt(), t)),
+            ),
+            highlightShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFDAE4F1.toInt(), 0xFFE0E8F1.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFC2CEDD.toInt(), 0xFFC8D2DE.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFA9B6C6.toInt(), 0xFFB0BBC8.toInt(), t)),
+            ),
+            shadowShaders = arrayOf(
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF4D586A.toInt(), 0xFF343E4E.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF414B5C.toInt(), 0xFF2B3341.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF363F4E.toInt(), 0xFF232A36.toInt(), t)),
+            ),
+            wispShaders = arrayOf(
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFFA8B5C6.toInt(), 0xFF8A97A8.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFF919FB1.toInt(), 0xFF758294.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFF7B889A.toInt(), 0xFF616D7F.toInt(), t)),
+            ),
+        )
+    }
+
+    private fun buildAdaptiveFallbackStormShaders(t: Float): AdaptiveCloudShaderSet {
+        val r = TopLuminanceWeatherRules
+        return AdaptiveCloudShaderSet(
+            bodyShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF62708A.toInt(), 0xFF465366.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF525F77.toInt(), 0xFF3A4556.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFF434E64.toInt(), 0xFF2E3847.toInt(), t)),
+            ),
+            highlightShaders = arrayOf(
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFDCE8F9.toInt(), 0xFFD6E0EC.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFC1D0E4.toInt(), 0xFFBCC8D6.toInt(), t)),
+                r.makeFeatheredPuffRadial(r.lerpRgb(0xFFA4B6CE.toInt(), 0xFFA2B0C0.toInt(), t)),
+            ),
+            shadowShaders = arrayOf(
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF344054.toInt(), 0xFF273040.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF2B3547.toInt(), 0xFF202835.toInt(), t)),
+                r.makeFeatheredShadowRadial(r.lerpRgb(0xFF232B3A.toInt(), 0xFF19202B.toInt(), t)),
+            ),
+            wispShaders = arrayOf(
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFF8C9EB8.toInt(), 0xFF6C7A8E.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFF7688A1.toInt(), 0xFF596679.toInt(), t)),
+                r.makeFeatheredWispRadial(r.lerpRgb(0xFF61728B.toInt(), 0xFF475364.toInt(), t)),
+            ),
+        )
     }
 
     fun release() {
         runtimeShader = null
         fallbackCloudShaders.fill(null)
         fallbackOvercastShaders.fill(null)
+        fallbackStormShaders.fill(null)
+    }
+
+    private fun smoothstepFallback(edge0: Float, edge1: Float, value: Float): Float {
+        val x = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
     }
 
     private fun wrapUnit(value: Float): Float {

@@ -711,7 +711,7 @@ private fun DrawScope.drawOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Defined, organic upper-sky drifting cloud wisps & soft billows (top ~25–30%).
+        // Distinct, separated drifting cloud wisps across the top half (uSkyLuminance-adaptive).
         // Backlit twilight horizon sits strictly behind; only cloud edges & lower boundaries
         // receive the weather-attenuated (0.65f) SoftLight/Screen rim tint.
         res.volumetricCloudRenderer.drawCloudy(
@@ -721,6 +721,7 @@ private fun DrawScope.drawOvercast(
             elapsedSec = t.toFloat(),
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
+            skyLuminance = weatherProfile.topLuminance,
             twilightRimIntensity = twilightState.cloudRimAlpha,
             twilightDuskBias = twilightState.duskBias,
         )
@@ -862,9 +863,8 @@ private fun DrawScope.drawPreStormOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Brooding dark slate-gray & charcoal canopy with silver-gray highlight edges
-        // covering top ~35–40% and feathering smoothly before mid-screen.
-        // Dense cores retain brooding contrast while rims catch 0.35f-attenuated twilight.
+        // Broader, softer luminous silver-gray mist veil across the top third (uSkyLuminance-adaptive).
+        // Dense cores retain contrast while rims catch 0.35f-attenuated twilight.
         res.volumetricCloudRenderer.drawOvercast(
             canvas = native,
             width = w,
@@ -872,6 +872,7 @@ private fun DrawScope.drawPreStormOvercast(
             elapsedSec = t.toFloat(),
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
+            skyLuminance = weatherProfile.topLuminance,
             twilightRimIntensity = twilightState.cloudRimAlpha,
             twilightDuskBias = twilightState.duskBias,
         )
@@ -1107,6 +1108,7 @@ private fun DrawScope.drawHeavyStorm(
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
             isStorm = true,
+            skyLuminance = topLuminance,
             lightningFlash = lightning.cloudFlashIntensity,
             lightningOriginX = lightning.originXNorm,
             lightningOriginY = lightning.originYNorm,
