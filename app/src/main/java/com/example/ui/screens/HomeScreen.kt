@@ -1376,7 +1376,7 @@ fun HomeScreen(
         } else if (state.isVeilLiveWallpaperActive &&
             homeSpecKind == WallpaperKind.VIDEO
         ) {
-            // VeilWallpaperService plays live videos directly via MediaPlayer onto the WallpaperService Surface,
+            // VeilWallpaperService plays live videos directly via buildSilentWallpaperExoPlayer onto the WallpaperService Surface,
             // so apply the proportional Adaptive Night Tint & Dimming Pass directly over the Home backdrop layer.
             val videoBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(
                 spec = state.preferences.homeWallpaperSpec,

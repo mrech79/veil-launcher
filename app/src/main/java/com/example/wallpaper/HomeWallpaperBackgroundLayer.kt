@@ -1082,7 +1082,7 @@ fun LoopingVideoSurface(
                 Lifecycle.Event.ON_STOP -> {
                     isLifecycleStarted = false
                     isLifecycleResumed = false
-                    controller.pauseAndScheduleIdleRelease()
+                    controller.releaseNowForHiddenState()
                 }
                 Lifecycle.Event.ON_DESTROY -> {
                     isLifecycleStarted = false
