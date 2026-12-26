@@ -409,6 +409,27 @@ fun rememberActiveTopLuminance(
     } else {
         TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
     }
+    val initialTopLuminance = remember(
+        spec.kind,
+        spec.mediaPath,
+        spec.skyLuminance,
+        resolvedVideoPath,
+        safeFallback,
+    ) {
+        when (spec.kind) {
+            WallpaperKind.DARK_GRADIENT -> TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
+            WallpaperKind.SYSTEM -> safeFallback
+            WallpaperKind.VIDEO -> {
+                val normalizedSpecPath = TopLuminanceWeatherRules.normalizeLocalPath(spec.mediaPath)
+                if (resolvedVideoPath == null || resolvedVideoPath == normalizedSpecPath) {
+                    spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: safeFallback
+                } else {
+                    safeFallback
+                }
+            }
+            else -> spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: safeFallback
+        }
+    }
     var rawTopLuminance by remember(
         spec.kind,
         spec.mediaPath,
@@ -416,13 +437,7 @@ fun rememberActiveTopLuminance(
         spec.skyLuminance,
         resolvedVideoPath,
     ) {
-        mutableFloatStateOf(
-            when (spec.kind) {
-                WallpaperKind.DARK_GRADIENT -> TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
-                WallpaperKind.SYSTEM -> safeFallback
-                else -> spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: safeFallback
-            },
-        )
+        mutableFloatStateOf(initialTopLuminance)
     }
 
     LaunchedEffect(

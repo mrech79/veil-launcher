@@ -174,18 +174,73 @@ object TopLuminanceWeatherRules {
      * callers that already decoded a bitmap or frame avoid decoding it a second time.
      */
     fun cacheSkyLuminance(kind: String, path: String?, skyLuminance: Float) {
-        if (path.isNullOrBlank() || !skyLuminance.isFinite()) return
+        if (!skyLuminance.isFinite()) return
+        val normalizedPath = normalizeLocalPath(path) ?: return
         val prefix = when (kind) {
             WallpaperKind.PHOTO -> KEY_PREFIX_PHOTO
             WallpaperKind.VIDEO -> KEY_PREFIX_VIDEO
             else -> return
         }
-        val file = File(path)
+        val file = File(normalizedPath)
         if (!file.exists() || !file.isFile) return
-        val key = buildSkyCacheKey(prefix, path, file)
+        val key = buildSkyCacheKey(prefix, normalizedPath, file)
         val clamped = skyLuminance.coerceIn(0f, 1f)
         synchronized(skyLuminanceCacheLock) {
             skyLuminanceCache[key] = clamped
+        }
+    }
+
+    /**
+     * Reads a previously cached `skyLuminance` (`0.0f..1.0f`) for a static photo or live video
+     * wallpaper without decoding any bitmap or video frame. Returns `null` on cache miss.
+     */
+    fun getCachedSkyLuminance(kind: String, path: String?): Float? {
+        val normalizedPath = normalizeLocalPath(path) ?: return null
+        val prefix = when (kind) {
+            WallpaperKind.PHOTO -> KEY_PREFIX_PHOTO
+            WallpaperKind.VIDEO -> KEY_PREFIX_VIDEO
+            else -> return null
+        }
+        val file = File(normalizedPath)
+        if (!file.exists() || !file.isFile) return null
+        val key = buildSkyCacheKey(prefix, normalizedPath, file)
+        synchronized(skyLuminanceCacheLock) {
+            return skyLuminanceCache[key]
+        }
+    }
+
+    /**
+     * Resolves any cached `skyLuminance` (`0.0f..1.0f`) already known for [spec] (in-memory LRU
+     * cache or persisted slot metadata) without decoding media or falling back to mid-tone.
+     * Avoids reusing [WallpaperSlotSpec.skyLuminance] when a pool-tracked video resolves to a
+     * different file than [WallpaperSlotSpec.mediaPath].
+     */
+    fun resolveCachedSkyLuminance(
+        spec: WallpaperSlotSpec,
+        hubState: WallpaperHubState? = null,
+    ): Float? {
+        val specCached = spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+        return when (spec.kind) {
+            WallpaperKind.DARK_GRADIENT -> DARK_GRADIENT_SKY_LUMINANCE
+            WallpaperKind.SYSTEM -> null
+            WallpaperKind.PHOTO -> {
+                getCachedSkyLuminance(WallpaperKind.PHOTO, spec.mediaPath) ?: specCached
+            }
+            WallpaperKind.VIDEO -> {
+                val resolvedPath = WallpaperMediaManager.resolveValidVideoPath(
+                    hubState = hubState ?: WallpaperHubState(),
+                    preferredPath = spec.mediaPath,
+                    allowPoolFallback = spec.tracksHubSource,
+                )
+                val normalizedSpecPath = normalizeLocalPath(spec.mediaPath)
+                if (resolvedPath != null) {
+                    getCachedSkyLuminance(WallpaperKind.VIDEO, resolvedPath)
+                        ?: specCached.takeIf { normalizedSpecPath == resolvedPath }
+                } else {
+                    specCached
+                }
+            }
+            else -> specCached
         }
     }
 
@@ -198,13 +253,14 @@ object TopLuminanceWeatherRules {
         fallback: Float = DEFAULT_TOP_LUMINANCE,
     ): Float {
         val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
-        val file = File(path)
+        val normalizedPath = normalizeLocalPath(path) ?: return safeFallback
+        val file = File(normalizedPath)
         if (!file.exists() || !file.isFile) return safeFallback
-        val cacheKey = buildSkyCacheKey(KEY_PREFIX_PHOTO, path, file)
+        val cacheKey = buildSkyCacheKey(KEY_PREFIX_PHOTO, normalizedPath, file)
         synchronized(skyLuminanceCacheLock) {
             skyLuminanceCache[cacheKey]?.let { return it }
         }
-        val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLE_DIM_PX)
+        val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(normalizedPath, MAX_SAMPLE_DIM_PX)
             ?: return safeFallback
         val computed = try {
             computeTopHalfLuminance(bmp, fallback = safeFallback)
@@ -213,6 +269,49 @@ object TopLuminanceWeatherRules {
                 bmp.recycle()
             }
         }
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey] = computed
+        }
+        return computed
+    }
+
+    /**
+     * Extracts a single thumbnail frame at time `0` from an already-opened [retriever], computes
+     * top-40% `skyLuminance` (`0.0f..1.0f`), recycles the temporary bitmap immediately, and caches
+     * the result. Returns `null` if frame extraction fails (never caches fallback values).
+     */
+    internal fun computeAndCacheVideoSkyLuminance(
+        path: String,
+        retriever: MediaMetadataRetriever,
+        fallback: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float? {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        val normalizedPath = normalizeLocalPath(path) ?: return null
+        val file = File(normalizedPath)
+        if (!file.exists() || !file.isFile) return null
+        val cacheKey = buildSkyCacheKey(KEY_PREFIX_VIDEO, normalizedPath, file)
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey]?.let { return it }
+        }
+        var frame: Bitmap? = null
+        val computed = try {
+            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MAX_SAMPLE_DIM_PX,
+                    MAX_SAMPLE_DIM_PX,
+                ) ?: retriever.getFrameAtTime(0L)
+            } else {
+                retriever.getFrameAtTime(0L)
+            }
+            frame?.let { computeTopHalfLuminance(it, fallback = safeFallback) }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            frame?.let { if (!it.isRecycled) it.recycle() }
+        }
+        if (computed == null) return null
         synchronized(skyLuminanceCacheLock) {
             skyLuminanceCache[cacheKey] = computed
         }
@@ -230,38 +329,23 @@ object TopLuminanceWeatherRules {
         fallback: Float = DEFAULT_TOP_LUMINANCE,
     ): Float {
         val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
-        val file = File(path)
+        val normalizedPath = normalizeLocalPath(path) ?: return safeFallback
+        val file = File(normalizedPath)
         if (!file.exists() || !file.isFile) return safeFallback
-        val cacheKey = buildSkyCacheKey(KEY_PREFIX_VIDEO, path, file)
+        val cacheKey = buildSkyCacheKey(KEY_PREFIX_VIDEO, normalizedPath, file)
         synchronized(skyLuminanceCacheLock) {
             skyLuminanceCache[cacheKey]?.let { return it }
         }
         val retriever = MediaMetadataRetriever()
-        var frame: Bitmap? = null
         val computed = try {
-            retriever.setDataSource(path)
-            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(
-                    0L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    MAX_SAMPLE_DIM_PX,
-                    MAX_SAMPLE_DIM_PX,
-                ) ?: retriever.getFrameAtTime(0L)
-            } else {
-                retriever.getFrameAtTime(0L)
-            }
-            frame?.let { computeTopHalfLuminance(it, fallback = safeFallback) }
+            retriever.setDataSource(normalizedPath)
+            computeAndCacheVideoSkyLuminance(normalizedPath, retriever, fallback = safeFallback)
         } catch (_: Throwable) {
             null
         } finally {
-            frame?.let { if (!it.isRecycled) it.recycle() }
             runCatching { retriever.release() }
         }
-        if (computed == null) return safeFallback
-        synchronized(skyLuminanceCacheLock) {
-            skyLuminanceCache[cacheKey] = computed
-        }
-        return computed
+        return computed ?: safeFallback
     }
 
     /**
@@ -280,16 +364,15 @@ object TopLuminanceWeatherRules {
             DEFAULT_TOP_LUMINANCE
         }
         val specCached = spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-        val effectiveFallback = specCached ?: safeFallback
         when (spec.kind) {
             WallpaperKind.DARK_GRADIENT -> DARK_GRADIENT_SKY_LUMINANCE
             WallpaperKind.SYSTEM -> safeFallback
             WallpaperKind.PHOTO -> {
-                val path = spec.mediaPath
-                if (!path.isNullOrBlank()) {
-                    samplePhotoSkyLuminance(path = path, fallback = effectiveFallback)
+                val path = normalizeLocalPath(spec.mediaPath)
+                if (path != null) {
+                    samplePhotoSkyLuminance(path = path, fallback = specCached ?: safeFallback)
                 } else {
-                    effectiveFallback
+                    specCached ?: safeFallback
                 }
             }
             WallpaperKind.VIDEO -> {
@@ -298,14 +381,35 @@ object TopLuminanceWeatherRules {
                     preferredPath = spec.mediaPath,
                     allowPoolFallback = spec.tracksHubSource,
                 )
-                if (videoPath != null) {
-                    sampleVideoSkyLuminance(path = videoPath, fallback = effectiveFallback)
+                val normalizedSpecPath = normalizeLocalPath(spec.mediaPath)
+                val matchedFallback = if (videoPath == null || videoPath == normalizedSpecPath) {
+                    specCached ?: safeFallback
                 } else {
-                    effectiveFallback
+                    safeFallback
+                }
+                if (videoPath != null) {
+                    sampleVideoSkyLuminance(path = videoPath, fallback = matchedFallback)
+                } else {
+                    matchedFallback
                 }
             }
-            else -> effectiveFallback
+            else -> specCached ?: safeFallback
         }
+    }
+
+    internal fun normalizeLocalPath(rawPath: String?): String? {
+        if (rawPath.isNullOrBlank()) return null
+        if (rawPath.startsWith("content://", ignoreCase = true) ||
+            rawPath.startsWith("android.resource://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val normalized = if (rawPath.startsWith("file://", ignoreCase = true)) {
+            runCatching { android.net.Uri.parse(rawPath).path }.getOrNull() ?: return null
+        } else {
+            rawPath
+        }
+        return normalized.takeIf { it.isNotBlank() }
     }
 
     private fun buildSkyCacheKey(prefix: String, path: String, file: File): String =

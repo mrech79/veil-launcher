@@ -53,6 +53,9 @@ class WallpaperLuminanceSampler {
     @Volatile
     private var fallbackLuminance: Float = DEFAULT_DARK_LUMINANCE
 
+    @Volatile
+    private var cachedSkyLuminance: Float? = null
+
     var revision by mutableIntStateOf(0)
         private set
 
@@ -64,10 +67,16 @@ class WallpaperLuminanceSampler {
         private set
 
     constructor(context: Context) {
-        this.context = context.applicationContext
-        val fallback = readWallpaperColorsLuminance(this.context)
+        val appContext = context.applicationContext
+        this.context = appContext
+        val fallback = readWallpaperColorsLuminance(appContext)
+        val config = runCatching { WallpaperConfigStore.read(appContext) }.getOrNull()
+        val persistedSky = config?.let {
+            TopLuminanceWeatherRules.resolveCachedSkyLuminance(it.home, it.hubState)
+        }
         this.fallbackLuminance = fallback
-        this.topSkyLuminance = fallback
+        this.cachedSkyLuminance = persistedSky
+        this.topSkyLuminance = persistedSky ?: fallback
     }
 
     /**
@@ -80,7 +89,9 @@ class WallpaperLuminanceSampler {
         this.context = null
         this.sampledBitmap = testBitmap
         this.fallbackLuminance = fallbackLuminance.coerceIn(0f, 1f)
-        this.topSkyLuminance = sampleTop40Luminance()
+        val initialSky = sampleTop40Luminance()
+        this.cachedSkyLuminance = initialSky
+        this.topSkyLuminance = initialSky
     }
 
     val hasSampledBitmap: Boolean
@@ -101,13 +112,14 @@ class WallpaperLuminanceSampler {
         val previous: Bitmap?
         synchronized(bitmapLock) {
             previous = sampledBitmap
-            sampledBitmap = result.first
-            fallbackLuminance = result.second
+            sampledBitmap = result.bitmap
+            fallbackLuminance = result.fallbackLuminance
+            cachedSkyLuminance = result.skyLuminance
         }
-        if (previous != null && previous !== result.first && !previous.isRecycled) {
+        if (previous != null && previous !== result.bitmap && !previous.isRecycled) {
             previous.recycle()
         }
-        topSkyLuminance = sampleTop40Luminance()
+        topSkyLuminance = result.skyLuminance
         revision++
         return sampleTopCenterLuminance()
     }
@@ -130,17 +142,19 @@ class WallpaperLuminanceSampler {
 
     /**
      * Computes average relative luminance (`0f..1f`) strictly from the top 40% of the active
-     * wallpaper bitmap, falling back to [fallbackLuminance] when no bitmap is available.
+     * wallpaper bitmap, returning the cached `skyLuminance` before falling back to
+     * [fallbackLuminance] when no bitmap is currently resident in memory.
      */
     fun sampleTop40Luminance(): Float {
         val bitmap = sampledBitmap
         if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return fallbackLuminance
+            return cachedSkyLuminance ?: fallbackLuminance
         }
+        val fallback = cachedSkyLuminance ?: fallbackLuminance
         return TopLuminanceWeatherRules.computeTopHalfLuminance(
             bitmap = bitmap,
             topFraction = TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION,
-            fallback = fallbackLuminance,
+            fallback = fallback,
         )
     }
 
@@ -334,12 +348,19 @@ class WallpaperLuminanceSampler {
         return if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else fallbackLuminance
     }
 
-    private fun loadDownsampledWallpaper(ctx: Context): Pair<Bitmap?, Float> {
+    private data class LoadedWallpaper(
+        val bitmap: Bitmap?,
+        val fallbackLuminance: Float,
+        val skyLuminance: Float,
+    )
+
+    private fun loadDownsampledWallpaper(ctx: Context): LoadedWallpaper {
         val config = WallpaperConfigStore.read(ctx)
         val homeSpec = config.home
+        val cachedSpecSky = TopLuminanceWeatherRules.resolveCachedSkyLuminance(homeSpec, config.hubState)
         when (homeSpec.kind) {
             WallpaperKind.PHOTO -> {
-                val path = homeSpec.mediaPath
+                val path = TopLuminanceWeatherRules.normalizeLocalPath(homeSpec.mediaPath)
                 if (path != null) {
                     val customBmp = runCatching {
                         WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLED_DIMENSION_PX)
@@ -347,7 +368,11 @@ class WallpaperLuminanceSampler {
                     if (customBmp != null) {
                         val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(customBmp)
                         TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, path, skyLuma)
-                        return customBmp to sampleFullBitmapLuminance(customBmp)
+                        return LoadedWallpaper(
+                            bitmap = customBmp,
+                            fallbackLuminance = sampleFullBitmapLuminance(customBmp),
+                            skyLuminance = skyLuma,
+                        )
                     }
                 }
             }
@@ -359,49 +384,92 @@ class WallpaperLuminanceSampler {
                     allowPoolFallback = homeSpec.tracksHubSource,
                 )
                 if (videoPath != null) {
-                    val frameBmp = extractCompactVideoFrame(videoPath)
-                    if (frameBmp != null) {
-                        val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(frameBmp)
+                    val extracted = extractCompactVideoFrame(videoPath)
+                    if (extracted != null) {
+                        val (frameBmp, skyLuma) = extracted
                         TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, videoPath, skyLuma)
-                        return frameBmp to sampleFullBitmapLuminance(frameBmp)
+                        return LoadedWallpaper(
+                            bitmap = frameBmp,
+                            fallbackLuminance = sampleFullBitmapLuminance(frameBmp),
+                            skyLuminance = skyLuma,
+                        )
                     }
+                }
+                if (cachedSpecSky != null) {
+                    return LoadedWallpaper(
+                        bitmap = null,
+                        fallbackLuminance = cachedSpecSky,
+                        skyLuminance = cachedSpecSky,
+                    )
                 }
             }
 
             WallpaperKind.DARK_GRADIENT -> {
-                return null to TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
+                val darkLuma = TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
+                return LoadedWallpaper(
+                    bitmap = null,
+                    fallbackLuminance = darkLuma,
+                    skyLuminance = darkLuma,
+                )
             }
 
             else -> Unit
         }
 
         val wm = runCatching { WallpaperManager.getInstance(ctx) }.getOrNull()
-            ?: return null to DEFAULT_DARK_LUMINANCE
+            ?: return LoadedWallpaper(
+                bitmap = null,
+                fallbackLuminance = cachedSpecSky ?: DEFAULT_DARK_LUMINANCE,
+                skyLuminance = cachedSpecSky ?: DEFAULT_DARK_LUMINANCE,
+            )
         val colorsFallback = readWallpaperColorsLuminanceFromManager(wm)
+        val fallbackSky = cachedSpecSky ?: colorsFallback
 
-        // Live wallpapers do not expose a static backing bitmap cleanly; fall back to WallpaperColors
+        // Live wallpapers do not expose a static backing bitmap cleanly; use cached skyLuminance or WallpaperColors.
         val isLiveWallpaper = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
         if (isLiveWallpaper) {
-            return null to colorsFallback
+            return LoadedWallpaper(
+                bitmap = null,
+                fallbackLuminance = fallbackSky,
+                skyLuminance = fallbackSky,
+            )
         }
 
         val drawable = runCatching {
             wm.peekDrawable() ?: wm.drawable
-        }.getOrNull() ?: return null to colorsFallback
+        }.getOrNull() ?: return LoadedWallpaper(
+            bitmap = null,
+            fallbackLuminance = fallbackSky,
+            skyLuminance = fallbackSky,
+        )
 
         val compactBitmap = runCatching {
             drawableToCompactBitmap(drawable, MAX_SAMPLED_DIMENSION_PX)
-        }.getOrNull() ?: return null to colorsFallback
+        }.getOrNull() ?: return LoadedWallpaper(
+            bitmap = null,
+            fallbackLuminance = fallbackSky,
+            skyLuminance = fallbackSky,
+        )
 
         val effectiveFallback = sampleFullBitmapLuminance(compactBitmap)
-        return compactBitmap to effectiveFallback
+        val skyLuma = cachedSpecSky ?: TopLuminanceWeatherRules.computeTopHalfLuminance(
+            bitmap = compactBitmap,
+            topFraction = TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION,
+            fallback = effectiveFallback,
+        )
+        return LoadedWallpaper(
+            bitmap = compactBitmap,
+            fallbackLuminance = effectiveFallback,
+            skyLuminance = skyLuma,
+        )
     }
 
-    private fun extractCompactVideoFrame(videoPath: String): Bitmap? {
+    private fun extractCompactVideoFrame(videoPath: String): Pair<Bitmap, Float>? {
         val retriever = MediaMetadataRetriever()
+        var frame: Bitmap? = null
         return try {
             retriever.setDataSource(videoPath)
-            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 retriever.getScaledFrameAtTime(
                     0L,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
@@ -411,6 +479,8 @@ class WallpaperLuminanceSampler {
             } else {
                 retriever.getFrameAtTime(0L)
             } ?: return null
+            // Compute top-40% skyLuminance prior to RGB_565 down-conversion to avoid dark-scene quantization drift.
+            val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(frame)
             val scale = minOf(
                 1f,
                 MAX_SAMPLED_DIMENSION_PX.toFloat() / max(frame.width, frame.height).toFloat(),
@@ -423,17 +493,19 @@ class WallpaperLuminanceSampler {
                 frame
             }
             if (scaled !== frame && !frame.isRecycled) frame.recycle()
+            frame = null
             if (scaled.config != Bitmap.Config.RGB_565) {
                 val rgb565 = runCatching { scaled.copy(Bitmap.Config.RGB_565, false) }.getOrNull()
                 if (rgb565 != null) {
                     if (!scaled.isRecycled) scaled.recycle()
-                    return rgb565
+                    return rgb565 to skyLuma
                 }
             }
-            scaled
+            scaled to skyLuma
         } catch (_: Throwable) {
             null
         } finally {
+            frame?.let { if (!it.isRecycled) it.recycle() }
             runCatching { retriever.release() }
         }
     }

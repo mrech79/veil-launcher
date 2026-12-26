@@ -1007,6 +1007,7 @@ object WallpaperMediaManager {
     ): PendingWallpaperDraft = withContext(Dispatchers.IO) {
         var dimsLabel: String? = null
         var durationLabel: String? = null
+        var skyLuminance: Float? = TopLuminanceWeatherRules.getCachedSkyLuminance(WallpaperKind.VIDEO, mediaPath)
         val retriever = MediaMetadataRetriever()
         runCatching {
             retriever.setDataSource(mediaPath)
@@ -1020,6 +1021,9 @@ object WallpaperMediaManager {
             if (durMs != null && durMs > 0L) {
                 durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
             }
+            if (skyLuminance == null) {
+                skyLuminance = TopLuminanceWeatherRules.computeAndCacheVideoSkyLuminance(mediaPath, retriever)
+            }
             Log.i(
                 VIDEO_DIAG_TAG,
                 "buildVideoDraftFromPath: file=${File(mediaPath).name} bytes=${File(mediaPath).length()} durationMs=${durMs ?: -1L} size=${dimsLabel ?: "unknown"}",
@@ -1027,7 +1031,6 @@ object WallpaperMediaManager {
         }.also {
             runCatching { retriever.release() }
         }
-        val skyLuminance = TopLuminanceWeatherRules.sampleVideoSkyLuminance(mediaPath)
         PendingWallpaperDraft(
             kind = WallpaperKind.VIDEO,
             mediaPath = mediaPath,
@@ -1193,6 +1196,9 @@ object WallpaperMediaManager {
             WallpaperKind.VIDEO -> {
                 val resolvedVideoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
                     ?: draft.mediaPath?.let { TopLuminanceWeatherRules.sampleVideoSkyLuminance(it) }
+                if (resolvedVideoSky != null) {
+                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, draft.mediaPath, resolvedVideoSky)
+                }
                 WallpaperSlotSpec(
                     kind = WallpaperKind.VIDEO,
                     mediaPath = draft.mediaPath,
@@ -1693,10 +1699,12 @@ object WallpaperMediaManager {
             null
         } ?: return null
         val formatted = formatBitmapForWallpaper(rawBmp, targetW, targetH, WallpaperFitMode.COVER)
+        val skyLuminance = TopLuminanceWeatherRules.computeTopHalfLuminance(formatted)
         val out = File(wallpapersDir(context), "home_snapshot_${UUID.randomUUID()}.jpg")
         FileOutputStream(out).use { fos ->
             formatted.compress(Bitmap.CompressFormat.JPEG, 92, fos)
         }
+        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, out.absolutePath, skyLuminance)
         formatted.recycle()
         return WallpaperSlotSpec(
             kind = WallpaperKind.PHOTO,
@@ -1704,6 +1712,7 @@ object WallpaperMediaManager {
             displayName = "Previous Home Wallpaper",
             fitMode = WallpaperFitMode.COVER,
             updatedAtMs = System.currentTimeMillis(),
+            skyLuminance = skyLuminance,
         )
     }
 
