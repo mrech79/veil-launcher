@@ -21,9 +21,10 @@ import kotlin.math.sin
  * in [com.example.ui.components.DynamicWeatherOverlay] and [RainStormBehindGlassCanvas].
  *
  * - On Android 13+ (API 33+) with a hardware-accelerated canvas, evaluates a single parameterized
- *   AGSL [RuntimeShader] featuring domain-warped multi-octave billow FBM, directional
- *   self-shadowing, organic undulating lower-edge erosion, internal Storm lightning underside
- *   illumination, and a smooth `uSkyLuminance`-adaptive contrast curve across `0.35..0.65`.
+ *   AGSL [RuntimeShader] featuring dual-layer out-of-phase billow/deck FBM, per-state minimum
+ *   coverage floors, directional self-shadowing, organic undulating lower-edge erosion, internal
+ *   Storm lightning underside illumination, and a smooth `uSkyLuminance`-adaptive contrast curve
+ *   across `0.35..0.65`.
  * - On API < 33 or software canvases, falls back cleanly to a sculpted multi-lobe Canvas renderer
  *   calibrated to the same `uSkyLuminance` contrast curve, coverage, and feathering targets.
  */
@@ -157,7 +158,9 @@ object VolumetricCloudShader {
             float2 baseP = p * baseScale + float2(seedOffset * 3.7, seedOffset * 1.9);
 
             // Gentle, continuous parallax drift + subtle internal billowing evolution.
+            // Background deck drifts ~2.6x slower than foreground billows so layers stay out of phase.
             // Storm clouds drift +50% faster than standard Overcast without altering Cloudy/Overcast.
+            float driftDeck = time * mix(mix(0.014, 0.019, ov), 0.028, storm);
             float driftFar = time * mix(mix(0.021, 0.030, ov), 0.045, storm);
             float driftMain = time * mix(mix(0.036, 0.051, ov), 0.0765, storm);
             float morph = time * mix(0.00975, 0.014625, storm);
@@ -170,10 +173,14 @@ object VolumetricCloudShader {
             float2 warpedP = baseP + (warp - 0.5) * mix(mix(0.76, 0.88, ov), 0.94, storm);
             float2 driftingP = warpedP + float2(-driftMain, 0.0);
 
-            // Multi-scale primary sculpted billows, far backing canopy, and macro open-sky pockets.
+            // Foreground sculpted billows + lightweight out-of-phase 3-octave background cloud deck
+            // (replaces the old low-frequency macroOpen/cFar pair to eliminate sky-wide dead zones
+            // while lowering total octave cost per pixel).
             float cMain = billowFbm5(driftingP);
-            float cFar = smoothFbm3(baseP * 0.64 + float2(-driftFar * 0.88 + 11.7, 2.5));
-            float macroOpen = smoothFbm3(baseP * float2(0.42, 0.58) + float2(-driftFar * 0.52 + 7.3, 0.6));
+            float2 deckScale = mix(mix(float2(1.02, 1.16), float2(0.95, 1.15), ov), float2(0.92, 1.12), storm);
+            float2 deckWarp = (warp - 0.5) * mix(mix(0.28, 0.34, ov), 0.38, storm);
+            float2 deckP = baseP * deckScale + deckWarp + float2(-driftDeck + 23.7 + seedOffset * 1.9, 11.4 + morph * 0.45);
+            float cDeck = smoothFbm3(deckP);
             float fineWisp = vnoise(driftingP * 3.8 + float2(-driftMain * 0.6, 4.1));
 
             // Undulating lower cloud silhouette prevents any horizontal cutoff or stripe band.
@@ -184,24 +191,45 @@ object VolumetricCloudShader {
             float outerMask = 1.0 - smoothstep(outerStart, outerEnd, y);
             float env = vertMask * outerMask;
 
-            // Combine scales:
-            // - Cloudy carves crisp open-sky pockets between distinct drifting wisps.
-            // - Overcast softens into a broader continuous luminous mist veil across the top third.
-            // - Storm rebuilds deeper billowing contrast above the rain/lightning.
-            float cloudyField = cMain * 0.62 + cFar * 0.10 + macroOpen * 0.30 + (fineWisp - 0.5) * 0.11 - 0.105;
-            float overcastField = cMain * 0.48 + cFar * 0.28 + macroOpen * 0.24 + (fineWisp - 0.5) * 0.06 + 0.025;
-            float stormField = cMain * 0.64 + cFar * 0.18 + macroOpen * 0.20 + (fineWisp - 0.5) * 0.09 - 0.015;
-            float rawField = mix(mix(cloudyField, overcastField, ov), stormField, storm);
+            // Foreground billow field:
+            // - Cloudy carves distinct drifting clouds with open-sky breathing room.
+            // - Overcast rolls fuller soft billows above the continuous mist veil.
+            // - Storm maintains deep brooding billowing contrast above rain and lightning.
+            float cloudyFgField = cMain * 0.82 + cDeck * 0.14 + (fineWisp - 0.5) * 0.10 - 0.035;
+            float overcastFgField = cMain * 0.72 + cDeck * 0.28 + (fineWisp - 0.5) * 0.06 + 0.045;
+            float stormFgField = cMain * 0.78 + cDeck * 0.22 + (fineWisp - 0.5) * 0.08 + 0.030;
+            float rawFgField = mix(mix(cloudyFgField, overcastFgField, ov), stormFgField, storm);
 
             // Light top anchor keeps Overcast cohesive across the top third while Cloudy stays wispy.
             float topAnchor = (1.0 - smoothstep(0.0, mix(mix(0.11, 0.24, ov), 0.26, storm), y)) * mix(mix(0.01, 0.135, ov), 0.095, storm);
             // Erode density downward into frayed wispy tendrils before fading completely.
-            float erode = (1.0 - env) * mix(mix(0.38, 0.34, ov), 0.44, storm);
-            float field = rawField + topAnchor - erode;
+            float erode = (1.0 - env) * mix(mix(0.36, 0.32, ov), 0.40, storm);
+            float fgField = rawFgField + topAnchor - erode;
 
-            float loThresh = mix(mix(0.460, 0.240, ov), 0.330, storm);
-            float hiThresh = mix(mix(0.780, 0.800, ov), 0.770, storm);
-            float density = smoothstep(loThresh, hiThresh, field) * smoothstep(0.0, 0.28, env);
+            float loThresh = mix(mix(0.375, 0.255, ov), 0.280, storm);
+            float hiThresh = mix(mix(0.750, 0.740, ov), 0.720, storm);
+            float fgDensity = smoothstep(loThresh, hiThresh, fgField);
+
+            // Out-of-phase background deck density fills gaps in the foreground billows.
+            float deckErode = (1.0 - env) * mix(mix(0.32, 0.26, ov), 0.30, storm);
+            float deckField = cDeck + topAnchor * 0.65 - deckErode;
+            float deckLo = mix(mix(0.39, 0.26, ov), 0.24, storm);
+            float deckHi = mix(mix(0.78, 0.72, ov), 0.68, storm);
+            float deckWeight = mix(mix(0.68, 0.78, ov), 0.86, storm);
+            float deckDensity = smoothstep(deckLo, deckHi, deckField) * deckWeight;
+
+            // Union blend stacks translucent layers organically without harsh clipping.
+            float combinedDensity = 1.0 - (1.0 - fgDensity) * (1.0 - deckDensity);
+
+            // Per-state minimum coverage floor applied BEFORE vertical fade so lower sky stays crisp:
+            // - Cloudy: 0.0 (relies on dual out-of-phase layers to avoid blanketing 100% of the sky).
+            // - Overcast: ~0.27–0.33 continuous semi-translucent base veil modulated subtly by cDeck.
+            // - Storm: ~0.45–0.55 heavier continuous brooding deck.
+            float baseFloor = mix(mix(0.0, 0.30, ov), 0.50, storm);
+            float stateFloor = baseFloor * mix(0.90, 1.10, cDeck);
+            float envMask = smoothstep(0.0, 0.32, env);
+            float density = max(combinedDensity, stateFloor) * envMask;
+            float billowDensity = combinedDensity * envMask;
 
             // Smooth adaptive contrast curve driven by cached uSkyLuminance:
             // - Dark wallpapers (< 0.35): lightMix = 0.0 (moonlit silver-white crests, luminous edges,
@@ -219,12 +247,13 @@ object VolumetricCloudShader {
             float cLight2 = billowFbm3(driftingP + lightStep * 2.15);
             float slope = (cMain - cLight1) * 2.75 + (cMain - cLight2) * 1.15;
 
-            float lit = clamp(0.47 + slope + (0.28 - y) * 0.42, 0.0, 1.0);
+            float lit = clamp(0.47 + slope + (0.28 - y) * 0.42 + (cDeck - 0.5) * 0.14 * max(ov, storm), 0.0, 1.0);
             float bellyShadow = smoothstep(0.18, 0.86, density) * (1.0 - smoothstep(0.24, 0.74, lit));
-            float rimGleam = smoothstep(0.50, 0.88, lit) * smoothstep(0.05, 0.56, density);
-            float riftEdge = smoothstep(0.14, 0.50, density) * (1.0 - smoothstep(0.50, 0.86, density)) * smoothstep(0.32, 0.82, lit);
+            // Drive edge rims/contours from billowDensity so base floors stay soft under rolling crests.
+            float rimGleam = smoothstep(0.50, 0.88, lit) * smoothstep(0.05, 0.56, billowDensity);
+            float riftEdge = smoothstep(0.14, 0.50, billowDensity) * (1.0 - smoothstep(0.50, 0.86, billowDensity)) * smoothstep(0.32, 0.82, lit);
             // Edge contour band lets dark-sky clouds read sharply while keeping dense cores translucent.
-            float edgeContour = smoothstep(0.06, 0.32, density) * (1.0 - smoothstep(0.44, 0.88, density));
+            float edgeContour = smoothstep(0.06, 0.32, billowDensity) * (1.0 - smoothstep(0.44, 0.88, billowDensity));
 
             // Cloudy palette:
             // Dark sky -> moonlit silver-white crests with cool slate translucent body.
@@ -286,7 +315,7 @@ object VolumetricCloudShader {
                 float sunSide = 0.52 + 0.48 * exp(-pow((uv.x - sunX) * 1.15, 2.0));
 
                 float coreProtect = 1.0 - smoothstep(0.40, 0.80, density);
-                float edgeBand = smoothstep(0.04, 0.28, density) * coreProtect;
+                float edgeBand = smoothstep(0.04, 0.28, billowDensity) * coreProtect;
 
                 float rimMask = clamp(
                     (lowerBand * 0.95 + edgeBand * 0.58 + riftEdge * 0.52 * coreProtect + undersideSlope * 0.42 * coreProtect) * sunSide,
@@ -319,21 +348,17 @@ object VolumetricCloudShader {
                 mix(0.58, 0.56, lightMix)
             );
 
-            // Overcast adds a delicate top-third silver-gray mist veil even across softer pockets.
-            float overcastVeil = env * mix(0.19, 0.12, lightMix) * mix(0.68, 1.0, smoothstep(0.18, 0.84, cFar));
+            // Overcast and Storm derive their continuous presence directly from the floored dual-layer
+            // density field (no stacked single-layer veil/backing patches).
             float overcastOpacity = clamp(
-                mix(0.44, 0.50, lightMix) * density * interiorBreath
-                    + darkEdgeLift * 0.42
-                    + overcastVeil * (1.0 - density * 0.62),
+                mix(0.58, 0.50, lightMix) * density * interiorBreath + darkEdgeLift * 0.42,
                 0.0,
                 mix(0.54, 0.52, lightMix)
             );
 
-            float stormBacking = env * mix(0.14, 0.11, lightMix) * smoothstep(0.20, 0.82, cFar);
             float stormOpacity = clamp(
-                mix(0.52, 0.58, lightMix) * density * mix(1.0 - 0.24 * smoothstep(0.56, 0.95, density), 1.0, lightMix)
-                    + darkEdgeLift * 0.72
-                    + stormBacking * (1.0 - density * 0.60),
+                mix(0.56, 0.58, lightMix) * density * mix(1.0 - 0.24 * smoothstep(0.56, 0.95, density), 1.0, lightMix)
+                    + darkEdgeLift * 0.72,
                 0.0,
                 mix(0.64, 0.60, lightMix)
             );
