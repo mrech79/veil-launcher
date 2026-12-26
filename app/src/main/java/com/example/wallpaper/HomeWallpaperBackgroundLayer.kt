@@ -1,14 +1,34 @@
 package com.example.wallpaper
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import android.view.TextureView
+import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -44,9 +64,11 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.service.VeilWallpaperService
+import com.example.ui.ScreenInteractiveMonitor
 import com.example.ui.rememberIsForegroundInteractive
 import java.io.File
-import java.io.FileInputStream
+import java.util.ArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -516,22 +538,115 @@ fun rememberEffectiveWallpaperBrightness(
     return TopLuminanceWeatherRules.applyAdaptiveNightDimming(baseBrightness, nightStrength)
 }
 
+@OptIn(UnstableApi::class)
+internal fun resolveWallpaperVideoScalingMode(fitMode: String): Int =
+    if (fitMode == WallpaperFitMode.CONTAIN) {
+        C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+    } else {
+        C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+    }
+
+/**
+ * Builds a strictly silent Media3 [ExoPlayer] for live video wallpapers.
+ *
+ * Audio is eliminated at every layer so Android never instantiates an AudioTrack,
+ * binds AudioFlinger, requests audio focus, or holds an `AudioMix` partial wakelock:
+ * - No audio renderer or audio sink is constructed by the [DefaultRenderersFactory].
+ * - `C.TRACK_TYPE_AUDIO` is disabled in [ExoPlayer.getTrackSelectionParameters].
+ * - Audio focus handling is disabled (`handleAudioFocus = false`).
+ * - ExoPlayer wake locks are disabled (`C.WAKE_MODE_NONE`).
+ */
+@OptIn(UnstableApi::class)
+internal fun buildSilentWallpaperExoPlayer(
+    context: Context,
+    fitMode: String,
+    looper: Looper = Looper.getMainLooper(),
+): ExoPlayer {
+    val appContext = context.applicationContext
+    val videoOnlyRenderersFactory = object : DefaultRenderersFactory(appContext) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+        ): AudioSink? = null
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>,
+        ) = Unit
+
+        override fun buildTextRenderers(
+            context: Context,
+            output: TextOutput,
+            outputLooper: Looper,
+            extensionRendererMode: Int,
+            out: ArrayList<Renderer>,
+        ) = Unit
+
+        override fun buildMetadataRenderers(
+            context: Context,
+            output: MetadataOutput,
+            outputLooper: Looper,
+            extensionRendererMode: Int,
+            out: ArrayList<Renderer>,
+        ) = Unit
+
+        override fun buildCameraMotionRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            out: ArrayList<Renderer>,
+        ) = Unit
+    }
+
+    return ExoPlayer.Builder(appContext, videoOnlyRenderersFactory)
+        .setLooper(looper)
+        .setWakeMode(C.WAKE_MODE_NONE)
+        .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+        .build()
+        .apply {
+            trackSelectionParameters = trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+            repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = resolveWallpaperVideoScalingMode(fitMode)
+            playWhenReady = false
+        }
+}
+
+@OptIn(UnstableApi::class)
 private class VideoPreviewController(
+    context: Context,
     private val videoPath: String,
+    private var fitMode: String,
 ) {
+    private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var mediaPlayer: MediaPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
     private var videoSurface: Surface? = null
     var textureView: TextureView? = null
-    private var isPrepared = false
     private var isDisposed = false
     private var generation = 0
     private var retryCount = 0
     private var retryRunnable: Runnable? = null
+    private var claimedServiceOcclusion = false
 
     var onVideoSizeChanged: ((Int, Int) -> Unit)? = null
     var onFatalError: (() -> Unit)? = null
-    var shouldPlayProvider: () -> Boolean = { true }
+    var shouldPlayProvider: () -> Boolean = { false }
+
+    fun updateFitMode(nextFitMode: String) {
+        fitMode = nextFitMode
+        runOnMain {
+            exoPlayer?.videoScalingMode = resolveWallpaperVideoScalingMode(nextFitMode)
+        }
+    }
 
     fun onSurfaceAvailable(surfaceTexture: SurfaceTexture) {
         if (isDisposed) return
@@ -540,36 +655,84 @@ private class VideoPreviewController(
         releaseSurfaceOnly()
         videoSurface = Surface(surfaceTexture)
         retryCount = 0
-        preparePlayer()
+        if (shouldPlayProvider()) {
+            preparePlayer()
+        }
     }
 
     fun onSurfaceDestroyed() {
         cancelRetry()
+        setServiceOcclusion(false)
         releasePlayerOnly()
         releaseSurfaceOnly()
     }
 
-    fun syncPlayback(shouldPlay: Boolean) {
-        if (isDisposed || !isPrepared) return
-        val mp = mediaPlayer ?: return
-        runCatching {
-            if (!mp.isLooping) mp.isLooping = true
-            mp.setVolume(0f, 0f)
-            if (shouldPlay && !mp.isPlaying) {
-                mp.start()
-            } else if (!shouldPlay && mp.isPlaying) {
-                mp.pause()
+    fun pauseImmediately() {
+        if (isDisposed) return
+        cancelRetry()
+        setServiceOcclusion(false)
+        runOnMain {
+            val player = exoPlayer ?: return@runOnMain
+            runCatching {
+                player.playWhenReady = false
+                player.pause()
             }
-        }.onFailure { throwable ->
-            Log.e(VIDEO_LOG_TAG, "LoopingVideoSurface syncPlayback failed for path=$videoPath", throwable)
-            releasePlayerOnly()
-            scheduleRetry()
+        }
+    }
+
+    fun stopForBackground() {
+        if (isDisposed) return
+        cancelRetry()
+        setServiceOcclusion(false)
+        runOnMain {
+            val player = exoPlayer ?: return@runOnMain
+            runCatching {
+                player.playWhenReady = false
+                player.pause()
+                player.stop()
+            }
+        }
+    }
+
+    fun syncPlayback(shouldPlay: Boolean) {
+        if (isDisposed) return
+        if (!shouldPlay) {
+            pauseImmediately()
+            return
+        }
+        val surface = videoSurface?.takeIf { it.isValid } ?: return
+        runOnMain {
+            if (isDisposed || !shouldPlayProvider()) {
+                pauseImmediately()
+                return@runOnMain
+            }
+            val player = exoPlayer
+            if (player == null) {
+                preparePlayer()
+                return@runOnMain
+            }
+            setServiceOcclusion(true)
+            runCatching {
+                player.videoScalingMode = resolveWallpaperVideoScalingMode(fitMode)
+                player.setVideoSurface(surface)
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                }
+                player.playWhenReady = true
+                player.play()
+            }.onFailure { throwable ->
+                Log.e(VIDEO_LOG_TAG, "LoopingVideoSurface syncPlayback failed for path=$videoPath", throwable)
+                setServiceOcclusion(false)
+                releasePlayerOnly()
+                scheduleRetry()
+            }
         }
     }
 
     fun dispose() {
         isDisposed = true
         cancelRetry()
+        setServiceOcclusion(false)
         releasePlayerOnly()
         releaseSurfaceOnly()
         textureView = null
@@ -577,8 +740,14 @@ private class VideoPreviewController(
         onFatalError = null
     }
 
+    private fun setServiceOcclusion(active: Boolean) {
+        if (claimedServiceOcclusion == active) return
+        claimedServiceOcclusion = active
+        VeilWallpaperService.setComposeVideoActive(active)
+    }
+
     private fun preparePlayer() {
-        if (isDisposed) return
+        if (isDisposed || !shouldPlayProvider()) return
         val surface = videoSurface?.takeIf { it.isValid } ?: return
         val file = File(videoPath)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
@@ -590,85 +759,77 @@ private class VideoPreviewController(
         cancelRetry()
         releasePlayerOnly()
         val token = ++generation
-        val player = MediaPlayer()
-        mediaPlayer = player
-        isPrepared = false
+        val player = runCatching {
+            buildSilentWallpaperExoPlayer(
+                context = appContext,
+                fitMode = fitMode,
+                looper = Looper.getMainLooper(),
+            )
+        }.getOrElse { throwable ->
+            Log.e(VIDEO_LOG_TAG, "LoopingVideoSurface failed to build ExoPlayer: path=$videoPath", throwable)
+            scheduleRetry()
+            return
+        }
+        exoPlayer = player
 
-        runCatching {
-            player.setSurface(surface)
-            FileInputStream(file).use { fis ->
-                player.setDataSource(fis.fd)
-            }
-            player.isLooping = true
-            player.setVolume(0f, 0f)
-            player.setOnVideoSizeChangedListener { _, w, h ->
-                if (token == generation && !isDisposed) {
-                    onVideoSizeChanged?.invoke(w, h)
+        player.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (token == generation && !isDisposed && videoSize.width > 0 && videoSize.height > 0) {
+                    onVideoSizeChanged?.invoke(videoSize.width, videoSize.height)
                 }
             }
-            player.setOnInfoListener { infoPlayer, what, extra ->
-                if (token == generation && !isDisposed && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+
+            override fun onRenderedFirstFrame() {
+                if (token == generation && !isDisposed) {
                     retryCount = 0
                     Log.i(
                         WallpaperMediaManager.VIDEO_DIAG_TAG,
-                        "LoopingVideoSurface renderingStart: file=${file.name} posMs=${runCatching { infoPlayer.currentPosition }.getOrDefault(-1)} durMs=${runCatching { infoPlayer.duration }.getOrDefault(-1)} isLooping=${runCatching { infoPlayer.isLooping }.getOrDefault(false)} extra=$extra",
+                        "LoopingVideoSurface firstFrame: file=${file.name} durMs=${player.duration}",
                     )
                 }
-                false
             }
-            player.setOnPreparedListener { prepared ->
-                if (token != generation || isDisposed) return@setOnPreparedListener
-                isPrepared = true
-                runCatching {
-                    if (!prepared.isLooping) prepared.isLooping = true
-                    prepared.setVolume(0f, 0f)
-                    Log.i(
-                        WallpaperMediaManager.VIDEO_DIAG_TAG,
-                        "LoopingVideoSurface prepared: file=${file.name} bytes=${file.length()} durationMs=${prepared.duration} size=${prepared.videoWidth}x${prepared.videoHeight} isLooping=${prepared.isLooping}",
-                    )
-                    onVideoSizeChanged?.invoke(prepared.videoWidth, prepared.videoHeight)
-                    if (shouldPlayProvider()) {
-                        prepared.start()
-                    } else {
-                        prepared.seekTo(1)
-                    }
-                }.onFailure { throwable ->
-                    Log.e(VIDEO_LOG_TAG, "LoopingVideoSurface start after prepare failed: path=$videoPath", throwable)
-                    releasePlayerOnly()
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (token != generation || isDisposed) return
+                Log.e(
+                    VIDEO_LOG_TAG,
+                    "LoopingVideoSurface ExoPlayer error: code=${error.errorCodeName} path=$videoPath retry=${retryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
+                    error,
+                )
+                setServiceOcclusion(false)
+                releasePlayerOnly()
+                if (shouldPlayProvider()) {
                     scheduleRetry()
                 }
             }
-            player.setOnCompletionListener { completed ->
-                if (token != generation || isDisposed) return@setOnCompletionListener
-                Log.w(
-                    WallpaperMediaManager.VIDEO_DIAG_TAG,
-                    "LoopingVideoSurface onCompletion fired unexpectedly (native looping active): file=${file.name} posMs=${runCatching { completed.currentPosition }.getOrDefault(-1)} durMs=${runCatching { completed.duration }.getOrDefault(-1)} isLooping=${runCatching { completed.isLooping }.getOrDefault(false)}",
-                )
+        })
+
+        runCatching {
+            player.setVideoSurface(surface)
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            val playNow = shouldPlayProvider()
+            setServiceOcclusion(playNow)
+            player.playWhenReady = playNow
+            player.prepare()
+            if (playNow) {
+                player.play()
+            } else {
+                player.pause()
             }
-            player.setOnErrorListener { _, what, extra ->
-                if (token != generation || isDisposed) return@setOnErrorListener true
-                Log.e(
-                    VIDEO_LOG_TAG,
-                    "LoopingVideoSurface MediaPlayer error: what=$what extra=$extra path=$videoPath retry=${retryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
-                )
-                releasePlayerOnly()
-                scheduleRetry()
-                true
-            }
-            player.prepareAsync()
         }.onFailure { throwable ->
             Log.e(
                 VIDEO_LOG_TAG,
-                "LoopingVideoSurface prepareAsync failed: path=$videoPath retry=${retryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
+                "LoopingVideoSurface prepare failed: path=$videoPath retry=${retryCount + 1}/$MAX_VIDEO_RETRY_ATTEMPTS",
                 throwable,
             )
+            setServiceOcclusion(false)
             releasePlayerOnly()
             scheduleRetry()
         }
     }
 
     private fun scheduleRetry() {
-        if (isDisposed || videoSurface?.isValid != true) return
+        if (isDisposed || videoSurface?.isValid != true || !shouldPlayProvider()) return
         cancelRetry()
         retryCount += 1
         if (retryCount > MAX_VIDEO_RETRY_ATTEMPTS) {
@@ -679,7 +840,7 @@ private class VideoPreviewController(
         val delayMs = (BASE_VIDEO_RETRY_DELAY_MS * retryCount).coerceAtMost(MAX_VIDEO_RETRY_DELAY_MS)
         val runnable = Runnable {
             retryRunnable = null
-            if (!isDisposed && videoSurface?.isValid == true && mediaPlayer == null) {
+            if (!isDisposed && videoSurface?.isValid == true && exoPlayer == null && shouldPlayProvider()) {
                 preparePlayer()
             }
         }
@@ -694,23 +855,29 @@ private class VideoPreviewController(
 
     private fun releasePlayerOnly() {
         generation += 1
-        isPrepared = false
-        val mp = mediaPlayer ?: return
-        mediaPlayer = null
-        runCatching { mp.setOnPreparedListener(null) }
-        runCatching { mp.setOnErrorListener(null) }
-        runCatching { mp.setOnCompletionListener(null) }
-        runCatching { mp.setOnVideoSizeChangedListener(null) }
-        runCatching { mp.setOnInfoListener(null) }
-        runCatching { if (mp.isPlaying) mp.stop() }
-        runCatching { mp.reset() }
-        runCatching { mp.release() }
+        val player = exoPlayer ?: return
+        exoPlayer = null
+        runOnMain {
+            runCatching { player.playWhenReady = false }
+            runCatching { player.pause() }
+            runCatching { player.stop() }
+            runCatching { player.clearVideoSurface() }
+            runCatching { player.release() }
+        }
     }
 
     private fun releaseSurfaceOnly() {
         val s = videoSurface ?: return
         videoSurface = null
         runCatching { s.release() }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 }
 
@@ -722,14 +889,23 @@ fun LoopingVideoSurface(
     onPlaybackError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val controller = remember(videoPath) { VideoPreviewController(videoPath) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val controller = remember(videoPath) { VideoPreviewController(context, videoPath, fitMode) }
     var videoWidth by remember(videoPath) { mutableIntStateOf(0) }
     var videoHeight by remember(videoPath) { mutableIntStateOf(0) }
     val latestFitMode by rememberUpdatedState(fitMode)
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
 
-    val isForegroundInteractive by rememberIsForegroundInteractive()
-    val effectiveIsPlaying = isPlaying && isForegroundInteractive
+    remember(context) {
+        ScreenInteractiveMonitor.ensureInitialized(context)
+        true
+    }
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsState()
+    val effectiveIsPlaying = isPlaying && isLifecycleResumed && isScreenInteractive
     val latestEffectiveIsPlaying by rememberUpdatedState(effectiveIsPlaying)
 
     fun applyTransform(tv: TextureView, activeFitMode: String) {
@@ -777,7 +953,42 @@ fun LoopingVideoSurface(
         }
     }
 
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleResumed = true
+                    ScreenInteractiveMonitor.ensureInitialized(context)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecycleResumed = false
+                    controller.pauseImmediately()
+                }
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> {
+                    isLifecycleResumed = false
+                    controller.stopForBackground()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (!isLifecycleResumed) {
+            controller.pauseImmediately()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isScreenInteractive, controller) {
+        if (!isScreenInteractive) {
+            controller.stopForBackground()
+        }
+    }
+
     LaunchedEffect(fitMode, videoWidth, videoHeight, controller) {
+        controller.updateFitMode(fitMode)
         controller.textureView?.let { applyTransform(it, fitMode) }
     }
 
