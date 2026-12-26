@@ -387,39 +387,58 @@ fun rememberActiveTopLuminance(
     hubState: WallpaperHubState? = null,
     weatherState: WeatherState = WeatherState.Loading,
 ): Float {
-    var rawTopLuminance by remember(spec.kind, spec.mediaPath, spec.updatedAtMs) {
+    val resolvedVideoPath = remember(
+        spec.kind,
+        spec.mediaPath,
+        spec.tracksHubSource,
+        hubState?.activeVideoPath,
+        hubState?.videoPoolPaths,
+    ) {
+        if (spec.kind == WallpaperKind.VIDEO) {
+            WallpaperMediaManager.resolveValidVideoPath(
+                hubState = hubState ?: WallpaperHubState(),
+                preferredPath = spec.mediaPath,
+                allowPoolFallback = spec.tracksHubSource,
+            )
+        } else {
+            null
+        }
+    }
+    val safeFallback = if (fallbackTopLuminance.isFinite()) {
+        fallbackTopLuminance.coerceIn(0f, 1f)
+    } else {
+        TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+    }
+    var rawTopLuminance by remember(
+        spec.kind,
+        spec.mediaPath,
+        spec.updatedAtMs,
+        spec.skyLuminance,
+        resolvedVideoPath,
+    ) {
         mutableFloatStateOf(
             when (spec.kind) {
-                WallpaperKind.DARK_GRADIENT -> 0.06f
-                WallpaperKind.SYSTEM -> fallbackTopLuminance.coerceIn(0f, 1f)
-                else -> fallbackTopLuminance.coerceIn(0f, 1f)
+                WallpaperKind.DARK_GRADIENT -> TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
+                WallpaperKind.SYSTEM -> safeFallback
+                else -> spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: safeFallback
             },
         )
     }
 
-    LaunchedEffect(spec.kind, spec.mediaPath, spec.updatedAtMs, fallbackTopLuminance) {
-        val computed = when (spec.kind) {
-            WallpaperKind.DARK_GRADIENT -> 0.06f
-            WallpaperKind.SYSTEM -> fallbackTopLuminance.coerceIn(0f, 1f)
-            WallpaperKind.PHOTO -> {
-                val path = spec.mediaPath
-                if (path != null) {
-                    withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scorePhotoTopLuminance(path) }
-                } else {
-                    fallbackTopLuminance.coerceIn(0f, 1f)
-                }
-            }
-            WallpaperKind.VIDEO -> {
-                val path = spec.mediaPath
-                if (path != null) {
-                    withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scoreVideoTopLuminance(path) }
-                } else {
-                    fallbackTopLuminance.coerceIn(0f, 1f)
-                }
-            }
-            else -> fallbackTopLuminance.coerceIn(0f, 1f)
-        }
-        rawTopLuminance = computed
+    LaunchedEffect(
+        spec.kind,
+        spec.mediaPath,
+        spec.updatedAtMs,
+        spec.skyLuminance,
+        spec.tracksHubSource,
+        resolvedVideoPath,
+        safeFallback,
+    ) {
+        rawTopLuminance = TopLuminanceWeatherRules.sampleAndCacheSkyLuminance(
+            spec = spec,
+            hubState = hubState,
+            fallbackTopLuminance = safeFallback,
+        )
     }
 
     val activeBrightnessScore = if (hubState != null) {

@@ -22,13 +22,6 @@ object WallpaperBrightnessScorer {
     const val TOP_LUMINANCE_REGION_FRACTION = TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION
     private const val MAX_SAMPLE_DIM_PX = 128
     private const val MAX_SAMPLES_PER_AXIS = 24
-    private const val MAX_TOP_LUMA_CACHE_ENTRIES = 64
-
-    private val topLuminanceCacheLock = Any()
-    private val topLuminanceCache = object : LinkedHashMap<String, Float>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
-            size > MAX_TOP_LUMA_CACHE_ENTRIES
-    }
 
     /**
      * Computes average relative luminance (0.0f..1.0f) across the entire [bitmap] using a uniform grid sample.
@@ -43,9 +36,9 @@ object WallpaperBrightnessScorer {
     fun computeTopRegionLuminance(
         bitmap: Bitmap,
         topFraction: Float = TOP_LUMINANCE_REGION_FRACTION,
-    ): Float = computeRegionLuminance(
+    ): Float = TopLuminanceWeatherRules.computeTopHalfLuminance(
         bitmap = bitmap,
-        topFraction = topFraction.coerceIn(0.05f, 1.0f),
+        topFraction = topFraction,
     )
 
     private fun computeRegionLuminance(
@@ -129,29 +122,10 @@ object WallpaperBrightnessScorer {
 
     /**
      * Computes and caches the top-40% luminance (0.0f..1.0f) for a photo file at [path].
-     * Recomputes automatically if the file changes (tracked via path, mtime, and file size).
+     * Delegates to the unified [TopLuminanceWeatherRules] cache.
      */
-    fun scorePhotoTopLuminance(path: String): Float {
-        val file = File(path)
-        if (!file.exists() || !file.isFile) return TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-        val cacheKey = "photo|$path|${file.lastModified()}|${file.length()}"
-        synchronized(topLuminanceCacheLock) {
-            topLuminanceCache[cacheKey]?.let { return it }
-        }
-        val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLE_DIM_PX)
-            ?: return TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-        val computed = try {
-            computeTopRegionLuminance(bmp)
-        } finally {
-            if (!bmp.isRecycled) {
-                bmp.recycle()
-            }
-        }
-        synchronized(topLuminanceCacheLock) {
-            topLuminanceCache[cacheKey] = computed
-        }
-        return computed
-    }
+    fun scorePhotoTopLuminance(path: String): Float =
+        TopLuminanceWeatherRules.samplePhotoSkyLuminance(path)
 
     /**
      * Extracts a single representative thumbnail frame from [path] via [MediaMetadataRetriever]
@@ -162,20 +136,10 @@ object WallpaperBrightnessScorer {
 
     /**
      * Computes and caches the top-40% luminance (0.0f..1.0f) for a representative frame of [path].
+     * Delegates to the unified [TopLuminanceWeatherRules] cache.
      */
-    fun scoreVideoTopLuminance(path: String): Float {
-        val file = File(path)
-        if (!file.exists() || !file.isFile) return TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-        val cacheKey = "video|$path|${file.lastModified()}|${file.length()}"
-        synchronized(topLuminanceCacheLock) {
-            topLuminanceCache[cacheKey]?.let { return it }
-        }
-        val computed = scoreVideoRegion(path = path, topFraction = TOP_LUMINANCE_REGION_FRACTION)
-        synchronized(topLuminanceCacheLock) {
-            topLuminanceCache[cacheKey] = computed
-        }
-        return computed
-    }
+    fun scoreVideoTopLuminance(path: String): Float =
+        TopLuminanceWeatherRules.sampleVideoSkyLuminance(path)
 
     private fun scoreVideoRegion(path: String, topFraction: Float): Float {
         val file = File(path)

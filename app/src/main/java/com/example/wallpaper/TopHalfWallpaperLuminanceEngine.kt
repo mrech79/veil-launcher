@@ -1,9 +1,19 @@
 package com.example.wallpaper
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import com.example.model.WallpaperHubState
+import com.example.model.WallpaperKind
+import com.example.model.WallpaperSlotSpec
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -84,15 +94,222 @@ object TopLuminanceWeatherRules {
 
     const val TOP_LUMINANCE_REGION_FRACTION = 0.40f
     const val DEFAULT_TOP_LUMINANCE = 0.35f
+    const val DARK_GRADIENT_SKY_LUMINANCE = 0.06f
     const val DARK_SKY_LUMINANCE_FLOOR = 0.08f
     const val BRIGHT_SKY_LUMINANCE_CEIL = 0.70f
     const val TINT_BUCKET_COUNT = 16
+    private const val MAX_SAMPLE_DIM_PX = 128
+    private const val MAX_SAMPLES_PER_AXIS = 24
+    private const val MAX_SKY_LUMINANCE_CACHE_ENTRIES = 64
+    private const val KEY_PREFIX_PHOTO = "photo"
+    private const val KEY_PREFIX_VIDEO = "video"
+
+    private val skyLuminanceCacheLock = Any()
+    private val skyLuminanceCache = object : LinkedHashMap<String, Float>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
+            size > MAX_SKY_LUMINANCE_CACHE_ENTRIES
+    }
 
     /** Soft vertical fade bounds keeping Cloudy (~25–30%) and Overcast (~35–40%) above mid-screen. */
     const val CLOUD_FEATHER_FADE_START = 0.22f
     const val CLOUD_FEATHER_FADE_END = 0.42f
     const val OVERCAST_CANOPY_FADE_END = 0.48f
     const val DUSK_VERTICAL_BLEND_END = 0.78f
+
+    /**
+     * Computes average Rec. 709 relative luminance (`0.0f..1.0f`) strictly across the top
+     * [topFraction] (default 40%) of [bitmap], handling hardware bitmaps safely and recycling
+     * any temporary software copy immediately before returning.
+     */
+    fun computeTopHalfLuminance(
+        bitmap: Bitmap,
+        topFraction: Float = TOP_LUMINANCE_REGION_FRACTION,
+        fallback: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return safeFallback
+        }
+        val softwareBitmap: Bitmap
+        var createdCopy = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return safeFallback
+            createdCopy = true
+        } else {
+            softwareBitmap = bitmap
+        }
+        return try {
+            val width = softwareBitmap.width
+            val height = softwareBitmap.height
+            val clampedFraction = topFraction.coerceIn(0.05f, 1.0f)
+            val sampleHeight = max(1, (height * clampedFraction).toInt()).coerceAtMost(height)
+            val stepX = max(1, width / MAX_SAMPLES_PER_AXIS)
+            val stepY = max(1, sampleHeight / MAX_SAMPLES_PER_AXIS)
+            var sum = 0.0
+            var count = 0
+            var y = 0
+            while (y < sampleHeight) {
+                var x = 0
+                while (x < width) {
+                    val argb = softwareBitmap.getPixel(x, y)
+                    val r = ((argb ushr 16) and 0xFF) / 255f
+                    val g = ((argb ushr 8) and 0xFF) / 255f
+                    val b = (argb and 0xFF) / 255f
+                    sum += (0.2126f * r + 0.7152f * g + 0.0722f * b)
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else safeFallback
+        } finally {
+            if (createdCopy && !softwareBitmap.isRecycled) {
+                softwareBitmap.recycle()
+            }
+        }
+    }
+
+    /**
+     * Stores a pre-computed [skyLuminance] (`0.0f..1.0f`) in the shared in-memory cache so
+     * callers that already decoded a bitmap or frame avoid decoding it a second time.
+     */
+    fun cacheSkyLuminance(kind: String, path: String?, skyLuminance: Float) {
+        if (path.isNullOrBlank() || !skyLuminance.isFinite()) return
+        val prefix = when (kind) {
+            WallpaperKind.PHOTO -> KEY_PREFIX_PHOTO
+            WallpaperKind.VIDEO -> KEY_PREFIX_VIDEO
+            else -> return
+        }
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return
+        val key = buildSkyCacheKey(prefix, path, file)
+        val clamped = skyLuminance.coerceIn(0f, 1f)
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[key] = clamped
+        }
+    }
+
+    /**
+     * Computes and caches the top-40% `skyLuminance` (`0.0f..1.0f`) for a static photo file.
+     * Never caches fallback values on decode failures.
+     */
+    fun samplePhotoSkyLuminance(
+        path: String,
+        fallback: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return safeFallback
+        val cacheKey = buildSkyCacheKey(KEY_PREFIX_PHOTO, path, file)
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey]?.let { return it }
+        }
+        val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLE_DIM_PX)
+            ?: return safeFallback
+        val computed = try {
+            computeTopHalfLuminance(bmp, fallback = safeFallback)
+        } finally {
+            if (!bmp.isRecycled) {
+                bmp.recycle()
+            }
+        }
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey] = computed
+        }
+        return computed
+    }
+
+    /**
+     * Extracts a single thumbnail frame at time `0` from a live video wallpaper file via
+     * [MediaMetadataRetriever], computes top-40% `skyLuminance` (`0.0f..1.0f`), recycles the
+     * temporary bitmap immediately, and caches the result with zero per-frame playback overhead.
+     * Never caches fallback values if extraction fails.
+     */
+    fun sampleVideoSkyLuminance(
+        path: String,
+        fallback: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return safeFallback
+        val cacheKey = buildSkyCacheKey(KEY_PREFIX_VIDEO, path, file)
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey]?.let { return it }
+        }
+        val retriever = MediaMetadataRetriever()
+        var frame: Bitmap? = null
+        val computed = try {
+            retriever.setDataSource(path)
+            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MAX_SAMPLE_DIM_PX,
+                    MAX_SAMPLE_DIM_PX,
+                ) ?: retriever.getFrameAtTime(0L)
+            } else {
+                retriever.getFrameAtTime(0L)
+            }
+            frame?.let { computeTopHalfLuminance(it, fallback = safeFallback) }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            frame?.let { if (!it.isRecycled) it.recycle() }
+            runCatching { retriever.release() }
+        }
+        if (computed == null) return safeFallback
+        synchronized(skyLuminanceCacheLock) {
+            skyLuminanceCache[cacheKey] = computed
+        }
+        return computed
+    }
+
+    /**
+     * Unified background sampler returning a single consistent `skyLuminance` (`0.0f..1.0f`)
+     * for static photos, live video wallpapers (including pool-tracked videos), dark gradient,
+     * and system wallpapers.
+     */
+    suspend fun sampleAndCacheSkyLuminance(
+        spec: WallpaperSlotSpec,
+        hubState: WallpaperHubState? = null,
+        fallbackTopLuminance: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float = withContext(Dispatchers.IO) {
+        val safeFallback = if (fallbackTopLuminance.isFinite()) {
+            fallbackTopLuminance.coerceIn(0f, 1f)
+        } else {
+            DEFAULT_TOP_LUMINANCE
+        }
+        val specCached = spec.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+        val effectiveFallback = specCached ?: safeFallback
+        when (spec.kind) {
+            WallpaperKind.DARK_GRADIENT -> DARK_GRADIENT_SKY_LUMINANCE
+            WallpaperKind.SYSTEM -> safeFallback
+            WallpaperKind.PHOTO -> {
+                val path = spec.mediaPath
+                if (!path.isNullOrBlank()) {
+                    samplePhotoSkyLuminance(path = path, fallback = effectiveFallback)
+                } else {
+                    effectiveFallback
+                }
+            }
+            WallpaperKind.VIDEO -> {
+                val videoPath = WallpaperMediaManager.resolveValidVideoPath(
+                    hubState = hubState ?: WallpaperHubState(),
+                    preferredPath = spec.mediaPath,
+                    allowPoolFallback = spec.tracksHubSource,
+                )
+                if (videoPath != null) {
+                    sampleVideoSkyLuminance(path = videoPath, fallback = effectiveFallback)
+                } else {
+                    effectiveFallback
+                }
+            }
+            else -> effectiveFallback
+        }
+    }
+
+    private fun buildSkyCacheKey(prefix: String, path: String, file: File): String =
+        "$prefix|$path|${file.lastModified()}|${file.length()}"
 
     fun evaluate(topLuminance: Float): TopLuminanceWeatherProfile {
         val luma = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE

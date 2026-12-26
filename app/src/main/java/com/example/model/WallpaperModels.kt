@@ -995,6 +995,7 @@ data class WallpaperSlotSpec(
     val updatedAtMs: Long = 0L,
     val tracksHubSource: Boolean = false,
     val brightnessScore: Float? = null,
+    val skyLuminance: Float? = null,
 )
 
 @Immutable
@@ -1016,5 +1017,6 @@ data class PendingWallpaperDraft(
     val durationLabel: String? = null,
     val tracksHubSource: Boolean = false,
     val brightnessScore: Float? = null,
+    val skyLuminance: Float? = null,
 )
 

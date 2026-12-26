@@ -67,6 +67,7 @@ data class ImportedPhotoResult(
     val displayName: String,
     val dimensions: Pair<Int, Int>,
     val brightnessScore: Float,
+    val skyLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
 )
 
 data class ImportedPoolResult(
@@ -685,16 +686,19 @@ object WallpaperMediaManager {
         val resolvedBmp = finalBmp
         try {
             val brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(resolvedBmp)
+            val skyLuminance = TopLuminanceWeatherRules.computeTopHalfLuminance(resolvedBmp)
             val outFile = File(wallpapersDir(context), "${prefix}_${UUID.randomUUID()}.jpg")
             FileOutputStream(outFile).use { fos ->
                 resolvedBmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
             }
+            TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, outFile.absolutePath, skyLuminance)
             val dims = resolvedBmp.width to resolvedBmp.height
             ImportedPhotoResult(
                 file = outFile,
                 displayName = displayName,
                 dimensions = dims,
                 brightnessScore = brightnessScore,
+                skyLuminance = skyLuminance,
             )
         } finally {
             if (!resolvedBmp.isRecycled) {
@@ -724,6 +728,7 @@ object WallpaperMediaManager {
             formattedDimensions = "${targetW}×${targetH}",
             tracksHubSource = tracksHubSource,
             brightnessScore = imported.brightnessScore,
+            skyLuminance = imported.skyLuminance,
         )
     }
 
@@ -795,8 +800,10 @@ object WallpaperMediaManager {
         var dimsLabel: String? = null
         var durationLabel: String? = null
         var brightnessScore = WallpaperBrightnessScorer.DEFAULT_BRIGHTNESS_SCORE
+        var skyLuminance: Float? = null
         val retriever = MediaMetadataRetriever()
         var representativeFrame: Bitmap? = null
+        var skyFrame: Bitmap? = null
         runCatching {
             retriever.setDataSource(outFile.absolutePath)
             val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
@@ -813,32 +820,48 @@ object WallpaperMediaManager {
                 VIDEO_DIAG_TAG,
                 "importVideoDraft: file=${outFile.name} bytes=${outFile.length()} durationMs=${durMs ?: -1L} size=${dimsLabel ?: "unknown"} tracksHub=$tracksHubSource",
             )
+            skyFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    128,
+                    128,
+                ) ?: retriever.getFrameAtTime(0L)
+            } else {
+                retriever.getFrameAtTime(0L)
+            }
+            skyFrame?.let { frame ->
+                val computedSky = TopLuminanceWeatherRules.computeTopHalfLuminance(frame)
+                skyLuminance = computedSky
+                TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, outFile.absolutePath, computedSky)
+            }
             val sampleTimeUs = if (durMs != null && durMs >= 1_500L) {
                 minOf(durMs / 3L, 1_500L) * 1_000L
             } else {
                 0L
             }
-            representativeFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            representativeFrame = if (sampleTimeUs == 0L && skyFrame != null) {
+                skyFrame
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 retriever.getScaledFrameAtTime(
                     sampleTimeUs,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                     128,
                     128,
-                ) ?: retriever.getScaledFrameAtTime(
-                    0L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    128,
-                    128,
-                )
+                ) ?: skyFrame
             } else {
                 retriever.getFrameAtTime(sampleTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: skyFrame
             }
             representativeFrame?.let { frame ->
                 brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(frame)
             }
         }.also {
-            representativeFrame?.let { if (!it.isRecycled) it.recycle() }
+            val repFrame = representativeFrame
+            if (repFrame != null && repFrame !== skyFrame && !repFrame.isRecycled) {
+                repFrame.recycle()
+            }
+            skyFrame?.let { if (!it.isRecycled) it.recycle() }
             runCatching { retriever.release() }
         }
 
@@ -851,6 +874,7 @@ object WallpaperMediaManager {
             durationLabel = durationLabel,
             tracksHubSource = tracksHubSource,
             brightnessScore = brightnessScore,
+            skyLuminance = skyLuminance,
         )
     }
 
@@ -968,6 +992,7 @@ object WallpaperMediaManager {
                 paths.add(path)
                 names.add(imported.second)
                 scores[path] = WallpaperBrightnessScorer.scoreVideoFile(path)
+                TopLuminanceWeatherRules.sampleVideoSkyLuminance(path)
             }
         }
         ImportedPoolResult(paths = paths, names = names, brightnessScores = scores)
@@ -1002,6 +1027,7 @@ object WallpaperMediaManager {
         }.also {
             runCatching { retriever.release() }
         }
+        val skyLuminance = TopLuminanceWeatherRules.sampleVideoSkyLuminance(mediaPath)
         PendingWallpaperDraft(
             kind = WallpaperKind.VIDEO,
             mediaPath = mediaPath,
@@ -1010,6 +1036,7 @@ object WallpaperMediaManager {
             sourceDimensions = dimsLabel,
             durationLabel = durationLabel,
             tracksHubSource = tracksHubSource,
+            skyLuminance = skyLuminance,
         )
     }
 
@@ -1054,6 +1081,7 @@ object WallpaperMediaManager {
         fitMode = WallpaperFitMode.COVER,
         updatedAtMs = nowMs,
         tracksHubSource = false,
+        skyLuminance = TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE,
     )
 
     suspend fun applyDarkGradientFallbackToSystem(
@@ -1145,25 +1173,37 @@ object WallpaperMediaManager {
                         null
                     }
                 }
+                val resolvedPhotoPath = formattedFile?.absolutePath ?: draft.mediaPath
+                val resolvedPhotoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+                    ?: resolvedPhotoPath?.let { TopLuminanceWeatherRules.samplePhotoSkyLuminance(it) }
+                if (resolvedPhotoSky != null) {
+                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, resolvedPhotoPath, resolvedPhotoSky)
+                }
                 WallpaperSlotSpec(
                     kind = WallpaperKind.PHOTO,
-                    mediaPath = formattedFile?.absolutePath ?: draft.mediaPath,
+                    mediaPath = resolvedPhotoPath,
                     displayName = draft.displayName.ifBlank { "Photo" },
                     fitMode = fitMode,
                     updatedAtMs = now,
                     tracksHubSource = draft.tracksHubSource,
                     brightnessScore = resolvedDraftBrightness,
+                    skyLuminance = resolvedPhotoSky,
                 )
             }
-            WallpaperKind.VIDEO -> WallpaperSlotSpec(
-                kind = WallpaperKind.VIDEO,
-                mediaPath = draft.mediaPath,
-                displayName = draft.displayName.ifBlank { "Video" },
-                fitMode = fitMode,
-                updatedAtMs = now,
-                tracksHubSource = draft.tracksHubSource,
-                brightnessScore = resolvedDraftBrightness,
-            )
+            WallpaperKind.VIDEO -> {
+                val resolvedVideoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+                    ?: draft.mediaPath?.let { TopLuminanceWeatherRules.sampleVideoSkyLuminance(it) }
+                WallpaperSlotSpec(
+                    kind = WallpaperKind.VIDEO,
+                    mediaPath = draft.mediaPath,
+                    displayName = draft.displayName.ifBlank { "Video" },
+                    fitMode = fitMode,
+                    updatedAtMs = now,
+                    tracksHubSource = draft.tracksHubSource,
+                    brightnessScore = resolvedDraftBrightness,
+                    skyLuminance = resolvedVideoSky,
+                )
+            }
             else -> WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = now)
         }
 
@@ -1328,6 +1368,7 @@ object WallpaperMediaManager {
             if (!activeShuffleTarget.appliesTo(slotTarget)) return spec
             if (isVideoSource) {
                 val videoPath = resolvedVideoPath ?: return spec
+                val videoSky = TopLuminanceWeatherRules.sampleVideoSkyLuminance(videoPath)
                 return spec.copy(
                     kind = WallpaperKind.VIDEO,
                     mediaPath = videoPath,
@@ -1335,10 +1376,12 @@ object WallpaperMediaManager {
                     updatedAtMs = now,
                     tracksHubSource = true,
                     brightnessScore = sanitizedHub.videoBrightnessScores[videoPath],
+                    skyLuminance = videoSky,
                 )
             }
             if (resolvedImagePath == null) return spec
             val imageBrightness = sanitizedHub.photoBrightnessScores[resolvedImagePath]
+            val imageSky = TopLuminanceWeatherRules.samplePhotoSkyLuminance(resolvedImagePath)
             return when (spec.kind) {
                 WallpaperKind.PHOTO,
                 WallpaperKind.VIDEO,
@@ -1350,6 +1393,7 @@ object WallpaperMediaManager {
                     updatedAtMs = now,
                     tracksHubSource = true,
                     brightnessScore = imageBrightness,
+                    skyLuminance = imageSky,
                 )
                 else -> spec
             }

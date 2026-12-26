@@ -30,7 +30,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -138,10 +137,11 @@ class WallpaperLuminanceSampler {
         if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return fallbackLuminance
         }
-        val topBottom = (bitmap.height * TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION)
-            .roundToInt()
-            .coerceIn(1, bitmap.height)
-        return averageLuminanceInRect(bitmap, 0, 0, bitmap.width, topBottom)
+        return TopLuminanceWeatherRules.computeTopHalfLuminance(
+            bitmap = bitmap,
+            topFraction = TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION,
+            fallback = fallbackLuminance,
+        )
     }
 
     /**
@@ -335,7 +335,8 @@ class WallpaperLuminanceSampler {
     }
 
     private fun loadDownsampledWallpaper(ctx: Context): Pair<Bitmap?, Float> {
-        val homeSpec = WallpaperConfigStore.read(ctx).home
+        val config = WallpaperConfigStore.read(ctx)
+        val homeSpec = config.home
         when (homeSpec.kind) {
             WallpaperKind.PHOTO -> {
                 val path = homeSpec.mediaPath
@@ -344,23 +345,31 @@ class WallpaperLuminanceSampler {
                         WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLED_DIMENSION_PX)
                     }.getOrNull()
                     if (customBmp != null) {
+                        val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(customBmp)
+                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, path, skyLuma)
                         return customBmp to sampleFullBitmapLuminance(customBmp)
                     }
                 }
             }
 
             WallpaperKind.VIDEO -> {
-                val videoPath = homeSpec.mediaPath
-                if (videoPath != null && File(videoPath).exists()) {
+                val videoPath = WallpaperMediaManager.resolveValidVideoPath(
+                    hubState = config.hubState,
+                    preferredPath = homeSpec.mediaPath,
+                    allowPoolFallback = homeSpec.tracksHubSource,
+                )
+                if (videoPath != null) {
                     val frameBmp = extractCompactVideoFrame(videoPath)
                     if (frameBmp != null) {
+                        val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(frameBmp)
+                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, videoPath, skyLuma)
                         return frameBmp to sampleFullBitmapLuminance(frameBmp)
                     }
                 }
             }
 
             WallpaperKind.DARK_GRADIENT -> {
-                return null to 0.06f
+                return null to TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE
             }
 
             else -> Unit
