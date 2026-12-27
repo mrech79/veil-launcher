@@ -24,11 +24,8 @@ import kotlin.math.roundToInt
 
 // Minimalist translucent obsidian & frosted silver palette designed to float over any live wallpaper
 val VeilLuminousSkyBlue = Color(0xFF24DBFF)
-val VeilElectricCyan = Color(0xFF00E5FF)
-val VeilIceCyan = Color(0xFF9CE7FF)
 val VeilSilver = Color(0xFFF3F6FA)
 val VeilMutedSilver = Color(0xFFB8C2CE)
-val VeilSubtleSilver = Color(0xFF7D8794)
 val UnreadFolderOrange = Color(0xFFFF6D00)
 val VeilBatteryLowAmber = Color(0xFFFFB74D)
 val VeilBatteryCriticalRed = Color(0xFFFF5252)
@@ -37,29 +34,23 @@ val VeilDarkGlass = Color(0xCC0D1017)
 val VeilDarkGlassDeep = Color(0xE80A0C12)
 val VeilPopupBase = Color(0xFF0A0C12)
 val VeilPopupBorder = Color(0x24FFFFFF)
-val VeilTileLabel = Color(0xFFE0E0E0)
 val VeilCardGlass = Color(0xBA11151E)
 val VeilChipGlass = Color(0x33FFFFFF)
 val VeilHairline = Color(0x26FFFFFF)
 val VeilHairlineStrong = Color(0x45FFFFFF)
 
-val VeilLightGlass = Color(0xC2EDF3FA)
 val VeilLightPopupBase = Color(0xFFF2F6FC)
 val VeilLightPopupBorder = Color(0x380F172A)
-val VeilClearGlass = Color(0x2A0B0F17)
 
 val VeilErrorSoft = Color(0xFFFF8A80)
 val VeilSuccessSoft = Color(0xFF80E2B5)
 
 val AdaptiveOffWhiteNormal = Color(0xFFF2F2F2)
-val AdaptiveOffWhiteLowDim = Color(0xFFE6E6E6)
 val AdaptiveCharcoal = Color(0xFF1A1A1A)
 
 // Unified Adaptive Night Contrast tokens
 val AdaptiveNightSoftWhite = Color(0xFFF2F4F7)
 val AdaptiveDayCharcoal = Color(0xFF1A1C1E)
-val AdaptiveNightScrim = Color(0xFF0F1218).copy(alpha = 0.45f)
-val AdaptiveDayLightGlassPill = Color.White.copy(alpha = 0.28f)
 
 // Tuned so dark, dim, and overcast skies (sRGB luma <= 0.72) always default to crisp white text,
 // switching to dark charcoal only on genuinely bright wallpapers (snow, bright sky, white/pastel).

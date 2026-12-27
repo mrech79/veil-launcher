@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +50,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SpotifyConnectionState
@@ -71,6 +77,48 @@ internal fun bedtimeSpotifySlotLabelRes(slot: BedtimeSpotifySwipeSlot): Int = wh
     BedtimeSpotifySwipeSlot.SWIPE_LEFT -> R.string.settings_cross_pad_left
     BedtimeSpotifySwipeSlot.SWIPE_DOWN -> R.string.settings_cross_pad_down
     BedtimeSpotifySwipeSlot.SWIPE_RIGHT -> R.string.settings_cross_pad_right
+}
+
+/**
+ * Crescent moon + musical note sleep icon tinted cleanly with the adaptive Bedtime color.
+ */
+@Composable
+fun BedtimeSleepMoonMusicIcon(
+    tint: Color,
+    size: Dp = 26.dp,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Bedtime,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(size * 0.88f)
+                .align(Alignment.CenterStart),
+        )
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(size * 0.50f)
+                .align(Alignment.TopEnd)
+                .offset(x = 1.dp, y = (-1).dp),
+        )
+    }
 }
 
 /**

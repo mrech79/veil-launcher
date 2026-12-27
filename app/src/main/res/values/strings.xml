@@ -87,19 +87,11 @@
     <string name="picker_done">Done</string>
 
     <string name="widget_builtin_clock">Minimal Clock</string>
-    <string name="widget_builtin_clock_desc">Live time and date</string>
     <string name="widget_builtin_weather">Local Weather</string>
-    <string name="widget_builtin_weather_desc">Current temperature and conditions</string>
-    <string name="widget_builtin_clock_weather">Clock &amp; Weather</string>
-    <string name="widget_builtin_clock_weather_desc">Combined time, date, battery, and weather</string>
     <string name="widget_builtin_four_day_forecast">4-Day Forecast</string>
-    <string name="widget_builtin_four_day_forecast_desc">Translucent 4-day daily forecast cards</string>
     <string name="widget_builtin_vertical_three_day_forecast">Vertical 3-Day Forecast</string>
-    <string name="widget_builtin_vertical_three_day_forecast_desc">Compact stacked 3-day forecast for side-by-side layout</string>
     <string name="widget_builtin_current_three_day_weather">Current + 3-Day Weather</string>
-    <string name="widget_builtin_current_three_day_weather_desc">Current weather alongside vertical 3-day forecast</string>
     <string name="widget_builtin_weather_four_day">Weather &amp; 4-Day Forecast</string>
-    <string name="widget_builtin_weather_four_day_desc">Current weather with high/low badges and 4-day forecast</string>
     <string name="widget_builtin_weather_focus">Weather Focus</string>
     <string name="widget_builtin_day_focus">Day Focus</string>
     <string name="widget_builtin_time_focus">Time Focus</string>
@@ -114,8 +106,6 @@
     <string name="widget_bg_style_desc">Switch between a frosted glass card or a transparent overlay</string>
     <string name="weather_widget_bg_glass">Glass</string>
     <string name="weather_widget_bg_transparent">Transparent</string>
-    <string name="widget_font_size_label">Font Size</string>
-    <string name="widget_font_size_desc">Scale all widget text proportionally</string>
     <string name="widget_show_city_name_label">Show city name</string>
     <string name="widget_show_city_name_desc">Display city or location name across weather widgets</string>
     <string name="widget_show_top_scrim_label">Subtle top scrim</string>
@@ -131,7 +121,6 @@
     <string name="weather_focus_footer_desc">Show the bottom date, time, and battery row with divider</string>
     <string name="weather_focus_uv_label">UV %1$s</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
-    <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>
 
     <string name="error_launch_app">Unable to launch %1$s</string>
@@ -193,8 +182,6 @@
     <string name="folder_action_remove_app">Remove from folder</string>
     <string name="picker_folder_apps_title">Apps in %1$s</string>
 
-    <string name="clock_settings_title">Clock Widget Settings</string>
-    <string name="clock_settings_styles_label">Clock style</string>
     <string name="clock_style_analog_forecast">Analog Forecast</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
@@ -212,14 +199,11 @@
     <string name="clock_overlap_layout_desc">Switch between side-by-side and stacked overlapping numerals</string>
     <string name="clock_overlap_layout_horizontal">Horizontal</string>
     <string name="clock_overlap_layout_vertical">Vertical</string>
-    <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 
     <string name="picker_selected_order_label">Selected order (tap arrows to reorder)</string>
     <string name="cd_move_up">Move up</string>
     <string name="cd_move_down">Move down</string>
-    <string name="action_move_up">Move up</string>
-    <string name="action_move_down">Move down</string>
 
     <string name="action_rename_app">Rename</string>
     <string name="rename_dialog_title">Rename App</string>
@@ -248,7 +232,6 @@
     <string name="picker_pack_icon_search">Search icons…</string>
     <string name="picker_pack_icon_empty">No named icons found in this icon pack</string>
 
-    <string name="folder_action_reorder_apps">Reorder apps</string>
     <string name="folder_reorder_banner">Hold &amp; drag apps to reorder</string>
     <string name="folder_reorder_done">Done</string>
     <string name="widget_another_launcher_title">Widget Active in Another Launcher</string>
@@ -274,7 +257,6 @@
     <string name="picker_folder_apps_label">Apps in folder (%1$d)</string>
     <string name="picker_folder_apps_empty_unassigned">All installed apps are already assigned to folders</string>
     <string name="picker_folder_apps_empty_in_folder">No apps assigned to this folder yet</string>
-    <string name="action_reorder_favorites">Reorder favorites</string>
     <string name="settings_version_title">Version %1$s (%2$d)</string>
     <string name="settings_version_store_desc">Open app listing in Play Store</string>
 
@@ -363,13 +345,6 @@
 
     <string name="picker_add_app_home_title">Add App to Home</string>
 
-    <string name="clock_font_primary_family_label">Primary font</string>
-    <string name="clock_font_secondary_family_label">Secondary font</string>
-    <string name="clock_font_preset">Preset</string>
-    <string name="clock_font_outfit">Outfit</string>
-    <string name="clock_font_plus_jakarta">Plus Jakarta</string>
-    <string name="clock_font_jetbrains_mono">Mono</string>
-    <string name="clock_font_rubik">Rubik</string>
     <string name="theme_global_font_section">Global Font</string>
     <string name="theme_global_font_desc">Applies across menus, settings, dialogs, labels, readouts, and Veil Widgets</string>
     <string name="theme_global_font_size_title">Global Font Size</string>
@@ -387,10 +362,6 @@
     <string name="cd_color_hex_input">Custom hex color input</string>
     <string name="cd_color_hex_clear">Reset to default color</string>
     <string name="cd_global_folder_color_preview">Selected folder color preview</string>
-    <string name="settings_adaptive_night_contrast_title">Adaptive Night Contrast</string>
-    <string name="settings_adaptive_night_contrast_desc">Automatically boost text and icon contrast below your brightness threshold or whenever Bedtime / Extra Dim is active</string>
-    <string name="settings_adaptive_brightness_threshold_title">Brightness activation threshold</string>
-    <string name="settings_adaptive_brightness_threshold_desc">Activate below %1$d%% brightness (Bedtime &amp; Extra Dim always trigger)</string>
 
     <string name="live_wallpaper_label">Veil Live Wallpaper</string>
     <string name="live_wallpaper_description">Supports independent Home and Lock Screen photos and looping videos.</string>
@@ -415,17 +386,10 @@
     <string name="wallpaper_preview_tap_to_pick">Tap to pick</string>
     <string name="wallpaper_preview_pick_cd">Pick a photo or video directly for %1$s</string>
     <string name="wallpaper_upload_photo">Upload Photo</string>
-    <string name="wallpaper_upload_photo_shuffling">%1$d photos • Shuffling</string>
-    <string name="wallpaper_upload_photo_saved_single">1 photo saved</string>
-    <string name="wallpaper_upload_photo_saved_multi">%1$d photos saved</string>
-    <string name="wallpaper_change_photos">Change Photos</string>
-    <string name="wallpaper_delete_saved_photos_cd">Delete saved uploaded photos</string>
     <string name="wallpaper_status_photos_cleared">Saved uploaded photos deleted</string>
     <string name="wallpaper_status_videos_cleared">Saved uploaded videos deleted</string>
     <string name="wallpaper_status_items_added">Added %1$d items to collection</string>
     <string name="wallpaper_upload_video">Upload Video</string>
-    <string name="wallpaper_builtin_landscapes">Built-In Landscapes</string>
-    <string name="wallpaper_shuffle_next">Next</string>
     <string name="wallpaper_action_shuffle">Shuffle</string>
     <string name="wallpaper_action_change">Change</string>
     <string name="wallpaper_action_delete_all_cd">Delete all items in collection</string>
@@ -460,7 +424,6 @@
     <string name="wallpaper_collection_section_night">Night (%1$d)</string>
     <string name="wallpaper_collection_brightness_badge">%1$d%%</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
-    <string name="wallpaper_apply_landscape_cta">Apply</string>
     <string name="wallpaper_activate_live_title">Enable System Live Wallpaper</string>
     <string name="wallpaper_activate_live_desc">Tap Enable and select \"Home screen and lock screen\" (or \"Home screen\") so your video wallpaper plays across Lock &amp; Home.</string>
     <string name="wallpaper_activate_live_btn">Enable</string>
@@ -475,8 +438,6 @@
     <string name="wallpaper_studio_dynamic_loading">Syncing live weather • %1$s</string>
     <string name="wallpaper_studio_dynamic_unavailable">Clock Day/Night active • %1$s</string>
     <string name="wallpaper_status_applied">Wallpaper updated</string>
-    <string name="wallpaper_status_added_photo_shuffle">Added to Photo Shuffle</string>
-    <string name="wallpaper_status_added_video_shuffle">Added to Video Shuffle</string>
     <string name="wallpaper_status_import_error">Could not load selected media</string>
     <string name="wallpaper_status_cleared">Wallpaper slot reset to System</string>
 
@@ -506,12 +467,6 @@
     <string name="accessibility_lock_dialog_body">Veil uses Android Accessibility solely to lock your screen when you double-tap empty Home Screen space so fingerprint and face unlock stay active on wake. Veil cannot read screen content.</string>
     <string name="accessibility_lock_dialog_open_settings">Open Accessibility Settings</string>
 
-    <string name="settings_adaptive_status_brightness">Brightness: %1$d%%</string>
-    <string name="settings_adaptive_status_bedtime_active">Bedtime/Night: Active</string>
-    <string name="settings_adaptive_status_bedtime_off">Bedtime/Night: Off</string>
-    <string name="settings_adaptive_status_wallpaper_light">Wallpaper: Light (%1$d%%)</string>
-    <string name="settings_adaptive_status_wallpaper_dark">Wallpaper: Dark (%1$d%%)</string>
-
     <string name="settings_quick_reply_bubbles_title">Quick-Reply Contact Bubbles</string>
     <string name="settings_quick_reply_bubbles_desc">Show floating contact bubbles on the Home Screen for incoming messages</string>
     <string name="settings_quick_reply_permission_needed">Contacts permission is required to match incoming senders</string>
@@ -538,7 +493,6 @@
     <string name="quick_reply_speech_prompt">Dictate your reply</string>
     <string name="quick_reply_speech_unavailable">Speech recognition is unavailable on this device</string>
     <string name="quick_reply_send_failed">Could not send reply</string>
-    <string name="quick_reply_no_remote_input">Direct reply is unavailable for this message</string>
     <string name="quick_reply_contacts_permission_denied">Contacts permission denied</string>
     <string name="cd_quick_reply_bubble">Quick reply bubble for %1$s, %2$d unread</string>
     <string name="cd_quick_reply_mic">Dictate message with voice</string>
@@ -667,8 +621,6 @@
     <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
     <string name="settings_radial_tier_slide_distance_desc">Vertical slide distance to step between radial fan tiers or cancel</string>
     <string name="settings_radial_tier_slide_distance_value">%1$d dp</string>
-    <string name="settings_radial_tier_slide_distance_shorter">Shorter</string>
-    <string name="settings_radial_tier_slide_distance_longer">Longer</string>
     <string name="settings_radial_tier_slide_distance_reset">Reset</string>
     <string name="settings_fan_folders_title">Veil Orb Fan Folders</string>
     <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the Veil Orb</string>
@@ -841,11 +793,6 @@
     <string name="settings_bedtime_spotify_reorder_up_cd">Move %1$s to previous slot</string>
     <string name="settings_bedtime_spotify_reorder_down_cd">Move %1$s to next slot</string>
     <string name="settings_bedtime_spotify_slot_row_label">%1$s: %2$s</string>
-    <string name="settings_bedtime_spotify_slot_summary_count">%1$d/6 playlists assigned</string>
-    <string name="wake_up_alarm_status_on">Wake On</string>
-    <string name="wake_up_alarm_status_off">Wake Off</string>
-    <string name="cd_wake_up_alarm_toggle_on">Turn on wake-up alarm</string>
-    <string name="cd_wake_up_alarm_toggle_off">Turn off wake-up alarm</string>
     <string name="settings_work_apps_title">Work apps</string>
     <string name="settings_work_apps_desc_active">Work profile apps and notifications are active</string>
     <string name="settings_work_apps_desc_paused">Work profile apps and notifications are paused</string>
@@ -919,18 +866,14 @@
     <string name="radial_notif_scrub_hint">Slide ↑↓ · Release</string>
     <string name="radial_notif_interactive_hint">Tap to open · Swipe to clear</string>
     <string name="radial_notif_clear_app_cd">Clear alerts for %1$s</string>
-    <string name="radial_notif_dismiss_label">Dismiss</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
     <string name="orb_notif_dismiss_all">Dismiss All</string>
     <string name="orb_notif_dismiss_all_count">Dismiss All (%1$d)</string>
-    <string name="orb_notif_empty">No active notifications</string>
     <string name="radial_menu_release_to_cancel">Release to Cancel</string>
     <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
     <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>
-    <string name="radial_menu_level2_alerts_hint">Slide ↑ Alerts · ↓ Back</string>
 
     <string name="widget_builtin_analog_clock">Analog Clock</string>
-    <string name="widget_builtin_analog_clock_desc">Transparent analog clock with 4 styles and auto contrast</string>
     <string name="analog_clock_style_label">Style</string>
     <string name="analog_clock_style_desc">Choose a transparent clock dial design</string>
     <string name="analog_clock_style_minimal_dots">Minimal Dots</string>
@@ -976,7 +919,6 @@
     <string name="settings_media_zen_open_modes_cta">Configure Exceptions in Android Modes</string>
     <string name="settings_media_zen_open_modes_desc">Set People, Apps, and Alarms allowed during Veil Media Mode</string>
 
-    <string name="game_mode_rule_name">Veil Game Mode</string>
     <string name="settings_group_game_mode">Game Mode</string>
     <string name="settings_game_mode_enabled_title">Game Mode</string>
     <string name="settings_game_mode_enabled_desc">Hides the edge panel, trims background work, and enables Do Not Disturb + silences floating orbs while playing games (waits 75s after exiting).</string>
