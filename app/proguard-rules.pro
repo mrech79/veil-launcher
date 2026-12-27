@@ -17,23 +17,43 @@
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken
 
-# Moshi generated adapters (*JsonAdapter) and @JsonClass models
--keep class com.example.model.**JsonAdapter {
-    <init>(...);
+# AndroidX Room, WorkManager, Startup, and ViewModel reflection constructors (R8 full mode)
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
 }
--keep class com.example.data.**JsonAdapter {
-    <init>(...);
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.startup.Initializer {
+    public <init>();
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>();
+}
+
+# Moshi @JsonClass models, generated adapters (*JsonAdapter), Kotlin defaults, and enums
+-keep class kotlin.jvm.internal.DefaultConstructorMarker
+-keepclassmembers class * {
+    public <init>(..., kotlin.jvm.internal.DefaultConstructorMarker);
+}
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keep class **JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+    public <init>(com.squareup.moshi.Moshi, java.lang.reflect.Type[]);
 }
 -keep class * extends com.squareup.moshi.JsonAdapter {
     public <init>(...);
 }
--keep @com.squareup.moshi.JsonClass class com.example.model.** {
-    <init>(...);
-    <fields>;
-}
--keep @com.squareup.moshi.JsonClass class com.example.data.** {
-    <init>(...);
-    <fields>;
+-keep class com.example.ui.theme.** { *; }
+-keepclassmembers enum com.example.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 
 # Retrofit service interfaces (invoked via reflection/Proxy under R8 full mode)
