@@ -199,6 +199,55 @@ private data class ContactBubblesBundle(
     val pinnedContactThreadsByKey: Map<String, ContactBubbleThread>,
 )
 
+private data class AppCatalogPrefsSlice(
+    val favoriteAppKeys: List<String>,
+    val edgePanelAppKeys: List<String>,
+    val primaryButtonAppKey: String?,
+    val doubleTapButtonAppKey: String?,
+    val secondaryButtonAppKey: String?,
+    val buttonSwipeLeftAppKey: String?,
+    val buttonSwipeDownAppKey: String?,
+    val buttonSwipeRightAppKey: String?,
+)
+
+private data class AppCatalogSlice(
+    val labeledApps: List<AppItem>,
+    val appByKey: Map<String, AppItem>,
+    val favoriteApps: List<AppItem>,
+    val edgePanelApps: List<AppItem>,
+    val primaryApp: AppItem?,
+    val doubleTapApp: AppItem?,
+    val secondaryApp: AppItem?,
+    val swipeLeftApp: AppItem?,
+    val swipeDownApp: AppItem?,
+    val swipeRightApp: AppItem?,
+    val hasWorkProfile: Boolean,
+)
+
+private data class InteractionNotificationSlice(
+    val expandedFolderIds: Set<String>,
+    val dismissedRadialFanNotificationTimestamps: Map<String, Long>,
+    val adHocContactBubble: ContactBubbleThread?,
+    val expandedContactBubbleId: String?,
+)
+
+private data class FolderNotificationSlice(
+    val activeUnread: Set<String>,
+    val unreadCountsByBadgeKey: Map<String, Int>,
+    val unreadMessages: Map<String, String>,
+    val homeFolders: List<HomeFolderUi>,
+    val activeAlerts: List<FolderNotificationItem>,
+    val hasContactsPermission: Boolean,
+    val deviceContacts: List<DeviceContact>,
+    val pinnedContactThreadsByKey: Map<String, ContactBubbleThread>,
+    val effectiveContactBubbles: List<ContactBubbleThread>,
+    val activeExpandedBubbleId: String?,
+    val radialFanNotificationsByFolderId: Map<String, List<RadialFanNotificationItem>>,
+    val orbNotifications: List<RadialFanNotificationItem>,
+    val isOrbNotificationsActive: Boolean,
+    val hasAnyActiveNotification: Boolean,
+)
+
 class LauncherViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -618,88 +667,68 @@ class LauncherViewModel(
         }
     }
 
-    val uiState: StateFlow<LauncherUiState> = combine(
-        clockFlow,
-        batteryFlow,
-        weatherStateFlow,
+    private val appCatalogSliceFlow: SharedFlow<AppCatalogSlice> = combine(
         labeledAppsFlow,
-        sharedPreferencesFlow,
-        interactionStateFlow,
-        nativeSessionFlow,
-        installedIconPacksFlow,
-        appPackIconsFlow,
-        folderPackIconsFlow,
-        nextAlarmFlow,
-        VeilNotificationListener.snapshotFlow,
-        hasNotificationAccessFlow,
-        adaptiveSystemContrastFlow,
-        contactBubblesBundleFlow,
-        healthMetricsFlow,
-        placePredictionsFlow,
-        hasLocationPermissionFlow,
-        isDefaultHomeAppFlow,
-    ) { values ->
-        val clock = values[0] as ClockSnapshot
-        val battery = values[1] as BatterySnapshot
-        val weather = values[2] as WeatherState
-        @Suppress("UNCHECKED_CAST")
-        val labeledApps = values[3] as List<AppItem>
-        val prefs = values[4] as LauncherPreferences
-        val ui = values[5] as InteractionState
-        val nativeSession = values[6] as NativeSessionSnapshot
-        @Suppress("UNCHECKED_CAST")
-        val installedPacks = values[7] as List<IconPackInfo>
-        @Suppress("UNCHECKED_CAST")
-        val appPackIcons = values[8] as Map<String, ImageBitmap>
-        @Suppress("UNCHECKED_CAST")
-        val folderPackIcons = values[9] as Map<String, ImageBitmap>
-        val nextAlarmText = values[10] as String?
-        val notificationSnapshot = values[11] as NotificationListenerSnapshot
-        val hasNotificationAccess = values[12] as Boolean
-        val rawAdaptive = values[13] as AdaptiveContrastState
-        val contactBubblesBundle = values[14] as ContactBubblesBundle
-        val healthMetrics = values[15] as HealthMetricsSnapshot
-        @Suppress("UNCHECKED_CAST")
-        val placePredictions = values[16] as List<PlacePredictionItem>
-        val hasLocationPermission = values[17] as Boolean
-        val isDefaultHomeApp = values[18] as Boolean
-        val sliderPercent = rawAdaptive.brightnessPercent
-        val thresholdPercent = 16
-        val isPerceptualLowBrightness = sliderPercent < thresholdPercent
-        val isBedtimeOrDimActive = rawAdaptive.isDimOrBedtime || notificationSnapshot.isBedtimeNotificationActive
-        val adaptiveOverrideActive = isPerceptualLowBrightness || isBedtimeOrDimActive
-        val adaptiveStatus = AdaptiveNightContrastStatus(
-            brightnessFraction = rawAdaptive.brightnessFraction,
-            brightnessPercent = sliderPercent,
-            thresholdPercent = thresholdPercent,
-            isLowBrightness = isPerceptualLowBrightness,
-            isBedtimeOrNightActive = isBedtimeOrDimActive,
-            wallpaperLuminance = rawAdaptive.wallpaperLuminance,
-            isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,
-            isNightOverrideActive = adaptiveOverrideActive,
-            adaptiveNightContrastEnabled = true,
+        sharedPreferencesFlow
+            .map { prefs ->
+                AppCatalogPrefsSlice(
+                    favoriteAppKeys = prefs.favoriteAppKeys,
+                    edgePanelAppKeys = prefs.edgePanelAppKeys,
+                    primaryButtonAppKey = prefs.primaryButtonAppKey,
+                    doubleTapButtonAppKey = prefs.doubleTapButtonAppKey,
+                    secondaryButtonAppKey = prefs.secondaryButtonAppKey,
+                    buttonSwipeLeftAppKey = prefs.buttonSwipeLeftAppKey,
+                    buttonSwipeDownAppKey = prefs.buttonSwipeDownAppKey,
+                    buttonSwipeRightAppKey = prefs.buttonSwipeRightAppKey,
+                )
+            }
+            .distinctUntilChanged(),
+    ) { labeledApps, prefsSlice ->
+        val appByKey = labeledApps.associateBy { it.componentKey }
+        AppCatalogSlice(
+            labeledApps = labeledApps,
+            appByKey = appByKey,
+            favoriteApps = prefsSlice.favoriteAppKeys.mapNotNull { appByKey[it] },
+            edgePanelApps = prefsSlice.edgePanelAppKeys.take(16).mapNotNull { appByKey[it] },
+            primaryApp = resolveOrbActionItem(prefsSlice.primaryButtonAppKey, appByKey),
+            doubleTapApp = resolveOrbActionItem(prefsSlice.doubleTapButtonAppKey, appByKey),
+            secondaryApp = resolveOrbActionItem(prefsSlice.secondaryButtonAppKey, appByKey),
+            swipeLeftApp = resolveOrbActionItem(prefsSlice.buttonSwipeLeftAppKey, appByKey),
+            swipeDownApp = resolveOrbActionItem(prefsSlice.buttonSwipeDownAppKey, appByKey),
+            swipeRightApp = resolveOrbActionItem(prefsSlice.buttonSwipeRightAppKey, appByKey),
+            hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles(),
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            replay = 1,
         )
 
-        val rawMusicPlayback = if (
-            nativeSession.hasBoundController &&
-            MediaPlaybackRepository.isQualifyingHomeMediaSession(
-                packageName = nativeSession.packageName,
-                playbackStateCode = nativeSession.playbackStateCode,
-                activeMediaNotificationPackages = notificationSnapshot.activeMediaNotificationPackages,
-                hasValidAudioPlayback = nativeSession.hasValidAudioPlayback,
+    private val interactionNotificationSliceFlow: Flow<InteractionNotificationSlice> = interactionStateFlow
+        .map { ui ->
+            InteractionNotificationSlice(
+                expandedFolderIds = ui.expandedFolderIds,
+                dismissedRadialFanNotificationTimestamps = ui.dismissedRadialFanNotificationTimestamps,
+                adHocContactBubble = ui.adHocContactBubble,
+                expandedContactBubbleId = ui.expandedContactBubbleId,
             )
-        ) {
-            nativeSession.toMusicPlaybackState()
-        } else {
-            MusicPlaybackState()
         }
-        val musicPlayback = if (ui.isMediaPlayerAutoOpened && !ui.isMiniPlayerDismissed) {
-            rawMusicPlayback
-        } else {
-            MusicPlaybackState()
-        }
+        .distinctUntilChanged()
 
-        val appByKey = labeledApps.associateBy { it.componentKey }
+    private val folderNotificationSliceFlow: SharedFlow<FolderNotificationSlice> = combine(
+        appCatalogSliceFlow,
+        sharedPreferencesFlow,
+        VeilNotificationListener.snapshotFlow,
+        contactBubblesBundleFlow,
+        interactionNotificationSliceFlow,
+    ) { appCatalogSlice, prefs, notificationSnapshot, contactBubblesBundle, interactionSlice ->
+        val labeledApps = appCatalogSlice.labeledApps
+        val appByKey = appCatalogSlice.appByKey
+        val favoriteApps = appCatalogSlice.favoriteApps
+
         val activeUnread = if (prefs.notificationsEnabled) {
             notificationSnapshot.unreadBadgeKeys
         } else {
@@ -710,7 +739,6 @@ class LauncherViewModel(
         } else {
             emptyMap()
         }
-
         val unreadMessages = if (prefs.notificationsEnabled) {
             buildMap {
                 activeUnread.forEach { badgeKey ->
@@ -727,8 +755,6 @@ class LauncherViewModel(
             emptyMap()
         }
 
-        val favoriteApps = prefs.favoriteAppKeys.mapNotNull { appByKey[it] }
-        val edgePanelApps = prefs.edgePanelAppKeys.take(16).mapNotNull { appByKey[it] }
         val homeFolders = prefs.folders.map { folder ->
             val folderApps = folder.appKeys.mapNotNull { appByKey[it] }
             val unreadFolderApps = folderApps.filter { it.badgeKey() in activeUnread }
@@ -748,7 +774,7 @@ class LauncherViewModel(
             HomeFolderUi(
                 folder = folder,
                 apps = folderApps,
-                isExpanded = folder.id in ui.expandedFolderIds,
+                isExpanded = folder.id in interactionSlice.expandedFolderIds,
                 hasUnread = folderUnreadKeys.isNotEmpty(),
                 unreadBadgeKeys = folderUnreadKeys,
                 unreadCountsByBadgeKey = folderUnreadCounts,
@@ -791,27 +817,12 @@ class LauncherViewModel(
         } else {
             emptyList()
         }
-        val primaryApp = resolveOrbActionItem(prefs.primaryButtonAppKey, appByKey)
-        val doubleTapApp = resolveOrbActionItem(prefs.doubleTapButtonAppKey, appByKey)
-        val secondaryApp = resolveOrbActionItem(prefs.secondaryButtonAppKey, appByKey)
-        val swipeLeftApp = resolveOrbActionItem(prefs.buttonSwipeLeftAppKey, appByKey)
-        val swipeDownApp = resolveOrbActionItem(prefs.buttonSwipeDownAppKey, appByKey)
-        val swipeRightApp = resolveOrbActionItem(prefs.buttonSwipeRightAppKey, appByKey)
-        val activeMediaPkg = musicPlayback.activePackageName?.takeIf { it.isNotBlank() }
-        val activeMediaApp = if (activeMediaPkg != null) {
-            labeledApps.firstOrNull { it.packageName == activeMediaPkg && !it.isWorkProfile }
-                ?: labeledApps.firstOrNull { it.packageName == activeMediaPkg }
-        } else {
-            null
-        }
-        val musicApp = activeMediaApp ?: prefs.musicAppKey?.let { appByKey[it] }
-        val hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles()
 
         val contactBubbles = contactBubblesBundle.contactBubbles
         val pinnedContactThreadsByKey = contactBubblesBundle.pinnedContactThreadsByKey
-
-        val effectiveContactBubbles = if (ui.adHocContactBubble != null) {
-            val adHoc = pinnedContactThreadsByKey[ui.adHocContactBubble.contactKey] ?: ui.adHocContactBubble
+        val effectiveContactBubbles = if (interactionSlice.adHocContactBubble != null) {
+            val adHoc = pinnedContactThreadsByKey[interactionSlice.adHocContactBubble.contactKey]
+                ?: interactionSlice.adHocContactBubble
             if (contactBubbles.any { it.threadId == adHoc.threadId }) {
                 contactBubbles
             } else {
@@ -820,7 +831,7 @@ class LauncherViewModel(
         } else {
             contactBubbles
         }
-        val activeExpandedBubbleId = ui.expandedContactBubbleId?.takeIf { expandedId ->
+        val activeExpandedBubbleId = interactionSlice.expandedContactBubbleId?.takeIf { expandedId ->
             effectiveContactBubbles.any { it.threadId == expandedId }
         }
 
@@ -828,7 +839,7 @@ class LauncherViewModel(
             filterRadialFanNotifications(
                 entries = notificationSnapshot.notifications,
                 activeContactBubbles = contactBubbles,
-                dismissedTimestampsByKey = ui.dismissedRadialFanNotificationTimestamps,
+                dismissedTimestampsByKey = interactionSlice.dismissedRadialFanNotificationTimestamps,
             )
         } else {
             emptyList()
@@ -843,7 +854,7 @@ class LauncherViewModel(
         val orbNotifications = if (isOrbNotificationsActive) {
             buildOrbNotifications(
                 entries = notificationSnapshot.notifications,
-                dismissedTimestampsByKey = ui.dismissedRadialFanNotificationTimestamps,
+                dismissedTimestampsByKey = interactionSlice.dismissedRadialFanNotificationTimestamps,
                 labeledApps = labeledApps,
             )
         } else {
@@ -855,6 +866,121 @@ class LauncherViewModel(
                 orbNotifications.isNotEmpty() ||
                     effectiveContactBubbles.any { it.hasActiveNotification() }
                 )
+
+        FolderNotificationSlice(
+            activeUnread = activeUnread,
+            unreadCountsByBadgeKey = unreadCountsByBadgeKey,
+            unreadMessages = unreadMessages,
+            homeFolders = homeFolders,
+            activeAlerts = activeAlerts,
+            hasContactsPermission = contactBubblesBundle.hasContactsPermission,
+            deviceContacts = contactBubblesBundle.deviceContacts,
+            pinnedContactThreadsByKey = pinnedContactThreadsByKey,
+            effectiveContactBubbles = effectiveContactBubbles,
+            activeExpandedBubbleId = activeExpandedBubbleId,
+            radialFanNotificationsByFolderId = radialFanNotificationsByFolderId,
+            orbNotifications = orbNotifications,
+            isOrbNotificationsActive = isOrbNotificationsActive,
+            hasAnyActiveNotification = hasAnyActiveNotification,
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            replay = 1,
+        )
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        clockFlow,
+        batteryFlow,
+        weatherStateFlow,
+        appCatalogSliceFlow,
+        folderNotificationSliceFlow,
+        sharedPreferencesFlow,
+        interactionStateFlow,
+        nativeSessionFlow,
+        installedIconPacksFlow,
+        appPackIconsFlow,
+        folderPackIconsFlow,
+        nextAlarmFlow,
+        VeilNotificationListener.snapshotFlow,
+        hasNotificationAccessFlow,
+        adaptiveSystemContrastFlow,
+        healthMetricsFlow,
+        placePredictionsFlow,
+        hasLocationPermissionFlow,
+        isDefaultHomeAppFlow,
+    ) { values ->
+        val clock = values[0] as ClockSnapshot
+        val battery = values[1] as BatterySnapshot
+        val weather = values[2] as WeatherState
+        val appCatalogSlice = values[3] as AppCatalogSlice
+        val folderNotificationSlice = values[4] as FolderNotificationSlice
+        val prefs = values[5] as LauncherPreferences
+        val ui = values[6] as InteractionState
+        val nativeSession = values[7] as NativeSessionSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val installedPacks = values[8] as List<IconPackInfo>
+        @Suppress("UNCHECKED_CAST")
+        val appPackIcons = values[9] as Map<String, ImageBitmap>
+        @Suppress("UNCHECKED_CAST")
+        val folderPackIcons = values[10] as Map<String, ImageBitmap>
+        val nextAlarmText = values[11] as String?
+        val notificationSnapshot = values[12] as NotificationListenerSnapshot
+        val hasNotificationAccess = values[13] as Boolean
+        val rawAdaptive = values[14] as AdaptiveContrastState
+        val healthMetrics = values[15] as HealthMetricsSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val placePredictions = values[16] as List<PlacePredictionItem>
+        val hasLocationPermission = values[17] as Boolean
+        val isDefaultHomeApp = values[18] as Boolean
+        val sliderPercent = rawAdaptive.brightnessPercent
+        val thresholdPercent = 16
+        val isPerceptualLowBrightness = sliderPercent < thresholdPercent
+        val isBedtimeOrDimActive = rawAdaptive.isDimOrBedtime || notificationSnapshot.isBedtimeNotificationActive
+        val adaptiveOverrideActive = isPerceptualLowBrightness || isBedtimeOrDimActive
+        val adaptiveStatus = AdaptiveNightContrastStatus(
+            brightnessFraction = rawAdaptive.brightnessFraction,
+            brightnessPercent = sliderPercent,
+            thresholdPercent = thresholdPercent,
+            isLowBrightness = isPerceptualLowBrightness,
+            isBedtimeOrNightActive = isBedtimeOrDimActive,
+            wallpaperLuminance = rawAdaptive.wallpaperLuminance,
+            isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,
+            isNightOverrideActive = adaptiveOverrideActive,
+            adaptiveNightContrastEnabled = true,
+        )
+
+        val rawMusicPlayback = if (
+            nativeSession.hasBoundController &&
+            MediaPlaybackRepository.isQualifyingHomeMediaSession(
+                packageName = nativeSession.packageName,
+                playbackStateCode = nativeSession.playbackStateCode,
+                activeMediaNotificationPackages = notificationSnapshot.activeMediaNotificationPackages,
+                hasValidAudioPlayback = nativeSession.hasValidAudioPlayback,
+            )
+        ) {
+            nativeSession.toMusicPlaybackState()
+        } else {
+            MusicPlaybackState()
+        }
+        val musicPlayback = if (ui.isMediaPlayerAutoOpened && !ui.isMiniPlayerDismissed) {
+            rawMusicPlayback
+        } else {
+            MusicPlaybackState()
+        }
+
+        val labeledApps = appCatalogSlice.labeledApps
+        val activeMediaPkg = musicPlayback.activePackageName?.takeIf { it.isNotBlank() }
+        val activeMediaApp = if (activeMediaPkg != null) {
+            labeledApps.firstOrNull { it.packageName == activeMediaPkg && !it.isWorkProfile }
+                ?: labeledApps.firstOrNull { it.packageName == activeMediaPkg }
+        } else {
+            null
+        }
+        val musicApp = activeMediaApp ?: prefs.musicAppKey?.let { appCatalogSlice.appByKey[it] }
 
         LauncherUiState(
             timeText = clock.timeText,
@@ -871,27 +997,27 @@ class LauncherViewModel(
             musicApp = musicApp,
             appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
             preferences = prefs,
-            favoriteApps = favoriteApps,
-            edgePanelApps = edgePanelApps,
-            homeFolders = homeFolders,
-            radialFanNotificationsByFolderId = radialFanNotificationsByFolderId,
-            orbNotifications = orbNotifications,
-            isOrbNotificationBoxOpen = ui.isOrbNotificationBoxOpen && isOrbNotificationsActive,
-            activeAlerts = activeAlerts,
-            unreadBadgeKeys = activeUnread,
-            unreadCountsByBadgeKey = unreadCountsByBadgeKey,
-            unreadMessagesByBadgeKey = unreadMessages,
-            hasAnyActiveNotification = hasAnyActiveNotification,
+            favoriteApps = appCatalogSlice.favoriteApps,
+            edgePanelApps = appCatalogSlice.edgePanelApps,
+            homeFolders = folderNotificationSlice.homeFolders,
+            radialFanNotificationsByFolderId = folderNotificationSlice.radialFanNotificationsByFolderId,
+            orbNotifications = folderNotificationSlice.orbNotifications,
+            isOrbNotificationBoxOpen = ui.isOrbNotificationBoxOpen && folderNotificationSlice.isOrbNotificationsActive,
+            activeAlerts = folderNotificationSlice.activeAlerts,
+            unreadBadgeKeys = folderNotificationSlice.activeUnread,
+            unreadCountsByBadgeKey = folderNotificationSlice.unreadCountsByBadgeKey,
+            unreadMessagesByBadgeKey = folderNotificationSlice.unreadMessages,
+            hasAnyActiveNotification = folderNotificationSlice.hasAnyActiveNotification,
             hasNotificationListenerAccess = hasNotificationAccess,
             isNotificationAccessPromptDismissed = ui.isNotificationAccessPromptDismissed,
             isDefaultHomeApp = isDefaultHomeApp,
-            primaryButtonApp = primaryApp,
-            doubleTapButtonApp = doubleTapApp,
-            secondaryButtonApp = secondaryApp,
-            swipeLeftButtonApp = swipeLeftApp,
-            swipeDownButtonApp = swipeDownApp,
-            swipeRightButtonApp = swipeRightApp,
-            hasWorkProfile = hasWorkProfile,
+            primaryButtonApp = appCatalogSlice.primaryApp,
+            doubleTapButtonApp = appCatalogSlice.doubleTapApp,
+            secondaryButtonApp = appCatalogSlice.secondaryApp,
+            swipeLeftButtonApp = appCatalogSlice.swipeLeftApp,
+            swipeDownButtonApp = appCatalogSlice.swipeDownApp,
+            swipeRightButtonApp = appCatalogSlice.swipeRightApp,
+            hasWorkProfile = appCatalogSlice.hasWorkProfile,
             installedIconPacks = installedPacks,
             appPackIcons = appPackIcons,
             folderPackIcons = folderPackIcons,
@@ -916,11 +1042,11 @@ class LauncherViewModel(
             actionButtonMoveRequestTick = ui.actionButtonMoveRequestTick,
             spotifyOrbMoveRequestTick = ui.spotifyOrbMoveRequestTick,
             shadeStage = ui.shadeStage,
-            hasContactsPermission = contactBubblesBundle.hasContactsPermission,
-            deviceContacts = contactBubblesBundle.deviceContacts,
-            contactBubbles = effectiveContactBubbles,
-            pinnedContactThreadsByKey = pinnedContactThreadsByKey,
-            expandedContactBubbleId = activeExpandedBubbleId,
+            hasContactsPermission = folderNotificationSlice.hasContactsPermission,
+            deviceContacts = folderNotificationSlice.deviceContacts,
+            contactBubbles = folderNotificationSlice.effectiveContactBubbles,
+            pinnedContactThreadsByKey = folderNotificationSlice.pinnedContactThreadsByKey,
+            expandedContactBubbleId = folderNotificationSlice.activeExpandedBubbleId,
             bubbleReplyAttachments = ui.bubbleReplyAttachments,
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
