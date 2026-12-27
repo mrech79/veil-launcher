@@ -20,7 +20,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -108,11 +107,6 @@ val VeilMiniOrbBlueSmokeShadow = Color(0xFF061E4F)
 val VeilOrbAmberGreenSmokeCore = Color(0xFF4F8730)
 val VeilOrbAmberGreenGlassTint = Color(0xFF4E7822)
 val VeilOrbAmberGreenSmokeShadow = Color(0xFF0E210C)
-
-/**
- * Root composition local driven by [com.example.model.LauncherPreferences.glassBoxEffectEnabled].
- */
-val LocalGlassBoxEffectEnabled = compositionLocalOf { true }
 
 /**
  * Shared genie transition timing constants tuned for a smooth, swirling emergence and retraction.
@@ -741,7 +735,7 @@ fun DrawScope.drawOrbRotatingSmoke(
  * Unified global glassy mystic-smoke surface modifier.
  * Renders a frosted translucent glass shell, ambient outer glow, slow-drifting volumetric mystic
  * smoke behind sharp readable text/controls, soft inner bevel/specular sheen, and luminous outer
- * rim. When [LocalGlassBoxEffectEnabled] is false, degrades cleanly to standard [veilSurface].
+ * rim.
  */
 @Composable
 fun Modifier.veilGlassSmokeSurface(
@@ -752,40 +746,10 @@ fun Modifier.veilGlassSmokeSurface(
     wallpaperLuminance: Float = 0.5f,
     isAdaptiveNightActive: Boolean = false,
 ): Modifier {
-    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
     val theme = LocalVeilTheme.current
     val wallpaperTint = LocalWallpaperTint.current
     val resolvedShape = remember(shape, theme.shape, tier) {
         shape ?: theme.shape.shapeForTier(tier)
-    }
-
-    if (!glassBoxEnabled) {
-        return this
-            .veilSurface(
-                tier = tier,
-                componentKey = componentKey,
-                shape = resolvedShape,
-                wallpaperLuminance = wallpaperLuminance,
-                isAdaptiveNightActive = isAdaptiveNightActive,
-            )
-            .let { baseMod ->
-                if (isNotificationOrange) {
-                    baseMod.drawWithCache {
-                        val outline = resolvedShape.createOutline(size, layoutDirection, this)
-                        val strokePx = 1.25.dp.toPx()
-                        onDrawWithContent {
-                            drawContent()
-                            drawOutline(
-                                outline = outline,
-                                color = VeilNotificationOrangeCore.copy(alpha = 0.72f),
-                                style = Stroke(width = strokePx * 2f),
-                            )
-                        }
-                    }
-                } else {
-                    baseMod
-                }
-            }
     }
 
     val palette = remember(isNotificationOrange, theme, wallpaperTint, isAdaptiveNightActive) {
@@ -956,7 +920,6 @@ fun Modifier.veilGlassItemPill(
     tintOverride: Color? = null,
     isFreestanding: Boolean = false,
 ): Modifier {
-    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
     val theme = LocalVeilTheme.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptive = LocalAdaptiveContrast.current
@@ -968,7 +931,6 @@ fun Modifier.veilGlassItemPill(
             isAdaptiveNightActive = adaptive.isOverrideActive,
         )
     }
-    if (!glassBoxEnabled) return this
 
     val baseFillTop = when {
         tintOverride != null -> lerp(tintOverride, Color.White, 0.14f)
@@ -2342,7 +2304,6 @@ fun VeilGenieTransitionContainer(
     showAmberPlume: Boolean = isNotificationOrange,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
     val theme = LocalVeilTheme.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptive = LocalAdaptiveContrast.current
@@ -2388,12 +2349,12 @@ fun VeilGenieTransitionContainer(
     val progress = progressAnim.value
     val isSettledOpen = visible && progress >= 0.99f
     val elapsedTimeSecState = rememberContinuousSmokeTimeSeconds(
-        active = glassBoxEnabled && (visible || progress > 0.005f),
+        active = visible || progress > 0.005f,
     )
     // Run the amber plume & ember animation clock strictly while the orange notification overlay
     // is actively open, pausing immediately on close or ACTION_SCREEN_OFF.
     val amberPlumeTimeSecState = rememberContinuousSmokeTimeSeconds(
-        active = glassBoxEnabled && showAmberPlume && visible,
+        active = showAmberPlume && visible,
     )
     val transform = computeGenieTransform(
         progress = progress,
@@ -2403,7 +2364,7 @@ fun VeilGenieTransitionContainer(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (glassBoxEnabled && progress > 0.01f) {
+        if (progress > 0.01f) {
             VeilGenieSmokeFunnelLayer(
                 progress = progress,
                 isClosing = isClosing,

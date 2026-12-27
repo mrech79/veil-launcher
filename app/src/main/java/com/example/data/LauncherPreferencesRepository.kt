@@ -209,7 +209,6 @@ class LauncherPreferencesRepository(
         val SHOW_WEATHER_TOP_SCRIM = booleanPreferencesKey("show_weather_top_scrim")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val APP_BUBBLE_NOTIFICATION_BOX_ENABLED = booleanPreferencesKey("app_bubble_notification_box_enabled")
-        val GLASS_BOX_EFFECT_ENABLED = booleanPreferencesKey("glass_box_effect_enabled")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WEATHER_WALLPAPER_ENABLED = booleanPreferencesKey("dynamic_weather_wallpaper_enabled")
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
@@ -501,7 +500,6 @@ class LauncherPreferencesRepository(
             useFahrenheit = true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             appBubbleNotificationBoxEnabled = prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] ?: true,
-            glassBoxEffectEnabled = prefs[Keys.GLASS_BOX_EFFECT_ENABLED] ?: true,
             notificationPreviewPrivacy = privacyMode,
             dynamicWeatherWallpaperEnabled = dynamicWeatherWallpaperEnabled,
             surfaceStyle = surfaceStyle,
@@ -892,7 +890,6 @@ class LauncherPreferencesRepository(
             useFahrenheit = current.useFahrenheit,
             notificationsEnabled = current.notificationsEnabled,
             appBubbleNotificationBoxEnabled = current.appBubbleNotificationBoxEnabled,
-            glassBoxEffectEnabled = current.glassBoxEffectEnabled,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
             dynamicWeatherWallpaperEnabled = current.dynamicWeatherWallpaperEnabled,
             surfaceStyle = current.surfaceStyle,
@@ -1108,7 +1105,6 @@ class LauncherPreferencesRepository(
             prefs[Keys.SHOW_WEATHER_TOP_SCRIM] = parsed.showWeatherTopScrim
             prefs[Keys.NOTIFICATIONS_ENABLED] = parsed.notificationsEnabled
             prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] = parsed.appBubbleNotificationBoxEnabled
-            prefs[Keys.GLASS_BOX_EFFECT_ENABLED] = parsed.glassBoxEffectEnabled
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
                 ?: NotificationPreviewPrivacy.FULL
@@ -2046,10 +2042,6 @@ class LauncherPreferencesRepository(
 
     suspend fun setAppBubbleNotificationBoxEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] = enabled }
-    }
-
-    suspend fun setGlassBoxEffectEnabled(enabled: Boolean) {
-        context.launcherDataStore.edit { it[Keys.GLASS_BOX_EFFECT_ENABLED] = enabled }
     }
 
     suspend fun setNotificationPreviewPrivacy(mode: String) {

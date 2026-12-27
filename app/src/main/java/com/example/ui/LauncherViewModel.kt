@@ -4207,12 +4207,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setGlassBoxEffectEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setGlassBoxEffectEnabled(enabled)
-        }
-    }
-
     fun setNotificationPreviewPrivacy(mode: String) {
         viewModelScope.launch { prefsRepository.setNotificationPreviewPrivacy(mode) }
     }

@@ -2,9 +2,6 @@ package com.example.ui.components
 
 import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -81,19 +78,16 @@ import com.example.data.MediaPlaybackRepository
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlassBoxEffectEnabled
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.effectiveSurfaceLuminance
-import com.example.ui.theme.isLightGlassSurface
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilGlassSmokePalette
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
-import com.example.ui.theme.veilSurface
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -194,7 +188,6 @@ fun HomeMusicPlayerCard(
 ) {
     val veilTheme = LocalVeilTheme.current
     val wallpaperTint = LocalWallpaperTint.current
-    val glassBoxEnabled = LocalGlassBoxEffectEnabled.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val cardShape = RoundedCornerShape(24.dp)
     val cardVisuals = remember(veilTheme, adaptiveContrast) {
@@ -293,20 +286,12 @@ fun HomeMusicPlayerCard(
         }
     }
 
-    val resolvedContentColor = if (glassBoxEnabled) {
-        glassSmokePalette.effectiveContentColor
-    } else {
-        cardVisuals.effectiveContentColor
-    }
+    val resolvedContentColor = glassSmokePalette.effectiveContentColor
     CompositionLocalProvider(LocalContentColor provides resolvedContentColor) {
         val surfaceLuma = remember(cardVisuals, adaptiveContrast.wallpaperLuminance) {
             cardVisuals.effectiveSurfaceLuminance(adaptiveContrast.wallpaperLuminance)
         }
-        val isLightSurface = if (glassBoxEnabled) {
-            !adaptiveContrast.isOverrideActive && resolvedContentColor.luminance() < 0.45f
-        } else {
-            cardVisuals.isLightGlassSurface(adaptiveContrast.isOverrideActive)
-        }
+        val isLightSurface = !adaptiveContrast.isOverrideActive && resolvedContentColor.luminance() < 0.45f
         val primaryColor = resolveAdaptiveColor(
             baseColor = LocalContentColor.current,
             backgroundLuminance = surfaceLuma,
@@ -316,12 +301,11 @@ fun HomeMusicPlayerCard(
         )
         val secondaryColor = primaryColor.copy(alpha = 0.74f)
         val controlTint = primaryColor.copy(alpha = 0.90f)
-        val rimBorderColor = primaryColor.copy(alpha = if (isLightSurface) 0.14f else 0.16f)
 
         Surface(
             shape = cardShape,
             color = Color.Transparent,
-            border = if (glassBoxEnabled) null else BorderStroke(1.dp, rimBorderColor),
+            border = null,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp,
             modifier = modifier
@@ -363,16 +347,7 @@ fun HomeMusicPlayerCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .then(
-                                    if (glassBoxEnabled) {
-                                        Modifier.veilGlassItemPill(shape = CircleShape)
-                                    } else {
-                                        Modifier
-                                            .clip(CircleShape)
-                                            .background(primaryColor.copy(alpha = if (isLightSurface) 0.10f else 0.13f))
-                                            .border(0.75.dp, primaryColor.copy(alpha = 0.18f), CircleShape)
-                                    },
-                                )
+                                .veilGlassItemPill(shape = CircleShape)
                                 .testTag("home_music_media_kind_icon"),
                         ) {
                             Icon(
@@ -437,18 +412,9 @@ fun HomeMusicPlayerCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .then(
-                                        if (glassBoxEnabled) {
-                                            Modifier.veilGlassItemPill(
-                                                shape = CircleShape,
-                                                isHighlighted = playback.isPlaying,
-                                            )
-                                        } else {
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .background(primaryColor.copy(alpha = if (isLightSurface) 0.12f else 0.16f))
-                                                .border(0.75.dp, primaryColor.copy(alpha = 0.22f), CircleShape)
-                                        },
+                                    .veilGlassItemPill(
+                                        shape = CircleShape,
+                                        isHighlighted = playback.isPlaying,
                                     ),
                             ) {
                                 Icon(
@@ -484,7 +450,6 @@ fun HomeMusicPlayerCard(
                         isScrubbing = isScrubbing,
                         primaryColor = primaryColor,
                         isLightSurface = isLightSurface,
-                        glassBoxEnabled = glassBoxEnabled,
                         onScrubStart = { targetMs ->
                             if (!isScrubbing) {
                                 isScrubbing = true
@@ -554,7 +519,6 @@ private fun ScrubberPillWithCenteredTimestamp(
     isScrubbing: Boolean,
     primaryColor: Color,
     isLightSurface: Boolean,
-    glassBoxEnabled: Boolean,
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubFinish: (Long) -> Unit,
@@ -588,16 +552,12 @@ private fun ScrubberPillWithCenteredTimestamp(
     }
 
     // Contrast-safe dual ink tokens: high-opacity fill with inverse ink, translucent track with surface ink.
-    val trackFillColor = primaryColor.copy(alpha = if (isLightSurface) 0.11f else 0.14f)
     val progressFillColor = primaryColor.copy(
         alpha = when {
             isScrubbing -> 0.96f
             isLightSurface -> 0.86f
             else -> 0.90f
         },
-    )
-    val pillBorderColor = primaryColor.copy(
-        alpha = if (isScrubbing) 0.34f else 0.18f,
     )
     val onTrackTextColor = primaryColor.copy(alpha = 0.92f)
     val onFillTextColor = if (primaryColor.luminance() > 0.45f) {
@@ -692,18 +652,9 @@ private fun ScrubberPillWithCenteredTimestamp(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pillHeightDp)
-                .then(
-                    if (glassBoxEnabled) {
-                        Modifier.veilGlassItemPill(
-                            shape = pillShape,
-                            isHighlighted = isScrubbing,
-                        )
-                    } else {
-                        Modifier
-                            .clip(pillShape)
-                            .background(trackFillColor, pillShape)
-                            .border(0.75.dp, pillBorderColor, pillShape)
-                    },
+                .veilGlassItemPill(
+                    shape = pillShape,
+                    isHighlighted = isScrubbing,
                 )
                 .onGloballyPositioned { coords ->
                     trackRootLeftPx = coords.positionInRoot().x

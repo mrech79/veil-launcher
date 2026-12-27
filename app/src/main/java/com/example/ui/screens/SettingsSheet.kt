@@ -183,7 +183,6 @@ import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
-import com.example.model.FolderPopupDefaults
 import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricType
 import com.example.model.HomeDoubleTapAction
@@ -283,7 +282,6 @@ fun SettingsBottomSheet(
     onSetHideDesktopFolders: (Boolean) -> Unit = {},
     onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
     onSetDrawerShowAppNames: (Boolean) -> Unit = {},
-    onSetFolderPopupOpacity: (Float) -> Unit = {},
     onSetMenuIconScale: (Float) -> Unit,
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSelectFilledColorIconStyle: () -> Unit = {},
@@ -302,7 +300,6 @@ fun SettingsBottomSheet(
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetAppBubbleNotificationBoxEnabled: (Boolean) -> Unit = {},
-    onSetGlassBoxEffectEnabled: (Boolean) -> Unit = {},
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
     onRequestContactsPermission: () -> Unit = {},
@@ -590,7 +587,6 @@ fun SettingsBottomSheet(
     val hideDesktopFoldersTitle = stringResource(R.string.settings_hide_desktop_folders)
     val folderPopupShowLabelsTitle = stringResource(R.string.settings_folder_popup_show_labels)
     val drawerShowAppNamesTitle = stringResource(R.string.settings_drawer_show_app_names)
-    val folderPopupOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
     val homeDoubleTapTitle = stringResource(R.string.settings_home_double_tap_title)
     val edgePanelTitle = stringResource(R.string.settings_edge_panel_title)
     val edgePanelWidthTitle = stringResource(R.string.settings_edge_panel_width)
@@ -634,25 +630,6 @@ fun SettingsBottomSheet(
         "app",
         "tile",
     )
-    val folderPopupOpacityMatch = homeFoldersHeaderMatch || matchesFilter(
-        trimmedQuery,
-        folderPopupOpacityTitle,
-        "opacity",
-        "transparency",
-        "transparent",
-        "clear",
-        "blur",
-        "glass",
-        "frost",
-        "popup",
-        "pop-up",
-        "drawer",
-        "all apps",
-        "edge bar",
-        "edge panel",
-        "veil orb",
-        "orb",
-    )
     val homeDoubleTapMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
         homeDoubleTapTitle,
@@ -692,7 +669,6 @@ fun SettingsBottomSheet(
         hideDesktopFoldersMatch ||
         folderPopupShowLabelsMatch ||
         drawerShowAppNamesMatch ||
-        folderPopupOpacityMatch ||
         homeDoubleTapMatch ||
         edgePanelMatch
 
@@ -839,7 +815,6 @@ fun SettingsBottomSheet(
     val systemGroupTitle = stringResource(R.string.settings_group_notifications_system)
     val notificationsMasterTitle = stringResource(R.string.settings_notifications_master_title)
     val appBubbleBoxTitle = stringResource(R.string.settings_app_bubble_box_title)
-    val glassBoxEffectTitle = stringResource(R.string.settings_glass_box_effect_title)
     val privacyTitle = stringResource(R.string.settings_notification_privacy_title)
     val quickReplyBubblesTitle = stringResource(R.string.settings_quick_reply_bubbles_title)
     val allowedContactsTitle = stringResource(R.string.settings_allowed_contacts_title)
@@ -852,14 +827,13 @@ fun SettingsBottomSheet(
     val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "notifications", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "box", "glass", "contacts", "reply", "sms", "messages")
     val notificationsMasterMatch = systemHeaderMatch || matchesFilter(trimmedQuery, notificationsMasterTitle, "notification", "notifications", "all", "master", "orb", "bubble", "box", "badge", "alert", "clear")
     val appBubbleBoxMatch = systemHeaderMatch || matchesFilter(trimmedQuery, appBubbleBoxTitle, "app", "bubble", "notification", "box")
-    val glassBoxEffectMatch = systemHeaderMatch || matchesFilter(trimmedQuery, glassBoxEffectTitle, "glass", "box", "effect", "frost", "frosted", "orb", "contact", "music")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
     val quickReplyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, quickReplyBubblesTitle, allowedContactsTitle, "quick reply", "quick-reply", "bubble", "bubbles", "contact", "contacts", "favorite", "selected", "reply", "sms", "messages")
     val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
     val defaultHomeMatch = systemHeaderMatch || matchesFilter(trimmedQuery, defaultHomeTitle, "default", "home", "launcher")
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
-    val showGroupNotificationsSystem = !isSearching || notificationsMasterMatch || appBubbleBoxMatch || glassBoxEffectMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
+    val showGroupNotificationsSystem = !isSearching || notificationsMasterMatch || appBubbleBoxMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
 
     // Group 4.6 labels: Maps & Places Search
     val mapsPlacesGroupTitle = stringResource(R.string.settings_group_maps_places)
@@ -1430,19 +1404,6 @@ fun SettingsBottomSheet(
                                 checked = state.preferences.drawerShowAppNames,
                                 onCheckedChange = onSetDrawerShowAppNames,
                                 testTag = "setting_drawer_show_app_names",
-                            )
-                        }
-
-                        if (!isSearching || folderPopupOpacityMatch) {
-                            SettingsStepperControl(
-                                label = folderPopupOpacityTitle,
-                                valueText = { "${(it * 100f).roundToInt()}%" },
-                                value = state.preferences.folderPopupOpacity,
-                                valueRange = FolderPopupDefaults.MIN_OPACITY..FolderPopupDefaults.MAX_OPACITY,
-                                step = 0.05f,
-                                accentColor = accentColor,
-                                onValueChange = onSetFolderPopupOpacity,
-                                testTag = "setting_folder_popup_opacity_stepper",
                             )
                         }
 
@@ -2347,16 +2308,6 @@ fun SettingsBottomSheet(
                                 checked = state.preferences.notificationsEnabled,
                                 onCheckedChange = onSetNotificationsEnabled,
                                 testTag = "setting_notifications_enabled",
-                            )
-                        }
-
-                        if (!isSearching || glassBoxEffectMatch) {
-                            SettingsSwitchRow(
-                                title = glassBoxEffectTitle,
-                                subtitle = stringResource(R.string.settings_glass_box_effect_desc),
-                                checked = state.preferences.glassBoxEffectEnabled,
-                                onCheckedChange = onSetGlassBoxEffectEnabled,
-                                testTag = "setting_glass_box_effect_enabled",
                             )
                         }
 

@@ -181,6 +181,7 @@ internal fun enforceOverlapDigitContrastGap(
     minContrastRatio: Double = MIN_DIGIT_CONTRAST_RATIO,
     minLuminanceGap: Float = MIN_DIGIT_LUMINANCE_GAP,
     preferLightHour: Boolean = true,
+    minMinuteLightness: Float = 0.06f,
 ): Pair<Color, Color> {
     val hourHsl = FloatArray(3)
     val minuteHsl = FloatArray(3)
@@ -198,8 +199,8 @@ internal fun enforceOverlapDigitContrastGap(
             return Color(hArgb).copy(alpha = 1f) to Color(mArgb).copy(alpha = 1f)
         }
         if (preferLightHour) {
-            hourHsl[2] = (hourHsl[2] + 0.04f).coerceAtMost(0.90f)
-            minuteHsl[2] = (minuteHsl[2] - 0.05f).coerceAtLeast(0.06f)
+            hourHsl[2] = (hourHsl[2] + 0.04f).coerceAtMost(0.92f)
+            minuteHsl[2] = (minuteHsl[2] - 0.05f).coerceAtLeast(minMinuteLightness)
         } else {
             hourHsl[2] = (hourHsl[2] - 0.04f).coerceAtLeast(0.08f)
             minuteHsl[2] = (minuteHsl[2] + 0.05f).coerceAtMost(0.92f)
@@ -266,7 +267,7 @@ internal fun resolveStackedOverlapPalette(
                 baseHourHsl[1] = baseHourHsl[1].coerceIn(0.62f, 0.96f)
             }
             baseHourHsl[2] = when {
-                effectiveAdaptive.isOverrideActive -> baseHourHsl[2].coerceIn(0.64f, 0.78f)
+                effectiveAdaptive.isOverrideActive || effectiveBgLuma <= 0.35f -> baseHourHsl[2].coerceIn(0.68f, 0.82f)
                 effectiveBgLuma <= 0.42f -> baseHourHsl[2].coerceIn(0.60f, 0.76f)
                 else -> baseHourHsl[2].coerceIn(0.56f, 0.72f)
             }
@@ -282,11 +283,12 @@ internal fun resolveStackedOverlapPalette(
             if (hueDelta < 18f) {
                 tintHsl[0] = (tintHsl[0] + 28f) % 360f
             }
-            tintHsl[1] = tintHsl[1].coerceIn(0.18f, 0.56f)
+            tintHsl[1] = tintHsl[1].coerceIn(0.22f, 0.52f)
             tintHsl[2] = when {
-                effectiveAdaptive.isOverrideActive -> 0.18f
-                effectiveBgLuma <= 0.25f -> 0.16f
-                else -> 0.12f
+                effectiveAdaptive.isOverrideActive -> 0.40f
+                effectiveBgLuma <= 0.35f -> 0.36f
+                effectiveBgLuma <= 0.52f -> 0.26f
+                else -> 0.16f
             }
 
             val dynamicHour = Color(ColorUtils.HSLToColor(baseHourHsl)).copy(alpha = 1f)
@@ -295,6 +297,7 @@ internal fun resolveStackedOverlapPalette(
                 hourColor = dynamicHour,
                 minuteColor = dynamicMinute,
                 preferLightHour = true,
+                minMinuteLightness = if (effectiveBgLuma <= 0.35f || effectiveAdaptive.isOverrideActive) 0.32f else 0.08f,
             )
         }
 

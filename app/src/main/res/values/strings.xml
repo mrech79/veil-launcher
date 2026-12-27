@@ -142,8 +142,6 @@
     <string name="settings_notifications_summary_off">Off</string>
     <string name="settings_app_bubble_box_title">App Bubble Notification Box</string>
     <string name="settings_app_bubble_box_desc">Show the notification box for app bubbles</string>
-    <string name="settings_glass_box_effect_title">Glass Box Effect</string>
-    <string name="settings_glass_box_effect_desc">Shared frosted glass look for Orb Notification, Contact Message, and Music App boxes</string>
     <string name="action_dismiss_notification">Dismiss notification</string>
     <string name="cd_unread_indicator">Unread notification</string>
 
