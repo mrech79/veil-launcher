@@ -148,11 +148,6 @@ internal fun readDisplayBrightnessHardwareSnapshot(context: Context): DisplayBri
     )
 }
 
-internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Float> {
-    val hw = readDisplayBrightnessHardwareSnapshot(context)
-    return hw.minLinear to hw.maxLinear
-}
-
 /**
  * Converts Pixel OLED linear hardware `screen_brightness_float` (0.0f..1.0f, where 1.0f is peak
  * HDR luminance) to Android's Display & touch brightness slider fraction (0.0f..1.0f).

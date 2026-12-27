@@ -1347,7 +1347,7 @@ private fun computeTimeOfDayWeights(
     val hasExplicitSunTimes = parsedSunrise != null && parsedSunset != null && parsedSunset > parsedSunrise
 
     val (sunriseMins, sunsetMins) = when {
-        hasExplicitSunTimes -> parsedSunrise!! to parsedSunset!!
+        hasExplicitSunTimes -> parsedSunrise to parsedSunset
         cachedSunriseMinutes != null && cachedSunsetMinutes != null && cachedSunsetMinutes > cachedSunriseMinutes ->
             cachedSunriseMinutes to cachedSunsetMinutes
         else -> TwilightScheduleResolver.DEFAULT_SUNRISE_MINUTES to TwilightScheduleResolver.DEFAULT_SUNSET_MINUTES

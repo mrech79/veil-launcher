@@ -50,6 +50,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -62,7 +65,6 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -70,8 +72,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -84,7 +84,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -138,6 +137,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.AppFolder
@@ -778,7 +778,7 @@ fun HomeScreen(
         }
     }
 
-    val isGameModeActive by GameModeManager.isGameModeActive.collectAsState()
+    val isGameModeActive by GameModeManager.isGameModeActive.collectAsStateWithLifecycle()
     val isOrbNotificationBoxVisible = !isGameModeActive &&
         state.isOrbNotificationBoxOpen &&
         !state.isDrawerOpen &&
@@ -812,7 +812,7 @@ fun HomeScreen(
     val isSmokeBoxOpen = isAnyNotificationBoxOpen || isMessageBubbleBoxVisible
     val isSmokeBackdropOpen = isSmokeBoxOpen || isQuickSearchBackdropVisible
 
-    val isVeilEngineActive by VeilWallpaperService.isLiveHomeEngineActive.collectAsState()
+    val isVeilEngineActive by VeilWallpaperService.isLiveHomeEngineActive.collectAsStateWithLifecycle()
     val isSystemLiveWallpaperActive = state.isVeilLiveWallpaperActive || isVeilEngineActive
 
     DisposableEffect(isSmokeBackdropOpen, isSystemLiveWallpaperActive) {
@@ -2933,7 +2933,7 @@ fun HomeScreen(
                             finalGesture.notificationBoxSelection == NotificationBoxSelection.ClearAllButton &&
                             !canCommitClearNotifications(finalGesture, commitNowMs)
 
-                        if (releasedOnAdaptiveBubble && activeSubModel != null) {
+                        if (releasedOnAdaptiveBubble) {
                             val folderName = radialFanFolders
                                 .firstOrNull { it.folder.id == activeFolderId }
                                 ?.folder?.name.orEmpty()
@@ -5228,7 +5228,7 @@ private fun FreeformHomeFolderItem(
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowRight,
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = stringResource(R.string.cd_folder_expand),
                             tint = if (folderUi.isExpanded) adaptiveFolderTint else adaptiveSecondaryLabelColor,
                             modifier = Modifier.size(18.dp),
@@ -5237,7 +5237,7 @@ private fun FreeformHomeFolderItem(
                 } else {
                     if (showFolderLabels) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowLeft,
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = stringResource(R.string.cd_folder_expand),
                             tint = if (folderUi.isExpanded) adaptiveFolderTint else adaptiveSecondaryLabelColor,
                             modifier = Modifier.size(18.dp),
@@ -5302,7 +5302,7 @@ private fun FreeformHomeFolderItem(
                     FloatingMenuAction(
                         id = "add_apps",
                         label = stringResource(R.string.folder_action_add_apps),
-                        icon = Icons.Outlined.PlaylistAdd,
+                        icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                         testTag = "folder_menu_add_apps_${folderUi.folder.id}",
                         onClick = onRequestEditFolderApps,
                     ),

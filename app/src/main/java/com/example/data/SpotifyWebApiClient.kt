@@ -105,7 +105,7 @@ internal class SpotifyWebApiClient(
             .header("Authorization", "Bearer $accessToken")
             .put(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return executeApiCall(request) { _, _ -> Unit }
+        return executeApiCall(request) { _, _ -> }
     }
 
     fun pause(
@@ -121,7 +121,7 @@ internal class SpotifyWebApiClient(
             .header("Authorization", "Bearer $accessToken")
             .put("".toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return executeApiCall(request) { _, _ -> Unit }
+        return executeApiCall(request) { _, _ -> }
     }
 
     fun getDevices(accessToken: String): SpotifyWebApiResult<List<SpotifyDevice>> {

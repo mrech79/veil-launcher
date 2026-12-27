@@ -2,8 +2,8 @@ package com.example.wallpaper
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import com.example.model.WallpaperHubState
+import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -21,13 +21,15 @@ object WallpaperBrightnessScorer {
     const val DEFAULT_BRIGHTNESS_SCORE = WallpaperShuffleResolver.DEFAULT_BRIGHTNESS_SCORE
     const val TOP_LUMINANCE_REGION_FRACTION = TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION
     private const val MAX_SAMPLE_DIM_PX = 128
-    private const val MAX_SAMPLES_PER_AXIS = 24
 
     /**
      * Computes average relative luminance (0.0f..1.0f) across the entire [bitmap] using a uniform grid sample.
      */
     fun computeBitmapBrightness(bitmap: Bitmap): Float =
-        computeRegionLuminance(bitmap = bitmap, topFraction = 1.0f)
+        TopLuminanceWeatherRules.computeRegionLuminance(
+            bitmap = bitmap,
+            fallback = DEFAULT_BRIGHTNESS_SCORE,
+        )
 
     /**
      * Computes average Rec. 709 relative luminance (0.0f..1.0f) strictly across the top [topFraction]
@@ -41,52 +43,6 @@ object WallpaperBrightnessScorer {
         topFraction = topFraction,
     )
 
-    private fun computeRegionLuminance(
-        bitmap: Bitmap,
-        topFraction: Float,
-    ): Float {
-        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return DEFAULT_BRIGHTNESS_SCORE
-        }
-        val softwareBitmap: Bitmap
-        var createdCopy = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
-            softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return DEFAULT_BRIGHTNESS_SCORE
-            createdCopy = true
-        } else {
-            softwareBitmap = bitmap
-        }
-
-        return try {
-            val width = softwareBitmap.width
-            val height = softwareBitmap.height
-            val sampleHeight = max(1, (height * topFraction).toInt()).coerceAtMost(height)
-            val stepX = max(1, width / MAX_SAMPLES_PER_AXIS)
-            val stepY = max(1, sampleHeight / MAX_SAMPLES_PER_AXIS)
-            var sum = 0.0
-            var count = 0
-            var y = 0
-            while (y < sampleHeight) {
-                var x = 0
-                while (x < width) {
-                    val argb = softwareBitmap.getPixel(x, y)
-                    val r = ((argb ushr 16) and 0xFF) / 255f
-                    val g = ((argb ushr 8) and 0xFF) / 255f
-                    val b = (argb and 0xFF) / 255f
-                    sum += (0.2126f * r + 0.7152f * g + 0.0722f * b)
-                    count++
-                    x += stepX
-                }
-                y += stepY
-            }
-            if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else DEFAULT_BRIGHTNESS_SCORE
-        } finally {
-            if (createdCopy && !softwareBitmap.isRecycled) {
-                softwareBitmap.recycle()
-            }
-        }
-    }
-
     /**
      * Computes average Rec. 709 relative luminance (0.0f..1.0f) of the upper-sky portion of a
      * procedural sky gradient palette (top 2 stops, covering ~0%..42% height).
@@ -96,11 +52,7 @@ object WallpaperBrightnessScorer {
         val count = minOf(2, skyColors.size)
         var sum = 0f
         for (i in 0 until count) {
-            val argb = skyColors[i]
-            val r = ((argb ushr 16) and 0xFF) / 255f
-            val g = ((argb ushr 8) and 0xFF) / 255f
-            val b = (argb and 0xFF) / 255f
-            sum += (0.2126f * r + 0.7152f * g + 0.0722f * b)
+            sum += TopLuminanceWeatherRules.pixelRelativeLuminance(skyColors[i])
         }
         return (sum / count).coerceIn(0f, 1f)
     }
@@ -112,6 +64,13 @@ object WallpaperBrightnessScorer {
         val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLE_DIM_PX)
             ?: return DEFAULT_BRIGHTNESS_SCORE
         return try {
+            if (TopLuminanceWeatherRules.getCachedSkyLuminance(WallpaperKind.PHOTO, path) == null) {
+                TopLuminanceWeatherRules.cacheSkyLuminance(
+                    WallpaperKind.PHOTO,
+                    path,
+                    TopLuminanceWeatherRules.computeTopHalfLuminance(bmp),
+                )
+            }
             computeBitmapBrightness(bmp)
         } finally {
             if (!bmp.isRecycled) {
@@ -156,27 +115,36 @@ object WallpaperBrightnessScorer {
             } else {
                 0L
             }
-            frame = extractCompactFrame(retriever, sampleTimeUs)
-                ?: if (sampleTimeUs != 0L) extractCompactFrame(retriever, 0L) else null
-            frame?.let { computeRegionLuminance(it, topFraction) } ?: DEFAULT_BRIGHTNESS_SCORE
+            frame = TopLuminanceWeatherRules.extractScaledVideoFrame(
+                retriever = retriever,
+                timeUs = sampleTimeUs,
+                maxDimPx = MAX_SAMPLE_DIM_PX,
+            ) ?: if (sampleTimeUs != 0L) {
+                TopLuminanceWeatherRules.extractScaledVideoFrame(
+                    retriever = retriever,
+                    timeUs = 0L,
+                    maxDimPx = MAX_SAMPLE_DIM_PX,
+                )
+            } else {
+                null
+            }
+            frame?.let {
+                val sampleHeight = max(1, (it.height * topFraction.coerceIn(0.05f, 1.0f)).toInt())
+                    .coerceAtMost(max(1, it.height))
+                TopLuminanceWeatherRules.computeRegionLuminance(
+                    bitmap = it,
+                    left = 0,
+                    top = 0,
+                    right = it.width,
+                    bottom = sampleHeight,
+                    fallback = DEFAULT_BRIGHTNESS_SCORE,
+                )
+            } ?: DEFAULT_BRIGHTNESS_SCORE
         } catch (_: Throwable) {
             DEFAULT_BRIGHTNESS_SCORE
         } finally {
             frame?.let { if (!it.isRecycled) it.recycle() }
             runCatching { retriever.release() }
-        }
-    }
-
-    private fun extractCompactFrame(retriever: MediaMetadataRetriever, timeUs: Long): Bitmap? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            retriever.getScaledFrameAtTime(
-                timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                MAX_SAMPLE_DIM_PX,
-                MAX_SAMPLE_DIM_PX,
-            ) ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-        } else {
-            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         }
     }
 

@@ -986,16 +986,6 @@ fun computeRadialSubArcLayout(
     )
 }
 
-fun hitTestRadialSubArcSlot(
-    subLayout: RadialSubArcLayout,
-    pointerPx: Offset,
-): RadialSubArcSlotLayout? {
-    if (subLayout.slots.isEmpty()) return null
-    val closest = subLayout.slots.minByOrNull { (it.centerPx - pointerPx).getDistance() } ?: return null
-    val dist = (closest.centerPx - pointerPx).getDistance()
-    return if (dist <= closest.hitRadiusPx * 1.18f) closest else null
-}
-
 /**
  * Builds the grouped notification box model (deduplicated per chat/app) and default one-thumb auto pre-selection:
  * - 1 app with 1+ alerts: deduplicates per chat/conversation (latest first) while preserving distinct alerts
@@ -2793,7 +2783,7 @@ fun RadialFolderMenuOverlay(
                     }
                 }
 
-                if (activeFolderUi != null && hasSubArcSlots && activeSubArcModel != null && activeSubArcLayout != null) {
+                if (activeFolderUi != null && hasSubArcSlots && activeSubArcLayout != null) {
                     RadialFolderSubArcLayer(
                         subArcModel = activeSubArcModel,
                         subArcLayout = activeSubArcLayout,
@@ -2832,7 +2822,7 @@ fun RadialFolderMenuOverlay(
                     var lastShownBoxBounds by remember { mutableStateOf<Rect?>(null) }
                     var lastShownSelection by remember { mutableStateOf<NotificationBoxSelection?>(null) }
 
-                    if (showNotificationBoxNow && activeBoxModel != null && activeBubbleLayout != null) {
+                    if (showNotificationBoxNow) {
                         val computedBoxBounds = remember(
                             activeBubbleLayout,
                             activeBoxModel.displayedNotifications.size,
@@ -2857,7 +2847,7 @@ fun RadialFolderMenuOverlay(
                     val genieBoxModel = if (showNotificationBoxNow) activeBoxModel else lastShownBoxModel
                     val genieBoxBounds = lastShownBoxBounds
                     val genieBoxSelection = if (showNotificationBoxNow) {
-                        notificationBoxSelection ?: activeBoxModel?.defaultSelection
+                        notificationBoxSelection ?: activeBoxModel.defaultSelection
                     } else {
                         lastShownSelection
                     }

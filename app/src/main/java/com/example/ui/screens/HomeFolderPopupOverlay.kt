@@ -67,7 +67,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Widgets
@@ -512,7 +512,7 @@ internal fun PinnedOpenFolderOverlay(
                             FloatingMenuAction(
                                 id = "add_apps",
                                 label = stringResource(R.string.folder_action_add_apps),
-                                icon = Icons.Outlined.PlaylistAdd,
+                                icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                                 testTag = "open_folder_menu_add_apps_${folderUi.folder.id}",
                                 onClick = onRequestEditFolderApps,
                             ),

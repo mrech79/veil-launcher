@@ -22,8 +22,8 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Newspaper
@@ -312,29 +312,6 @@ fun folderIconColorFilter(overrideMode: String): ColorFilter? = when (overrideMo
     else -> null
 }
 
-fun resolveFolderEffectiveTint(
-    followGlobalColor: Boolean,
-    globalOverrideMode: String,
-    customColor: Color,
-): Color = if (followGlobalColor) {
-    folderIconTintOverride(globalOverrideMode, customColor)
-} else {
-    customColor
-}
-
-fun resolveFolderPackColorFilter(
-    followGlobalColor: Boolean,
-    globalOverrideMode: String,
-    customColorArgb: Long?,
-): ColorFilter? = if (followGlobalColor) {
-    folderIconColorFilter(globalOverrideMode)
-} else {
-    when (customColorArgb) {
-        com.example.model.FolderIconPalette.BLACK_ARGB -> folderIconColorFilter(FolderIconColorOverride.BLACK)
-        else -> null
-    }
-}
-
 fun folderIconForKey(iconKey: String): ImageVector = when (iconKey) {
     FolderIconKey.MUSIC -> Icons.Outlined.MusicNote
     FolderIconKey.HOME -> Icons.Outlined.Home
@@ -351,7 +328,7 @@ fun folderIconForKey(iconKey: String): ImageVector = when (iconKey) {
     FolderIconKey.TRAVEL -> Icons.Outlined.Flight
     FolderIconKey.FOOD -> Icons.Outlined.Restaurant
     FolderIconKey.FITNESS -> Icons.Outlined.FitnessCenter
-    FolderIconKey.READING -> Icons.Outlined.MenuBook
+    FolderIconKey.READING -> Icons.AutoMirrored.Outlined.MenuBook
     FolderIconKey.CHAT -> Icons.Outlined.Forum
     FolderIconKey.MAIL -> Icons.Outlined.MailOutline
     FolderIconKey.CLOUD -> Icons.Outlined.CloudQueue

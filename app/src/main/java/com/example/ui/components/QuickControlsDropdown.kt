@@ -47,7 +47,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -399,7 +399,7 @@ fun QuickControlsDropdown(
                                 modifier = Modifier.weight(1f),
                             )
                             CompactShadeTile(
-                                icon = Icons.Outlined.VolumeUp,
+                                icon = Icons.AutoMirrored.Outlined.VolumeUp,
                                 label = stringResource(R.string.shade_sound),
                                 onClick = { launchVolumePanel(context) },
                                 modifier = Modifier.weight(1f),
@@ -445,7 +445,7 @@ fun QuickControlsDropdown(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             ExpandedShadeTile(
-                                icon = Icons.Outlined.VolumeUp,
+                                icon = Icons.AutoMirrored.Outlined.VolumeUp,
                                 label = stringResource(R.string.shade_sound),
                                 onClick = { launchVolumePanel(context) },
                                 modifier = Modifier.weight(1f),

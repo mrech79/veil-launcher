@@ -172,29 +172,6 @@ internal fun formatStackedOverlapShortDateParts(
 }
 
 /**
- * Formats the single-row vertical date string with shortened lowercase month names
- * (e.g., "tuesday dec 22").
- */
-internal fun formatStackedOverlapDateLabel(
-    weekdayFullText: String,
-    ordinalDateText: String,
-    shortDateText: String,
-    dateText: String,
-): String {
-    val (weekday, monthDay) = formatStackedOverlapShortDateParts(
-        weekdayFullText = weekdayFullText,
-        ordinalDateText = ordinalDateText,
-        shortDateText = shortDateText,
-        dateText = dateText,
-    )
-    return when {
-        weekday.isNotEmpty() && monthDay.isNotEmpty() -> "$weekday $monthDay"
-        weekday.isNotEmpty() -> weekday
-        else -> monthDay
-    }
-}
-
-/**
  * Ensures the overlapping hour and minute digits maintain a minimum WCAG contrast ratio
  * and relative luminance gap so digit overlap remains razor sharp across wallpapers.
  */

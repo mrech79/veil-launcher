@@ -876,7 +876,7 @@ fun WidgetSlotView(
                                 label = stringResource(R.string.widget_action_customize),
                                 icon = Icons.Outlined.Tune,
                                 testTag = "widget_menu_customize_$widgetKey",
-                                onClick = { onOpenPageSettings(currentVisiblePage?.id) },
+                                onClick = { onOpenPageSettings(currentVisiblePage.id) },
                             ),
                         )
                     }

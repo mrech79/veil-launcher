@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -283,7 +283,7 @@ fun WidgetPickerDialog(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowRight,
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = stringResource(R.string.picker_widget_veil_card_title),
                                 tint = accentColor,
                             )
@@ -420,7 +420,7 @@ fun WidgetPickerDialog(
                                     imageVector = if (isExpanded) {
                                         Icons.Rounded.KeyboardArrowDown
                                     } else {
-                                        Icons.Rounded.KeyboardArrowRight
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight
                                     },
                                     contentDescription = if (isExpanded) {
                                         stringResource(R.string.cd_collapse_widget_group, group.appName)

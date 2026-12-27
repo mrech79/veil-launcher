@@ -44,8 +44,8 @@ import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -1338,9 +1338,9 @@ fun DualActionButton(
                         } else {
                             val directionIcon = when (state.direction) {
                                 ActionButtonDirection.UP -> Icons.Rounded.KeyboardArrowUp
-                                ActionButtonDirection.LEFT -> Icons.Rounded.KeyboardArrowLeft
+                                ActionButtonDirection.LEFT -> Icons.AutoMirrored.Rounded.KeyboardArrowLeft
                                 ActionButtonDirection.DOWN -> Icons.Rounded.KeyboardArrowDown
-                                ActionButtonDirection.RIGHT -> Icons.Rounded.KeyboardArrowRight
+                                ActionButtonDirection.RIGHT -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
                                 ActionButtonDirection.NONE -> Icons.Outlined.TouchApp
                             }
                             Icon(

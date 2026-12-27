@@ -559,8 +559,8 @@ fun ActionButtonSettingsContent(
                 } else {
                     stringResource(
                         R.string.settings_bedtime_spotify_position_custom_desc,
-                        (bedtimeSpotifyOrbHorizontalBias!!.coerceIn(0f, 1f) * 100f).roundToInt(),
-                        (bedtimeSpotifyOrbVerticalBias!!.coerceIn(0f, 1f) * 100f).roundToInt(),
+                        (bedtimeSpotifyOrbHorizontalBias.coerceIn(0f, 1f) * 100f).roundToInt(),
+                        (bedtimeSpotifyOrbVerticalBias.coerceIn(0f, 1f) * 100f).roundToInt(),
                     )
                 },
                 style = MaterialTheme.typography.bodySmall,

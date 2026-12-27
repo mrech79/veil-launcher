@@ -140,7 +140,6 @@ import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
-import com.example.ui.theme.GoogleSansFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
@@ -355,10 +354,6 @@ fun FloatingGlassActionMenuPopup(
         }
     }
 }
-
-@Composable
-fun resolveClockFontFamily(fontFamilyId: String, presetFallback: FontFamily = GoogleSansFontFamily): FontFamily =
-    LocalGlobalFontFamily.current
 
 fun resolveClockHorizontalAlignment(clockTextAlignment: String): Alignment.Horizontal = when (clockTextAlignment) {
     ClockTextAlignment.CENTER -> Alignment.CenterHorizontally

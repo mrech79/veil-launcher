@@ -2896,7 +2896,7 @@ class LauncherPreferencesRepository(
                 addedOrUpdated = created
             }
 
-            val saved = addedOrUpdated ?: return@edit
+            val saved = addedOrUpdated
             val normalized = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(current)
             prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(normalized)
             val currentDefaultId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]

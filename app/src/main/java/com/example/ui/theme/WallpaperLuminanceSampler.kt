@@ -326,27 +326,15 @@ class WallpaperLuminanceSampler {
         top: Int,
         right: Int,
         bottom: Int,
-    ): Float {
-        val width = (right - left).coerceAtLeast(1)
-        val height = (bottom - top).coerceAtLeast(1)
-        val stepX = max(1, width / MAX_SAMPLES_PER_AXIS)
-        val stepY = max(1, height / MAX_SAMPLES_PER_AXIS)
-
-        var sum = 0.0
-        var count = 0
-        var y = top
-        while (y < bottom) {
-            var x = left
-            while (x < right) {
-                val pixel = bitmap.getPixel(x, y)
-                sum += pixelRelativeLuminance(pixel)
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        return if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else fallbackLuminance
-    }
+    ): Float = TopLuminanceWeatherRules.computeRegionLuminance(
+        bitmap = bitmap,
+        left = left,
+        top = top,
+        right = right,
+        bottom = bottom,
+        maxSamplesPerAxis = MAX_SAMPLES_PER_AXIS,
+        fallback = fallbackLuminance,
+    )
 
     private data class LoadedWallpaper(
         val bitmap: Bitmap?,
@@ -469,16 +457,11 @@ class WallpaperLuminanceSampler {
         var frame: Bitmap? = null
         return try {
             retriever.setDataSource(videoPath)
-            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(
-                    0L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    MAX_SAMPLED_DIMENSION_PX,
-                    MAX_SAMPLED_DIMENSION_PX,
-                ) ?: retriever.getFrameAtTime(0L)
-            } else {
-                retriever.getFrameAtTime(0L)
-            } ?: return null
+            frame = TopLuminanceWeatherRules.extractScaledVideoFrame(
+                retriever = retriever,
+                timeUs = 0L,
+                maxDimPx = MAX_SAMPLED_DIMENSION_PX,
+            ) ?: return null
             // Compute top-40% skyLuminance prior to RGB_565 down-conversion to avoid dark-scene quantization drift.
             val skyLuma = TopLuminanceWeatherRules.computeTopHalfLuminance(frame)
             val scale = minOf(
@@ -596,12 +579,8 @@ class WallpaperLuminanceSampler {
         /**
          * Normalized relative luminance: L = 0.2126 * R + 0.7152 * G + 0.0722 * B (0.0..1.0).
          */
-        fun pixelRelativeLuminance(argb: Int): Float {
-            val r = android.graphics.Color.red(argb) / 255f
-            val g = android.graphics.Color.green(argb) / 255f
-            val b = android.graphics.Color.blue(argb) / 255f
-            return (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
-        }
+        fun pixelRelativeLuminance(argb: Int): Float =
+            TopLuminanceWeatherRules.pixelRelativeLuminance(argb)
     }
 }
 

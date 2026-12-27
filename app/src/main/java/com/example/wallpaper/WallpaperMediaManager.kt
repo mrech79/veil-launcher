@@ -1194,9 +1194,7 @@ object WallpaperMediaManager {
                     val resolvedPhotoPath = formattedFile?.absolutePath ?: srcPath
                     val resolvedPhotoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
                         ?: TopLuminanceWeatherRules.samplePhotoSkyLuminance(resolvedPhotoPath)
-                    if (resolvedPhotoSky != null) {
-                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, resolvedPhotoPath, resolvedPhotoSky)
-                    }
+                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.PHOTO, resolvedPhotoPath, resolvedPhotoSky)
                     WallpaperSlotSpec(
                         kind = WallpaperKind.PHOTO,
                         mediaPath = resolvedPhotoPath,
@@ -1216,9 +1214,7 @@ object WallpaperMediaManager {
                 } else {
                     val resolvedVideoSky = draft.skyLuminance?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
                         ?: TopLuminanceWeatherRules.sampleVideoSkyLuminance(validVideoPath)
-                    if (resolvedVideoSky != null) {
-                        TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, validVideoPath, resolvedVideoSky)
-                    }
+                    TopLuminanceWeatherRules.cacheSkyLuminance(WallpaperKind.VIDEO, validVideoPath, resolvedVideoSky)
                     WallpaperSlotSpec(
                         kind = WallpaperKind.VIDEO,
                         mediaPath = validVideoPath,

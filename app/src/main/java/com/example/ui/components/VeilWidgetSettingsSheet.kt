@@ -37,8 +37,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.FormatAlignCenter
-import androidx.compose.material.icons.outlined.FormatAlignLeft
-import androidx.compose.material.icons.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
@@ -1035,7 +1035,7 @@ private fun WidgetTextAlignmentSelector(
         Triple(
             ClockTextAlignment.LEFT,
             stringResource(R.string.clock_alignment_left),
-            Icons.Outlined.FormatAlignLeft,
+            Icons.AutoMirrored.Outlined.FormatAlignLeft,
         ),
         Triple(
             ClockTextAlignment.CENTER,
@@ -1045,7 +1045,7 @@ private fun WidgetTextAlignmentSelector(
         Triple(
             ClockTextAlignment.RIGHT,
             stringResource(R.string.clock_alignment_right),
-            Icons.Outlined.FormatAlignRight,
+            Icons.AutoMirrored.Outlined.FormatAlignRight,
         ),
     )
 

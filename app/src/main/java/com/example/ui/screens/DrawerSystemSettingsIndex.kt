@@ -30,7 +30,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -418,7 +418,7 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
         id = "sound",
         title = "Sound & Vibration",
         subtitle = "Volume, ringtones, haptics & Do Not Disturb",
-        icon = Icons.Rounded.VolumeUp,
+        icon = Icons.AutoMirrored.Rounded.VolumeUp,
         keywords = listOf(
             "sound",
             "audio",

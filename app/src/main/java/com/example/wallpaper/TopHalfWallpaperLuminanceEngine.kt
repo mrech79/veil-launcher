@@ -118,6 +118,76 @@ object TopLuminanceWeatherRules {
     const val DUSK_VERTICAL_BLEND_END = 0.78f
 
     /**
+     * Computes Rec. 709 relative luminance (`0.0f..1.0f`) from a packed ARGB integer.
+     */
+    fun pixelRelativeLuminance(argb: Int): Float {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        return (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Computes average Rec. 709 relative luminance (`0.0f..1.0f`) across the clamped rectangular
+     * region `[left, right)` x `[top, bottom)` of [bitmap] via uniform grid sampling. Safely
+     * copies API 26+ [Bitmap.Config.HARDWARE] bitmaps to `ARGB_8888` and recycles the temporary
+     * copy before returning.
+     */
+    fun computeRegionLuminance(
+        bitmap: Bitmap,
+        left: Int = 0,
+        top: Int = 0,
+        right: Int = bitmap.width,
+        bottom: Int = bitmap.height,
+        maxSamplesPerAxis: Int = MAX_SAMPLES_PER_AXIS,
+        fallback: Float = DEFAULT_TOP_LUMINANCE,
+    ): Float {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return safeFallback
+        }
+        val safeMaxSamples = max(1, maxSamplesPerAxis)
+        val width = bitmap.width
+        val height = bitmap.height
+        val clampedLeft = left.coerceIn(0, width - 1)
+        val clampedTop = top.coerceIn(0, height - 1)
+        val clampedRight = right.coerceIn(clampedLeft + 1, width)
+        val clampedBottom = bottom.coerceIn(clampedTop + 1, height)
+
+        val softwareBitmap: Bitmap
+        var createdCopy = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return safeFallback
+            createdCopy = true
+        } else {
+            softwareBitmap = bitmap
+        }
+        return try {
+            val regionWidth = clampedRight - clampedLeft
+            val regionHeight = clampedBottom - clampedTop
+            val stepX = max(1, regionWidth / safeMaxSamples)
+            val stepY = max(1, regionHeight / safeMaxSamples)
+            var sum = 0.0
+            var count = 0
+            var y = clampedTop
+            while (y < clampedBottom) {
+                var x = clampedLeft
+                while (x < clampedRight) {
+                    sum += pixelRelativeLuminance(softwareBitmap.getPixel(x, y))
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else safeFallback
+        } finally {
+            if (createdCopy && !softwareBitmap.isRecycled) {
+                softwareBitmap.recycle()
+            }
+        }
+    }
+
+    /**
      * Computes average Rec. 709 relative luminance (`0.0f..1.0f`) strictly across the top
      * [topFraction] (default 40%) of [bitmap], handling hardware bitmaps safely and recycling
      * any temporary software copy immediately before returning.
@@ -131,43 +201,17 @@ object TopLuminanceWeatherRules {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return safeFallback
         }
-        val softwareBitmap: Bitmap
-        var createdCopy = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
-            softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return safeFallback
-            createdCopy = true
-        } else {
-            softwareBitmap = bitmap
-        }
-        return try {
-            val width = softwareBitmap.width
-            val height = softwareBitmap.height
-            val clampedFraction = topFraction.coerceIn(0.05f, 1.0f)
-            val sampleHeight = max(1, (height * clampedFraction).toInt()).coerceAtMost(height)
-            val stepX = max(1, width / MAX_SAMPLES_PER_AXIS)
-            val stepY = max(1, sampleHeight / MAX_SAMPLES_PER_AXIS)
-            var sum = 0.0
-            var count = 0
-            var y = 0
-            while (y < sampleHeight) {
-                var x = 0
-                while (x < width) {
-                    val argb = softwareBitmap.getPixel(x, y)
-                    val r = ((argb ushr 16) and 0xFF) / 255f
-                    val g = ((argb ushr 8) and 0xFF) / 255f
-                    val b = (argb and 0xFF) / 255f
-                    sum += (0.2126f * r + 0.7152f * g + 0.0722f * b)
-                    count++
-                    x += stepX
-                }
-                y += stepY
-            }
-            if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else safeFallback
-        } finally {
-            if (createdCopy && !softwareBitmap.isRecycled) {
-                softwareBitmap.recycle()
-            }
-        }
+        val clampedFraction = topFraction.coerceIn(0.05f, 1.0f)
+        val sampleHeight = max(1, (bitmap.height * clampedFraction).toInt()).coerceAtMost(bitmap.height)
+        return computeRegionLuminance(
+            bitmap = bitmap,
+            left = 0,
+            top = 0,
+            right = bitmap.width,
+            bottom = sampleHeight,
+            maxSamplesPerAxis = MAX_SAMPLES_PER_AXIS,
+            fallback = safeFallback,
+        )
     }
 
     /**
@@ -277,6 +321,29 @@ object TopLuminanceWeatherRules {
     }
 
     /**
+     * Extracts a compact video frame at [timeUs] using API 27+ scaled decoding when available
+     * and falling back to [MediaMetadataRetriever.getFrameAtTime] with
+     * [MediaMetadataRetriever.OPTION_CLOSEST_SYNC].
+     */
+    internal fun extractScaledVideoFrame(
+        retriever: MediaMetadataRetriever,
+        timeUs: Long = 0L,
+        maxDimPx: Int = MAX_SAMPLE_DIM_PX,
+    ): Bitmap? {
+        val safeMaxDim = max(1, maxDimPx)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            retriever.getScaledFrameAtTime(
+                timeUs,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                safeMaxDim,
+                safeMaxDim,
+            ) ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } else {
+            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+    }
+
+    /**
      * Extracts a single thumbnail frame at time `0` from an already-opened [retriever], computes
      * top-40% `skyLuminance` (`0.0f..1.0f`), recycles the temporary bitmap immediately, and caches
      * the result. Returns `null` if frame extraction fails (never caches fallback values).
@@ -296,16 +363,11 @@ object TopLuminanceWeatherRules {
         }
         var frame: Bitmap? = null
         val computed = try {
-            frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(
-                    0L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    MAX_SAMPLE_DIM_PX,
-                    MAX_SAMPLE_DIM_PX,
-                ) ?: retriever.getFrameAtTime(0L)
-            } else {
-                retriever.getFrameAtTime(0L)
-            }
+            frame = extractScaledVideoFrame(
+                retriever = retriever,
+                timeUs = 0L,
+                maxDimPx = MAX_SAMPLE_DIM_PX,
+            )
             frame?.let { computeTopHalfLuminance(it, fallback = safeFallback) }
         } catch (_: Throwable) {
             null

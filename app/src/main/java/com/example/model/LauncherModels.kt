@@ -1009,32 +1009,6 @@ object FolderIconPalette {
         argb?.let { Color(it.toInt()) } ?: fallback
 }
 
-object ActionButtonColorPalette {
-    val presets: List<Long> = listOf(
-        0xFF9CE7FF,
-        0xFF82B1FF,
-        0xFFF3F6FA,
-        0xFF80E2B5,
-        0xFFFFD180,
-        0xFFFF8A80,
-        0xFFC5B3FF,
-        0xFFFF9EBB,
-    )
-
-    fun colorFromArgb(argb: Long?): Color? =
-        UnifiedVeilColorScale.colorFromArgb(argb)
-}
-
-object ActionButtonIconColorScale {
-    val stops: List<Color> = UnifiedVeilColorScale.stops
-
-    fun sampleColor(fraction: Float): Color = UnifiedVeilColorScale.sampleColor(fraction)
-
-    fun sampleArgb(fraction: Float): Long = UnifiedVeilColorScale.sampleArgb(fraction)
-
-    fun fractionForArgb(argb: Long?): Float? = UnifiedVeilColorScale.fractionForArgb(argb)
-}
-
 @Immutable
 data class MusicPlaybackState(
     val isPlaying: Boolean = false,
