@@ -55,3 +55,6 @@
 -dontwarn javax.annotation.**
 -dontwarn kotlin.annotations.jvm.**
 
+# Spotify App Remote optional/internal references
+-dontwarn com.fasterxml.jackson.**
+-dontwarn com.spotify.base.annotations.**

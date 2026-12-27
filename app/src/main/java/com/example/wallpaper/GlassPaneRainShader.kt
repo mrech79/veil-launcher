@@ -9,7 +9,6 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RenderEffect
-import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
@@ -19,7 +18,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -554,11 +552,13 @@ fun rememberGlassPaneWeatherClock(
     LaunchedEffect(lifecycleOwner, isPlaying, isForegroundInteractive) {
         if (!isPlaying || !isForegroundInteractive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastNanos = 0L
+            var lastEmittedNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->
-                    if (lastNanos != 0L) {
-                        val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    if (lastEmittedNanos == 0L) {
+                        lastEmittedNanos = frameNanos
+                    } else if (frameNanos - lastEmittedNanos >= WEATHER_SHADER_MIN_FRAME_INTERVAL_NANOS) {
+                        val dtSec = ((frameNanos - lastEmittedNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                         state.elapsedSecState.floatValue += dtSec
                         val currentStorm = latestStormIntensity
                         if (currentStorm > 0.001f) {
@@ -580,8 +580,8 @@ fun rememberGlassPaneWeatherClock(
                             state.dropletFlashState.floatValue = 0f
                         }
                         state.frameTickState.intValue += 1
+                        lastEmittedNanos = frameNanos
                     }
-                    lastNanos = frameNanos
                 }
             }
         }
@@ -590,18 +590,7 @@ fun rememberGlassPaneWeatherClock(
     return state
 }
 
-/**
- * Convenience clock returning only elapsed seconds when lightning is not needed.
- */
-@Composable
-fun rememberGlassPaneRainTime(isPlaying: Boolean): State<Float> {
-    val clock = rememberGlassPaneWeatherClock(
-        isPlaying = isPlaying,
-        stormIntensity = 0f,
-        topLuminance = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
-    )
-    return clock.elapsedSecState
-}
+private const val WEATHER_SHADER_MIN_FRAME_INTERVAL_NANOS = 15_500_000L
 
 /**
  * Renders the behind-glass **Rain** and **Storm** atmospheric layers strictly inside the wallpaper
@@ -818,92 +807,6 @@ fun Modifier.glassPaneRainEffect(
         overallBrightness = overallBrightness,
         storminess = clampedStorm,
     )
-}
-
-/**
- * Native hardware-Canvas [RenderNode] wrapper applying the exact same parameterized AGSL
- * [RuntimeShader] glass-pane rain / storm [RenderEffect] for Android 13+ (API 33+).
- *
- * Gracefully falls back (returns `false`) on API < 33 or software canvases.
- */
-class NativeGlassPaneRainPass {
-
-    private var runtimeShader: RuntimeShader? = null
-    private var renderNode: RenderNode? = null
-    private var shaderInitFailed = false
-
-    fun renderIfSupported(
-        targetCanvas: Canvas,
-        widthPx: Int,
-        heightPx: Int,
-        elapsedSec: Float,
-        intensity: Float,
-        topLuminance: Float,
-        overallBrightness: Float,
-        storminess: Float = 0f,
-        lightningFlash: Float = 0f,
-        lightningOriginX: Float = 0.52f,
-        lightningOriginY: Float = 0.14f,
-        drawBackdrop: (Canvas) -> Unit,
-    ): Boolean {
-        val clampedIntensity = intensity.coerceIn(0f, 1f)
-        if (clampedIntensity <= 0.001f || widthPx <= 1 || heightPx <= 1) return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        if (!targetCanvas.isHardwareAccelerated || shaderInitFailed) return false
-
-        val shader = runtimeShader ?: runCatching {
-            GlassPaneRainShader.createRuntimeShader()
-        }.getOrNull().also { created ->
-            if (created == null) {
-                shaderInitFailed = true
-            } else {
-                runtimeShader = created
-            }
-        } ?: return false
-
-        val node = renderNode ?: RenderNode("VeilGlassPaneRainNode").also { renderNode = it }
-        return runCatching {
-            node.setPosition(0, 0, widthPx, heightPx)
-            val safeTop = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-            val safeOverall = if (overallBrightness.isFinite()) overallBrightness.coerceIn(0f, 1f) else safeTop
-            val safeStorm = storminess.coerceIn(0f, 1f)
-            val safeFlash = lightningFlash.coerceIn(0f, 1f)
-
-            shader.setFloatUniform("resolution", widthPx.toFloat(), heightPx.toFloat())
-            shader.setFloatUniform("time", elapsedSec)
-            shader.setFloatUniform("intensity", clampedIntensity)
-            shader.setFloatUniform("topLuminance", safeTop)
-            shader.setFloatUniform("overallBrightness", safeOverall)
-            shader.setFloatUniform("storminess", safeStorm)
-            shader.setFloatUniform("lightningFlash", safeFlash)
-            shader.setFloatUniform(
-                "lightningOrigin",
-                lightningOriginX.coerceIn(0f, 1f),
-                lightningOriginY.coerceIn(0f, 1f),
-            )
-            node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
-
-            val recordingCanvas = node.beginRecording(widthPx, heightPx)
-            try {
-                drawBackdrop(recordingCanvas)
-            } finally {
-                node.endRecording()
-            }
-            targetCanvas.drawRenderNode(node)
-            true
-        }.getOrElse {
-            shaderInitFailed = true
-            false
-        }
-    }
-
-    fun release() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { renderNode?.discardDisplayList() }
-        }
-        renderNode = null
-        runtimeShader = null
-    }
 }
 
 /**

@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +61,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
@@ -592,11 +592,11 @@ class EdgePanelOverlayService :
             }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val isScreenOn by isScreenOnFlow.collectAsState()
-                val isGameModeActive by GameModeManager.isGameModeActive.collectAsState()
+                val isScreenOn by isScreenOnFlow.collectAsStateWithLifecycle()
+                val isGameModeActive by GameModeManager.isGameModeActive.collectAsStateWithLifecycle()
                 val isOverlayActive = isScreenOn && !isGameModeActive
-                val renderState by renderStateFlow.collectAsState()
-                val expanded by isExpandedFlow.collectAsState()
+                val renderState by renderStateFlow.collectAsStateWithLifecycle()
+                val expanded by isExpandedFlow.collectAsStateWithLifecycle()
                 val prefs = renderState.preferences
                 var wallpaperRefreshTick by remember { mutableIntStateOf(0) }
 

@@ -14,6 +14,7 @@ import androidx.annotation.OptIn
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -40,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,7 +135,7 @@ fun WallpaperSpecCanvas(
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
             val isForegroundInteractive by rememberIsForegroundInteractive()
-            val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
+            val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsStateWithLifecycle()
             var photoHandle by remember { mutableStateOf<ManagedWallpaperBitmap?>(null) }
             var photoImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
             LaunchedEffect(
@@ -252,7 +252,7 @@ fun WallpaperSpecCanvas(
                 ) {
                     if (useStaticVideoPreview) {
                         val isForegroundInteractive by rememberIsForegroundInteractive()
-                        val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
+                        val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsStateWithLifecycle()
                         var previewFrame by remember(videoFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
                         var previewImageBitmap by remember(videoFile.absolutePath) { mutableStateOf<ImageBitmap?>(null) }
                         LaunchedEffect(
@@ -976,7 +976,7 @@ fun LoopingVideoSurface(
     var fallbackThumbBitmap by remember(videoPath) { mutableStateOf<ImageBitmap?>(null) }
     val latestFitMode by rememberUpdatedState(fitMode)
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
-    val idleVideoTrimGeneration by WallpaperMediaManager.idleVideoReleaseGeneration.collectAsState()
+    val idleVideoTrimGeneration by WallpaperMediaManager.idleVideoReleaseGeneration.collectAsStateWithLifecycle()
 
     remember(context) {
         ScreenInteractiveMonitor.ensureInitialized(context)
@@ -988,7 +988,7 @@ fun LoopingVideoSurface(
     var isLifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsState()
+    val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsStateWithLifecycle()
     val canPrepare = isPlaying && isLifecycleStarted && isScreenInteractive
     val effectiveIsPlaying = isPlaying && isLifecycleResumed && isScreenInteractive
     val latestCanPrepare by rememberUpdatedState(canPrepare)

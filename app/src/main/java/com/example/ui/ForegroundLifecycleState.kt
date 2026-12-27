@@ -9,7 +9,6 @@ import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +19,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.VeilOrbSmokeAnimationController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,7 +113,7 @@ fun rememberIsForegroundInteractive(requireWindowFocus: Boolean = false): State<
         }
     }
 
-    val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsState()
+    val isScreenInteractive by ScreenInteractiveMonitor.isInteractive.collectAsStateWithLifecycle()
     val isWindowFocused = windowInfo.isWindowFocused
 
     return remember(requireWindowFocus, isWindowFocused) {

@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WeatherRepository
 import com.example.model.TwilightScheduleResolver
@@ -22,7 +21,7 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 
 /**
- * Schedules exact (with inexact fallback) [AlarmManager] triggers at Sunrise and 2 hours before
+ * Schedules inexact Doze-friendly [AlarmManager] triggers at Sunrise and 2 hours before
  * Sunset so Brightness-Based Solar Shuffle automatically rotates the wallpaper at each solar
  * window transition whenever Solar Shuffle is active.
  */
@@ -90,21 +89,11 @@ object SolarShuffleScheduler {
         val pendingIntent = buildPendingIntent(context)
 
         runCatching {
-            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                alarmManager.canScheduleExactAlarms()
-            if (canExact) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMs,
-                    pendingIntent,
-                )
-            } else {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMs,
-                    pendingIntent,
-                )
-            }
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMs,
+                pendingIntent,
+            )
         }
     }
 
