@@ -1001,6 +1001,19 @@ class LauncherViewModel(
                 }
         }
         viewModelScope.launch {
+            sharedPreferencesFlow
+                .map { Triple(it.gameModeEnabled, it.gameModeExtraPackages, it.gameModeZenRuleId) }
+                .distinctUntilChanged()
+                .collect { (enabled, extraPackages, zenRuleId) ->
+                    com.example.service.GameModeManager.updateSettings(
+                        context = appContext,
+                        enabled = enabled,
+                        extraPackages = extraPackages,
+                        zenRuleId = zenRuleId,
+                    )
+                }
+        }
+        viewModelScope.launch {
             var wasBedtimeActive = false
             combine(
                 adaptiveSystemContrastFlow.map { it.isDimOrBedtime },
@@ -4658,6 +4671,33 @@ class LauncherViewModel(
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val manager = com.example.service.MediaZenModeManager(appContext, prefsRepository, viewModelScope)
             manager.ensureRuleExists(preferredRuleId = preferredId)
+        }
+    }
+
+    fun setGameModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setGameModeEnabled(enabled)
+            if (enabled) {
+                if (com.example.service.GameModeManager.isNotificationPolicyAccessGranted(appContext)) {
+                    ensureGameModeRuleRegistered()
+                }
+            } else {
+                com.example.service.GameModeManager.forceDeactivate(appContext)
+            }
+        }
+    }
+
+    fun setGameModeExtraPackages(packages: Set<String>) {
+        viewModelScope.launch {
+            prefsRepository.setGameModeExtraPackages(packages)
+        }
+    }
+
+    fun ensureGameModeRuleRegistered() {
+        if (!com.example.service.GameModeManager.isNotificationPolicyAccessGranted(appContext)) return
+        val preferredId = uiState.value.preferences.gameModeZenRuleId
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.service.GameModeManager.ensureRuleExists(appContext, preferredRuleId = preferredId)
         }
     }
 

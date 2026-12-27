@@ -975,4 +975,26 @@
     <string name="settings_media_zen_app_audible">Audible</string>
     <string name="settings_media_zen_open_modes_cta">Configure Exceptions in Android Modes</string>
     <string name="settings_media_zen_open_modes_desc">Set People, Apps, and Alarms allowed during Veil Media Mode</string>
+
+    <string name="game_mode_rule_name">Veil Game Mode</string>
+    <string name="settings_group_game_mode">Game Mode</string>
+    <string name="settings_game_mode_enabled_title">Game Mode</string>
+    <string name="settings_game_mode_enabled_desc">Hides the edge panel, trims background work, and enables Do Not Disturb + silences floating orbs while playing games (waits 75s after exiting).</string>
+    <string name="settings_game_mode_dnd_needed">Grant Do Not Disturb access so Veil Game Mode can manage the system DND rule automatically while you play.</string>
+    <string name="settings_game_mode_grant_dnd_cta">Grant Do Not Disturb Access</string>
+    <string name="settings_game_mode_status_active">Active (%1$s)</string>
+    <string name="settings_game_mode_status_cooling_down">Cooling down</string>
+    <string name="settings_game_mode_status_idle">Idle</string>
+    <string name="settings_game_mode_status_tap_deactivate">Tap to deactivate</string>
+    <string name="settings_game_mode_summary_off">Off</string>
+    <string name="settings_game_mode_summary_needs_access">DND access required</string>
+    <string name="settings_game_mode_summary_auto">Auto-detect</string>
+    <string name="settings_game_mode_summary_auto_extra">Auto-detect · %1$d extra</string>
+    <string name="settings_game_mode_extra_games_cta">Extra Games</string>
+    <string name="settings_game_mode_extra_games_desc">Include apps not automatically tagged as games by Android</string>
+    <string name="settings_game_mode_extra_games_count">%1$d added</string>
+    <string name="picker_extra_games_title">Extra Games</string>
+    <string name="picker_extra_games_auto_detected">Auto-detected</string>
+    <string name="picker_extra_games_save">Save</string>
+    <string name="picker_extra_games_cancel">Cancel</string>
 </resources>

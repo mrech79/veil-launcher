@@ -194,12 +194,16 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.VeilOrbSpecialActions
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.service.GameModeManager
 import com.example.service.MediaZenModeManager
 import com.example.ui.components.ActionButtonSettingsContent
 import com.example.ui.components.BackTapCalibrationDialog
 import com.example.ui.components.BackTapSettingsContent
 import com.example.ui.components.BedtimeSpotifySlotEditorDialog
+import com.example.ui.components.ExtraGamesPickerDialog
 import com.example.ui.components.FolderVectorGlyph
+import com.example.ui.components.GameModeSettingsContent
 import com.example.ui.components.MediaZenSettingsContent
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
@@ -238,6 +242,7 @@ private sealed interface SettingsSubDialog {
     data object PickSelectedContacts : SettingsSubDialog
     data object PickBackTapDoubleApp : SettingsSubDialog
     data object PickBackTapTripleApp : SettingsSubDialog
+    data object PickGameModeExtraApps : SettingsSubDialog
     data object RegisterBackTapDouble : SettingsSubDialog
     data object RegisterBackTapTriple : SettingsSubDialog
     data class EditBedtimeSpotifySlot(val slotIndex: Int) : SettingsSubDialog
@@ -259,6 +264,7 @@ object SettingsGroupId {
     const val HEALTH_PILL = "health_pill"
     const val MAPS_PLACES = "maps_places"
     const val MEDIA_ZEN = "media_zen"
+    const val GAME_MODE = "game_mode"
     const val NOTIFICATIONS_SYSTEM = "notifications_system"
 }
 
@@ -344,6 +350,9 @@ fun SettingsBottomSheet(
     onToggleMediaZenPackage: (String) -> Unit = {},
     onToggleMediaZenExcludedBluetoothDevice: (String, String) -> Unit = { _, _ -> },
     onEnsureMediaZenRuleRegistered: () -> Unit = {},
+    onSetGameModeEnabled: (Boolean) -> Unit = {},
+    onSetGameModeExtraPackages: (Set<String>) -> Unit = {},
+    onEnsureGameModeRuleRegistered: () -> Unit = {},
     onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
     onToggleHealthMetric: (String) -> Unit = {},
     onSetHealthStepGoal: (Int) -> Unit = {},
@@ -1004,7 +1013,26 @@ fun SettingsBottomSheet(
     )
     val showGroupMediaZen = !isSearching || mediaZenMatch
 
-    val anyGroupMatched = showQuickTogglesCard || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupMediaZen || showGroupNotificationsSystem
+    // Group 4.9 labels: Game Mode
+    val gameModeGroupTitle = stringResource(R.string.settings_group_game_mode)
+    val gameModeMatch = matchesFilter(
+        trimmedQuery,
+        gameModeGroupTitle,
+        "game",
+        "games",
+        "gaming",
+        "game mode",
+        "dnd",
+        "do not disturb",
+        "extra games",
+        "cooldown",
+        "edge panel",
+        "orbs",
+        "floating",
+    )
+    val showGroupGameMode = !isSearching || gameModeMatch
+
+    val anyGroupMatched = showQuickTogglesCard || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupMediaZen || showGroupGameMode || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -2248,6 +2276,53 @@ fun SettingsBottomSheet(
                     }
                 }
 
+                // 4.9) Game Mode
+                if (showGroupGameMode) {
+                    val isExpanded = isSearching || SettingsGroupId.GAME_MODE in expandedGroups
+                    val isGameModeActive by GameModeManager.isGameModeActive.collectAsStateWithLifecycle()
+                    val isGameModeCoolingDown by GameModeManager.isCoolingDown.collectAsStateWithLifecycle()
+                    val activeGamePkg by GameModeManager.activeGamePackage.collectAsStateWithLifecycle()
+                    val extraCount = state.preferences.gameModeExtraPackages.size
+                    val gameModeSummary = when {
+                        isGameModeActive && isGameModeCoolingDown ->
+                            stringResource(R.string.settings_game_mode_status_cooling_down)
+                        isGameModeActive -> {
+                            val activeLabel = activeGamePkg?.let { pkg ->
+                                allApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                            }.orEmpty()
+                            stringResource(R.string.settings_game_mode_status_active, activeLabel)
+                        }
+                        !state.preferences.gameModeEnabled ->
+                            stringResource(R.string.settings_game_mode_summary_off)
+                        !hasMediaZenDndAccess ->
+                            stringResource(R.string.settings_game_mode_summary_needs_access)
+                        extraCount > 0 ->
+                            stringResource(R.string.settings_game_mode_summary_auto_extra, extraCount)
+                        else ->
+                            stringResource(R.string.settings_game_mode_summary_auto)
+                    }
+                    SettingsAccordionCard(
+                        icon = Icons.Outlined.Gamepad,
+                        title = gameModeGroupTitle,
+                        summary = gameModeSummary,
+                        expanded = isExpanded,
+                        accentColor = accentColor,
+                        onToggle = { toggleGroup(SettingsGroupId.GAME_MODE) },
+                        testTag = "settings_card_game_mode",
+                    ) {
+                        GameModeSettingsContent(
+                            enabled = state.preferences.gameModeEnabled,
+                            extraPackages = state.preferences.gameModeExtraPackages,
+                            allApps = allApps,
+                            hasDndAccess = hasMediaZenDndAccess,
+                            onDndAccessChanged = { hasMediaZenDndAccess = it },
+                            onSetEnabled = onSetGameModeEnabled,
+                            onEnsureRuleRegistered = onEnsureGameModeRuleRegistered,
+                            onOpenExtraGamesPicker = { subDialog = SettingsSubDialog.PickGameModeExtraApps },
+                        )
+                    }
+                }
+
                 // 5) Notifications, System & Backup
                 if (showGroupNotificationsSystem) {
                     val isExpanded = isSearching || SettingsGroupId.NOTIFICATIONS_SYSTEM in expandedGroups
@@ -2935,6 +3010,19 @@ fun SettingsBottomSheet(
                     if (!pkg.isNullOrBlank()) {
                         onSetBackTapTripleAction(BackTapAction.OPEN_APP)
                     }
+                    subDialog = null
+                },
+            )
+        }
+        SettingsSubDialog.PickGameModeExtraApps -> {
+            ExtraGamesPickerDialog(
+                allApps = allApps,
+                initialSelectedPackages = state.preferences.gameModeExtraPackages,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                onDismiss = { subDialog = null },
+                onSave = { selectedPackages ->
+                    onSetGameModeExtraPackages(selectedPackages)
                     subDialog = null
                 },
             )

@@ -37,6 +37,7 @@ import com.example.model.normalizeQuickSlots
 import com.example.model.HomeItemPosition
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
+import com.example.model.GameModeDefaults
 import com.example.model.ListAlignment
 import com.example.model.MediaZenDefaults
 import com.example.model.NotificationPreviewPrivacy
@@ -268,6 +269,9 @@ class LauncherPreferencesRepository(
         val MEDIA_ZEN_PACKAGES = stringSetPreferencesKey("media_zen_packages")
         val MEDIA_ZEN_EXCLUDED_BT_DEVICES_JSON = stringPreferencesKey("media_zen_excluded_bt_devices_json")
         val MEDIA_ZEN_RULE_ID = stringPreferencesKey("media_zen_rule_id")
+        val GAME_MODE_ENABLED = booleanPreferencesKey("game_mode_enabled")
+        val GAME_MODE_EXTRA_PACKAGES = stringSetPreferencesKey("game_mode_extra_packages")
+        val GAME_MODE_ZEN_RULE_ID = stringPreferencesKey("game_mode_zen_rule_id")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -669,6 +673,12 @@ class LauncherPreferencesRepository(
                 ?.toMap()
                 ?: MediaZenDefaults.DEFAULT_EXCLUDED_BT_DEVICES,
             mediaZenRuleId = prefs[Keys.MEDIA_ZEN_RULE_ID]?.takeIf { it.isNotBlank() },
+            gameModeEnabled = prefs[Keys.GAME_MODE_ENABLED] ?: GameModeDefaults.DEFAULT_ENABLED,
+            gameModeExtraPackages = prefs[Keys.GAME_MODE_EXTRA_PACKAGES]
+                ?.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+                ?.toSet()
+                ?: GameModeDefaults.DEFAULT_EXTRA_PACKAGES,
+            gameModeZenRuleId = prefs[Keys.GAME_MODE_ZEN_RULE_ID]?.takeIf { it.isNotBlank() },
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -3162,6 +3172,32 @@ class LauncherPreferencesRepository(
                 prefs.remove(Keys.MEDIA_ZEN_RULE_ID)
             } else {
                 prefs[Keys.MEDIA_ZEN_RULE_ID] = cleaned
+            }
+        }
+    }
+
+    suspend fun setGameModeEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.GAME_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setGameModeExtraPackages(packages: Set<String>) {
+        val cleaned = packages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet()
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.GAME_MODE_EXTRA_PACKAGES)
+            } else {
+                prefs[Keys.GAME_MODE_EXTRA_PACKAGES] = cleaned
+            }
+        }
+    }
+
+    suspend fun setGameModeZenRuleId(ruleId: String?) {
+        val cleaned = ruleId?.trim()?.takeIf { it.isNotEmpty() }
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned == null) {
+                prefs.remove(Keys.GAME_MODE_ZEN_RULE_ID)
+            } else {
+                prefs[Keys.GAME_MODE_ZEN_RULE_ID] = cleaned
             }
         }
     }

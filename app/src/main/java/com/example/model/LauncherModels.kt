@@ -1609,7 +1609,17 @@ data class LauncherPreferences(
     val mediaZenPackages: Set<String> = MediaZenDefaults.DEFAULT_PACKAGES,
     val mediaZenExcludedBluetoothDevices: Map<String, String> = MediaZenDefaults.DEFAULT_EXCLUDED_BT_DEVICES,
     val mediaZenRuleId: String? = null,
+    val gameModeEnabled: Boolean = GameModeDefaults.DEFAULT_ENABLED,
+    val gameModeExtraPackages: Set<String> = GameModeDefaults.DEFAULT_EXTRA_PACKAGES,
+    val gameModeZenRuleId: String? = null,
 )
+
+object GameModeDefaults {
+    const val DEFAULT_ENABLED: Boolean = true
+    val DEFAULT_EXTRA_PACKAGES: Set<String> = emptySet()
+    const val RULE_NAME: String = "Veil Game Mode"
+    const val EXIT_COOLDOWN_MS: Long = 75_000L
+}
 
 object MediaZenDefaults {
     const val DEFAULT_ENABLED: Boolean = false
