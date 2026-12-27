@@ -109,11 +109,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -453,12 +453,16 @@ class LauncherViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
 
-    private val clockFlow: Flow<ClockSnapshot> = flow {
-        while (true) {
-            emit(currentClockSnapshot())
-            nextAlarmFlow.value = readNextAlarmFormatted()
-            val millisUntilNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
-            delay(millisUntilNextMinute.coerceAtLeast(1_000L))
+    private val clockFlow: Flow<ClockSnapshot> = channelFlow {
+        ScreenInteractiveMonitor.ensureInitialized(appContext)
+        ScreenInteractiveMonitor.isInteractive.collectLatest { interactive ->
+            if (!interactive) return@collectLatest
+            while (true) {
+                send(currentClockSnapshot())
+                nextAlarmFlow.value = readNextAlarmFormatted()
+                val millisUntilNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+                delay(millisUntilNextMinute.coerceAtLeast(1_000L))
+            }
         }
     }.distinctUntilChanged()
 
@@ -944,6 +948,7 @@ class LauncherViewModel(
     )
 
     init {
+        ScreenInteractiveMonitor.ensureInitialized(appContext)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 appContext.registerReceiver(
@@ -1144,8 +1149,13 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
-            isLauncherForegroundFlow.collectLatest { isForeground ->
-                if (!isForeground) return@collectLatest
+            combine(
+                isLauncherForegroundFlow,
+                ScreenInteractiveMonitor.isInteractive,
+            ) { isForeground, isInteractive ->
+                isForeground && isInteractive
+            }.distinctUntilChanged().collectLatest { shouldRefresh ->
+                if (!shouldRefresh) return@collectLatest
                 while (true) {
                     delay(WEATHER_REFRESH_INTERVAL_MS)
                     if (weatherRepository.hasLocationPermission()) {

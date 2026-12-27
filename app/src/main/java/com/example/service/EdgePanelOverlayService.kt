@@ -6,17 +6,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect as AndroidRect
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -75,6 +72,7 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppItem
 import com.example.model.EdgePanelDefaults
 import com.example.model.LauncherPreferences
+import com.example.ui.ScreenInteractiveMonitor
 import com.example.ui.components.EdgePanelCard
 import com.example.ui.components.EdgePanelTriggerPillBox
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -82,7 +80,6 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.VeilComponentKeys
-import com.example.ui.theme.VeilOrbSmokeAnimationController
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveActiveVeilTheme
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -96,6 +93,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -136,7 +134,6 @@ class EdgePanelOverlayService :
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var windowManager: WindowManager
-    private var powerManager: PowerManager? = null
     private lateinit var prefsRepository: LauncherPreferencesRepository
     private lateinit var appsRepository: InstalledAppsRepository
     private lateinit var iconPackRepository: IconPackRepository
@@ -147,8 +144,10 @@ class EdgePanelOverlayService :
     private var currentLayoutParams: WindowManager.LayoutParams? = null
     private var hasLoadedPreferences: Boolean = false
     private var interactiveWorkJob: Job? = null
-    private var isScreenReceiverRegistered: Boolean = false
+    private var screenStateObserverJob: Job? = null
+    private var enableCheckJob: Job? = null
     @Volatile private var isScreenInteractive: Boolean = true
+    @Volatile private var isStopping: Boolean = false
 
     private var cachedInstalledApps: List<AppItem> = emptyList()
     private var cachedPackIconsKey: Triple<String?, Map<String, *>, List<String>>? = null
@@ -161,22 +160,12 @@ class EdgePanelOverlayService :
     private val latestPreferencesFlow = MutableStateFlow(LauncherPreferences())
     private val renderStateFlow = MutableStateFlow(OverlayRenderState())
 
-    private val screenStateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> pauseForScreenOff()
-                Intent.ACTION_SCREEN_ON -> resumeForInteractiveScreen()
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         prefsRepository = LauncherPreferencesRepository(applicationContext)
         appsRepository = InstalledAppsRepository(applicationContext)
         iconPackRepository = IconPackRepository(applicationContext)
@@ -184,14 +173,16 @@ class EdgePanelOverlayService :
         ensureForegroundStarted()
 
         if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
 
-        isScreenInteractive = powerManager?.isInteractive != false
+        ScreenInteractiveMonitor.ensureInitialized(applicationContext)
+        isScreenInteractive = ScreenInteractiveMonitor.isInteractive.value
         isScreenInteractiveFlow.value = isScreenInteractive
 
-        registerScreenStateReceiver()
+        startObservingScreenState()
+        verifyEdgePanelStillEnabled()
 
         if (isScreenInteractive) {
             resumeForInteractiveScreen()
@@ -203,11 +194,13 @@ class EdgePanelOverlayService :
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureForegroundStarted()
         if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
+            stopForegroundAndSelf()
             return START_NOT_STICKY
         }
-        registerScreenStateReceiver()
-        if (powerManager?.isInteractive != false) {
+        ScreenInteractiveMonitor.ensureInitialized(applicationContext)
+        startObservingScreenState()
+        verifyEdgePanelStillEnabled()
+        if (ScreenInteractiveMonitor.isInteractive.value) {
             resumeForInteractiveScreen()
         } else {
             pauseForScreenOff()
@@ -223,12 +216,14 @@ class EdgePanelOverlayService :
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        unregisterScreenStateReceiver()
+        isStopping = true
+        enableCheckJob?.cancel()
+        enableCheckJob = null
+        screenStateObserverJob?.cancel()
+        screenStateObserverJob = null
         stopInteractiveWork()
         detachOverlayWindow()
-        if (powerManager?.isInteractive != false) {
-            VeilOrbSmokeAnimationController.resume()
-        }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         transitionLifecycleToPaused()
         if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -238,33 +233,49 @@ class EdgePanelOverlayService :
         super.onDestroy()
     }
 
-    private fun registerScreenStateReceiver() {
-        if (isScreenReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                this,
-                screenStateReceiver,
-                filter,
-                ContextCompat.RECEIVER_EXPORTED,
-            )
-            isScreenReceiverRegistered = true
+    private fun startObservingScreenState() {
+        if (screenStateObserverJob?.isActive == true) return
+        screenStateObserverJob = serviceScope.launch {
+            ScreenInteractiveMonitor.isInteractive.collect { interactive ->
+                if (isStopping) return@collect
+                if (interactive) {
+                    resumeForInteractiveScreen()
+                } else {
+                    pauseForScreenOff()
+                }
+            }
         }
     }
 
-    private fun unregisterScreenStateReceiver() {
-        if (!isScreenReceiverRegistered) return
-        runCatching { unregisterReceiver(screenStateReceiver) }
-        isScreenReceiverRegistered = false
+    private fun verifyEdgePanelStillEnabled() {
+        if (enableCheckJob?.isActive == true || isStopping) return
+        enableCheckJob = serviceScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            hasLoadedPreferences = true
+            latestPreferencesFlow.value = prefs
+            if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
+                stopForegroundAndSelf()
+            }
+        }
+    }
+
+    private fun stopForegroundAndSelf() {
+        if (isStopping) return
+        isStopping = true
+        enableCheckJob?.cancel()
+        enableCheckJob = null
+        screenStateObserverJob?.cancel()
+        screenStateObserverJob = null
+        isExpandedFlow.value = false
+        stopInteractiveWork()
+        detachOverlayWindow()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun pauseForScreenOff() {
         isScreenInteractive = false
         isScreenInteractiveFlow.value = false
-        VeilOrbSmokeAnimationController.pause()
         if (isExpandedFlow.value) {
             isExpandedFlow.value = false
             rootContainer?.let { syncSystemGestureExclusion(it, expanded = false) }
@@ -278,13 +289,13 @@ class EdgePanelOverlayService :
     }
 
     private fun resumeForInteractiveScreen() {
+        if (isStopping) return
         if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
         isScreenInteractive = true
         isScreenInteractiveFlow.value = true
-        VeilOrbSmokeAnimationController.resume()
         transitionLifecycleToResumed()
         startInteractiveWork()
         if (hasLoadedPreferences) {
@@ -738,13 +749,11 @@ class EdgePanelOverlayService :
         val canDraw = Settings.canDrawOverlays(this)
         val wantEdgePanel = prefs.edgePanelEnabled && canDraw
         if (!wantEdgePanel) {
-            isExpandedFlow.value = false
-            detachOverlayWindow()
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
 
-        if (!isScreenInteractive) {
+        if (!isScreenInteractive || isStopping) {
             isExpandedFlow.value = false
             detachOverlayWindow()
             return
@@ -757,7 +766,7 @@ class EdgePanelOverlayService :
     }
 
     private fun expandToPanel() {
-        if (isExpandedFlow.value) return
+        if (!isScreenInteractive || isStopping || isExpandedFlow.value) return
         isExpandedFlow.value = true
         rootContainer?.let { syncSystemGestureExclusion(it, expanded = true) }
         updateOverlayWindowLayout(latestPreferencesFlow.value, expanded = true)

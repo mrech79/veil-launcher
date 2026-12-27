@@ -50,6 +50,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.ui.rememberIsForegroundInteractive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -489,21 +493,25 @@ fun rememberOrbSmokeRotationPhase(
     rotationDurationMs: Int,
 ): State<Float> {
     val isRunning by VeilOrbSmokeAnimationController.isAnimationRunningFlow.collectAsState()
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val phaseState = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isRunning, rotationDurationMs) {
-        if (!isRunning || rotationDurationMs <= 0) return@LaunchedEffect
+    LaunchedEffect(lifecycleOwner, isRunning, isForegroundInteractive, rotationDurationMs) {
+        if (!isRunning || !isForegroundInteractive || rotationDurationMs <= 0) return@LaunchedEffect
         val durationNanos = rotationDurationMs.toLong() * 1_000_000L
-        var lastFrameNanos = 0L
-        while (true) {
-            withFrameNanos { frameTimeNanos ->
-                if (lastFrameNanos != 0L) {
-                    val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceAtLeast(0L)
-                    val clampedDelta = deltaNanos.coerceAtMost(100_000_000L)
-                    val nextPhase = (phaseState.floatValue + clampedDelta.toFloat() / durationNanos.toFloat()) % 1f
-                    phaseState.floatValue = if (nextPhase < 0f) nextPhase + 1f else nextPhase
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastFrameNanos = 0L
+            while (true) {
+                withFrameNanos { frameTimeNanos ->
+                    if (lastFrameNanos != 0L) {
+                        val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceAtLeast(0L)
+                        val clampedDelta = deltaNanos.coerceAtMost(100_000_000L)
+                        val nextPhase = (phaseState.floatValue + clampedDelta.toFloat() / durationNanos.toFloat()) % 1f
+                        phaseState.floatValue = if (nextPhase < 0f) nextPhase + 1f else nextPhase
+                    }
+                    lastFrameNanos = frameTimeNanos
                 }
-                lastFrameNanos = frameTimeNanos
             }
         }
     }
@@ -513,7 +521,8 @@ fun rememberOrbSmokeRotationPhase(
 
 /**
  * Returns a [State] holding monotonically increasing continuous elapsed seconds driven by
- * [withFrameNanos] only while [VeilOrbSmokeAnimationController.isAnimationRunning] is `true`.
+ * [withFrameNanos] only while [VeilOrbSmokeAnimationController.isAnimationRunning] is `true`,
+ * the host lifecycle is at least [Lifecycle.State.STARTED], and the screen is interactive.
  * Eliminates periodic modulo wrap jumps so rising volumetric smoke flows endlessly and freezes
  * cleanly on `ACTION_SCREEN_OFF`, resuming from the exact timestamp on `ACTION_SCREEN_ON`.
  */
@@ -523,18 +532,22 @@ fun rememberContinuousSmokeTimeSeconds(
     active: Boolean = true,
 ): State<Double> {
     val isRunning by VeilOrbSmokeAnimationController.isAnimationRunningFlow.collectAsState()
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val elapsedState = remember { mutableDoubleStateOf(0.0) }
 
-    LaunchedEffect(isRunning, active, speedScale) {
-        if (!isRunning || !active || speedScale <= 0f) return@LaunchedEffect
-        var lastFrameNanos = 0L
-        while (true) {
-            withFrameNanos { frameTimeNanos ->
-                if (lastFrameNanos != 0L) {
-                    val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
-                    elapsedState.doubleValue += (deltaNanos.toDouble() / 1_000_000_000.0) * speedScale.toDouble()
+    LaunchedEffect(lifecycleOwner, isRunning, isForegroundInteractive, active, speedScale) {
+        if (!isRunning || !isForegroundInteractive || !active || speedScale <= 0f) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastFrameNanos = 0L
+            while (true) {
+                withFrameNanos { frameTimeNanos ->
+                    if (lastFrameNanos != 0L) {
+                        val deltaNanos = (frameTimeNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)
+                        elapsedState.doubleValue += (deltaNanos.toDouble() / 1_000_000_000.0) * speedScale.toDouble()
+                    }
+                    lastFrameNanos = frameTimeNanos
                 }
-                lastFrameNanos = frameTimeNanos
             }
         }
     }
