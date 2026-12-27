@@ -2210,6 +2210,8 @@ class VeilNotificationListener : NotificationListenerService() {
             gesture = gesture,
             verdict = verdict,
             reason = reason,
+            zRatio = telemetry?.zRatio ?: 0f,
+            pulseWidthMs = telemetry?.pulseWidthMs,
         )
     }
 

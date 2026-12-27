@@ -301,13 +301,16 @@ private fun BackTapDebugEntryRow(
         lineHeight = 15.sp,
     )
     val intervalText = entry.intervalMs?.let { "${it}ms" } ?: "--"
+    val pulseWidthText = entry.pulseWidthMs?.let { "${it}ms" } ?: "--"
     val metricsLine = String.format(
         Locale.US,
-        "Pk %.2f/%.2f m/s² · Gap %s · Gyro %.2f r/s",
+        "Pk %.2f/%.2f m/s² · Gap %s · Gyro %.2f r/s · Z %.2f · W %s",
         entry.peakMagMps2,
         entry.minPeakFloorMps2,
         intervalText,
         entry.peakGyroRadPerSec,
+        entry.zRatio,
+        pulseWidthText,
     )
 
     Column(
@@ -360,7 +363,7 @@ private fun BackTapDebugEntryRow(
             text = metricsLine,
             style = monoStyle,
             color = mutedColor,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

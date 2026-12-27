@@ -36,6 +36,8 @@ data class BackTapDebugEntry(
     val gesture: BackTapDebugGesture,
     val verdict: BackTapDebugVerdict,
     val reason: String,
+    val zRatio: Float = 0f,
+    val pulseWidthMs: Long? = null,
 ) {
     fun toleranceLabel(): String = when (tolerance) {
         BackTapTolerance.STRICT -> "Strict"
@@ -45,9 +47,10 @@ data class BackTapDebugEntry(
 
     fun toPlainTextLine(): String {
         val intervalStr = intervalMs?.let { "${it}ms" } ?: "--"
+        val pulseWidthStr = pulseWidthMs?.let { "${it}ms" } ?: "--"
         return String.format(
             Locale.US,
-            "[%s] %s (%s) | %s · %s | Peak %.2f/%.2f m/s² | Gap %s | Gyro %.2f rad/s",
+            "[%s] %s (%s) | %s · %s | Peak %.2f/%.2f m/s² | Gap %s | Gyro %.2f rad/s | Z %.2f | W %s",
             timestampFormatted,
             verdict.label,
             reason,
@@ -57,6 +60,8 @@ data class BackTapDebugEntry(
             minPeakFloorMps2,
             intervalStr,
             peakGyroRadPerSec,
+            zRatio,
+            pulseWidthStr,
         )
     }
 }
@@ -93,6 +98,8 @@ object BackTapDebugLog {
         verdict: BackTapDebugVerdict,
         reason: String,
         wallClockMs: Long = System.currentTimeMillis(),
+        zRatio: Float = 0f,
+        pulseWidthMs: Long? = null,
     ) {
         if (!ENABLE_BACK_TAP_DEBUG) return
         val snapshot: List<BackTapDebugEntry>
@@ -109,6 +116,8 @@ object BackTapDebugLog {
                 gesture = gesture,
                 verdict = verdict,
                 reason = reason,
+                zRatio = zRatio.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+                pulseWidthMs = pulseWidthMs?.takeIf { it >= 0L },
             )
             ringBuffer.addFirst(entry)
             while (ringBuffer.size > MAX_ENTRIES) {
