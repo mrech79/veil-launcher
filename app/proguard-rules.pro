@@ -39,9 +39,6 @@
 
 # Moshi @JsonClass models, generated adapters (*JsonAdapter), Kotlin defaults, and enums
 -keep class kotlin.jvm.internal.DefaultConstructorMarker
--keepclassmembers class * {
-    public <init>(..., kotlin.jvm.internal.DefaultConstructorMarker);
-}
 -keep @com.squareup.moshi.JsonClass class * { *; }
 -keep class **JsonAdapter {
     public <init>(com.squareup.moshi.Moshi);
