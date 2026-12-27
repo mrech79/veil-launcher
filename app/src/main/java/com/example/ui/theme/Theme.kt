@@ -347,7 +347,7 @@ fun MyApplicationTheme(
     }
 
     LaunchedEffect(wallpaperSampler, ownsWallpaperSampler) {
-        if (ownsWallpaperSampler) {
+        if (ownsWallpaperSampler && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             wallpaperSampler.refreshAsync()
         }
     }
@@ -356,7 +356,7 @@ fun MyApplicationTheme(
     var preferredBrightnessSource by remember { mutableStateOf(BrightnessSettingSource.AUTO) }
 
     LaunchedEffect(externalRefreshSignal, wallpaperSampler, ownsWallpaperSampler) {
-        if (externalRefreshSignal > 0) {
+        if (externalRefreshSignal > 0 && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             preferredBrightnessSource = BrightnessSettingSource.AUTO
             if (ownsWallpaperSampler) {
                 wallpaperSampler.refreshAsync()
@@ -395,6 +395,7 @@ fun MyApplicationTheme(
                     }
 
                     override fun onChange(selfChange: Boolean, uri: Uri?) {
+                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
                         when (uri) {
                             floatBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.FLOAT
                             rawBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.AUTO
@@ -427,7 +428,9 @@ fun MyApplicationTheme(
 
                 val localConfigReceiver = object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
-                        brightnessTick++
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            brightnessTick++
+                        }
                     }
                 }
                 configChangedReceiver = localConfigReceiver
@@ -447,7 +450,9 @@ fun MyApplicationTheme(
                     override fun onDisplayAdded(displayId: Int) = Unit
                     override fun onDisplayRemoved(displayId: Int) = Unit
                     override fun onDisplayChanged(displayId: Int) {
-                        if (displayId == Display.DEFAULT_DISPLAY) {
+                        if (displayId == Display.DEFAULT_DISPLAY &&
+                            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        ) {
                             brightnessTick++
                         }
                     }
@@ -463,7 +468,9 @@ fun MyApplicationTheme(
             if (ownsWallpaperSampler) {
                 val localWallpaperReceiver = object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
-                        wallpaperSampler.refreshAsync()
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            wallpaperSampler.refreshAsync()
+                        }
                     }
                 }
                 wallpaperChangedReceiver = localWallpaperReceiver
@@ -511,11 +518,13 @@ fun MyApplicationTheme(
                     wallpaperTint = computeRawWallpaperTint(colors)
                     wallpaperPrimaryColor = computeRawWallpaperPrimaryColor(colors)
                     isLightWallpaper = computeIsLightWallpaper(colors)
-                    if (needsLocalSystemContrastObservers) {
-                        brightnessTick++
-                    }
-                    if (ownsWallpaperSampler) {
-                        wallpaperSampler.refreshAsync()
+                    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        if (needsLocalSystemContrastObservers) {
+                            brightnessTick++
+                        }
+                        if (ownsWallpaperSampler) {
+                            wallpaperSampler.refreshAsync()
+                        }
                     }
                 }
             }

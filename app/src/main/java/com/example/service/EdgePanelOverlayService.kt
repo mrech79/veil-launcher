@@ -6,14 +6,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect as AndroidRect
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -25,6 +28,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -72,7 +76,6 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppItem
 import com.example.model.EdgePanelDefaults
 import com.example.model.LauncherPreferences
-import com.example.ui.ScreenInteractiveMonitor
 import com.example.ui.components.EdgePanelCard
 import com.example.ui.components.EdgePanelTriggerPillBox
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -144,8 +147,8 @@ class EdgePanelOverlayService :
     private var currentLayoutParams: WindowManager.LayoutParams? = null
     private var hasLoadedPreferences: Boolean = false
     private var interactiveWorkJob: Job? = null
-    private var screenStateObserverJob: Job? = null
     private var enableCheckJob: Job? = null
+    private var isScreenStateReceiverRegistered: Boolean = false
     @Volatile private var isScreenInteractive: Boolean = true
     @Volatile private var isStopping: Boolean = false
 
@@ -153,12 +156,22 @@ class EdgePanelOverlayService :
     private var cachedPackIconsKey: Triple<String?, Map<String, *>, List<String>>? = null
     private var cachedPackIcons: Map<String, ImageBitmap> = emptyMap()
 
-    private val isScreenInteractiveFlow = MutableStateFlow(true)
+    private val isScreenOnFlow = MutableStateFlow(true)
     private val isExpandedFlow = MutableStateFlow(false)
     private val configChangeTickFlow = MutableStateFlow(0)
     private val expandedBlurDpFlow = MutableStateFlow(0f)
     private val latestPreferencesFlow = MutableStateFlow(LauncherPreferences())
     private val renderStateFlow = MutableStateFlow(OverlayRenderState())
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (isStopping) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> pauseForScreenOff()
+                Intent.ACTION_SCREEN_ON -> resumeForInteractiveScreen()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -177,14 +190,14 @@ class EdgePanelOverlayService :
             return
         }
 
-        ScreenInteractiveMonitor.ensureInitialized(applicationContext)
-        isScreenInteractive = ScreenInteractiveMonitor.isInteractive.value
-        isScreenInteractiveFlow.value = isScreenInteractive
+        val initiallyInteractive = isDeviceInteractive()
+        isScreenInteractive = initiallyInteractive
+        isScreenOnFlow.value = initiallyInteractive
 
-        startObservingScreenState()
+        registerScreenStateReceiver()
         verifyEdgePanelStillEnabled()
 
-        if (isScreenInteractive) {
+        if (initiallyInteractive) {
             resumeForInteractiveScreen()
         } else {
             pauseForScreenOff()
@@ -197,10 +210,9 @@ class EdgePanelOverlayService :
             stopForegroundAndSelf()
             return START_NOT_STICKY
         }
-        ScreenInteractiveMonitor.ensureInitialized(applicationContext)
-        startObservingScreenState()
+        registerScreenStateReceiver()
         verifyEdgePanelStillEnabled()
-        if (ScreenInteractiveMonitor.isInteractive.value) {
+        if (isDeviceInteractive()) {
             resumeForInteractiveScreen()
         } else {
             pauseForScreenOff()
@@ -219,8 +231,7 @@ class EdgePanelOverlayService :
         isStopping = true
         enableCheckJob?.cancel()
         enableCheckJob = null
-        screenStateObserverJob?.cancel()
-        screenStateObserverJob = null
+        unregisterScreenStateReceiver()
         stopInteractiveWork()
         detachOverlayWindow()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -233,18 +244,31 @@ class EdgePanelOverlayService :
         super.onDestroy()
     }
 
-    private fun startObservingScreenState() {
-        if (screenStateObserverJob?.isActive == true) return
-        screenStateObserverJob = serviceScope.launch {
-            ScreenInteractiveMonitor.isInteractive.collect { interactive ->
-                if (isStopping) return@collect
-                if (interactive) {
-                    resumeForInteractiveScreen()
-                } else {
-                    pauseForScreenOff()
-                }
-            }
+    private fun isDeviceInteractive(): Boolean = runCatching {
+        getSystemService(PowerManager::class.java)?.isInteractive ?: true
+    }.getOrDefault(true)
+
+    private fun registerScreenStateReceiver() {
+        if (isScreenStateReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            isScreenStateReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!isScreenStateReceiverRegistered) return
+        isScreenStateReceiverRegistered = false
+        runCatching { unregisterReceiver(screenStateReceiver) }
     }
 
     private fun verifyEdgePanelStillEnabled() {
@@ -255,6 +279,10 @@ class EdgePanelOverlayService :
             latestPreferencesFlow.value = prefs
             if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
                 stopForegroundAndSelf()
+                return@launch
+            }
+            if (!isStopping && rootContainer == null) {
+                attachOverlayWindow()
             }
         }
     }
@@ -264,8 +292,7 @@ class EdgePanelOverlayService :
         isStopping = true
         enableCheckJob?.cancel()
         enableCheckJob = null
-        screenStateObserverJob?.cancel()
-        screenStateObserverJob = null
+        unregisterScreenStateReceiver()
         isExpandedFlow.value = false
         stopInteractiveWork()
         detachOverlayWindow()
@@ -275,16 +302,11 @@ class EdgePanelOverlayService :
 
     private fun pauseForScreenOff() {
         isScreenInteractive = false
-        isScreenInteractiveFlow.value = false
+        isScreenOnFlow.value = false
         if (isExpandedFlow.value) {
-            isExpandedFlow.value = false
-            rootContainer?.let { syncSystemGestureExclusion(it, expanded = false) }
+            collapseToHandle()
         }
         stopInteractiveWork()
-        detachOverlayWindow()
-        cachedPackIconsKey = null
-        cachedPackIcons = emptyMap()
-        renderStateFlow.value = renderStateFlow.value.copy(appPackIcons = emptyMap())
         transitionLifecycleToPaused()
     }
 
@@ -295,7 +317,7 @@ class EdgePanelOverlayService :
             return
         }
         isScreenInteractive = true
-        isScreenInteractiveFlow.value = true
+        isScreenOnFlow.value = true
         transitionLifecycleToResumed()
         startInteractiveWork()
         if (hasLoadedPreferences) {
@@ -491,7 +513,7 @@ class EdgePanelOverlayService :
     }
 
     private fun attachOverlayWindow() {
-        if (rootContainer != null || !isScreenInteractive) return
+        if (rootContainer != null || isStopping) return
         val initialParams = buildCollapsedLayoutParams(latestPreferencesFlow.value)
         val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val container = OverlayRootContainer(themedContext).apply {
@@ -509,14 +531,14 @@ class EdgePanelOverlayService :
             }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val interactive by isScreenInteractiveFlow.collectAsState()
+                val isScreenOn by isScreenOnFlow.collectAsState()
                 val renderState by renderStateFlow.collectAsState()
                 val expanded by isExpandedFlow.collectAsState()
                 val prefs = renderState.preferences
                 var wallpaperRefreshTick by remember { mutableIntStateOf(0) }
 
-                LaunchedEffect(prefs.homeWallpaperSpec.updatedAtMs) {
-                    if (prefs.homeWallpaperSpec.updatedAtMs > 0L) {
+                LaunchedEffect(isScreenOn, prefs.homeWallpaperSpec.updatedAtMs) {
+                    if (isScreenOn && prefs.homeWallpaperSpec.updatedAtMs > 0L) {
                         wallpaperRefreshTick++
                     }
                 }
@@ -597,9 +619,10 @@ class EdgePanelOverlayService :
                             var localTouchTick by remember { mutableIntStateOf(0) }
                             var isIdleFaded by remember { mutableStateOf(false) }
 
-                            LaunchedEffect(interactive, prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
+                            LaunchedEffect(isScreenOn, prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
+                                if (!isScreenOn) return@LaunchedEffect
                                 isIdleFaded = false
-                                if (interactive && prefs.edgePanelAutoHideIdle && !expanded) {
+                                if (prefs.edgePanelAutoHideIdle && !expanded) {
                                     delay(3_000L)
                                     isIdleFaded = true
                                 }
@@ -613,7 +636,11 @@ class EdgePanelOverlayService :
                             }
                             val animatedAlpha by animateFloatAsState(
                                 targetValue = targetAlpha,
-                                animationSpec = resolvedVeilTheme.motion.settle.toAnimationSpec(),
+                                animationSpec = if (isScreenOn) {
+                                    resolvedVeilTheme.motion.settle.toAnimationSpec()
+                                } else {
+                                    snap()
+                                },
                                 label = "overlay_edge_handle_alpha",
                             )
                             val clampedWidthDp = prefs.edgePanelHandleWidthDp.coerceIn(
@@ -753,9 +780,19 @@ class EdgePanelOverlayService :
             return
         }
 
-        if (!isScreenInteractive || isStopping) {
+        if (isStopping) {
             isExpandedFlow.value = false
             detachOverlayWindow()
+            return
+        }
+
+        if (!isScreenInteractive) {
+            if (isExpandedFlow.value) {
+                collapseToHandle()
+            }
+            if (rootContainer == null) {
+                attachOverlayWindow()
+            }
             return
         }
 
@@ -766,7 +803,14 @@ class EdgePanelOverlayService :
     }
 
     private fun expandToPanel() {
-        if (!isScreenInteractive || isStopping || isExpandedFlow.value) return
+        if (isStopping || isExpandedFlow.value) return
+        if (!isScreenInteractive) {
+            if (isDeviceInteractive()) {
+                resumeForInteractiveScreen()
+            } else {
+                return
+            }
+        }
         isExpandedFlow.value = true
         rootContainer?.let { syncSystemGestureExclusion(it, expanded = true) }
         updateOverlayWindowLayout(latestPreferencesFlow.value, expanded = true)
@@ -803,13 +847,33 @@ class EdgePanelOverlayService :
         } else {
             buildCollapsedLayoutParams(prefs)
         }
-        currentLayoutParams = nextParams
         syncSystemGestureExclusion(container, expanded)
+        if (layoutParamsMatch(currentLayoutParams, nextParams)) return
+        currentLayoutParams = nextParams
         runCatching {
             if (container.isAttachedToWindow) {
                 windowManager.updateViewLayout(container, nextParams)
             }
         }
+    }
+
+    private fun layoutParamsMatch(
+        current: WindowManager.LayoutParams?,
+        next: WindowManager.LayoutParams,
+    ): Boolean {
+        if (current == null) return false
+        val blurMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            current.blurBehindRadius == next.blurBehindRadius
+        } else {
+            true
+        }
+        return current.width == next.width &&
+            current.height == next.height &&
+            current.flags == next.flags &&
+            current.gravity == next.gravity &&
+            current.x == next.x &&
+            current.y == next.y &&
+            blurMatches
     }
 
     private fun syncSystemGestureExclusion(view: View, expanded: Boolean) {
