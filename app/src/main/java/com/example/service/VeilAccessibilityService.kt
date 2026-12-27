@@ -10,12 +10,13 @@ import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 
 /**
- * Lightweight AccessibilityService used exclusively to invoke global actions such as
+ * Lightweight AccessibilityService used to invoke global actions such as
  * [AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN] on double-tap without revoking
- * biometric (fingerprint / face) unlock like DevicePolicyManager.lockNow() does.
+ * biometric (fingerprint / face) unlock like DevicePolicyManager.lockNow() does, and to
+ * forward [AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED] package names to [GameModeManager].
  *
- * Configured with `accessibilityEventTypes="0"` and `canRetrieveWindowContent="false"` so
- * Android does not wake this service for UI events in other apps, and fully guarded against
+ * Configured with `typeWindowStateChanged` only and `canRetrieveWindowContent="false"`,
+ * short-circuiting non-essential events while Game Mode is active, and fully guarded against
  * runtime/binder exceptions under memory pressure.
  */
 class VeilAccessibilityService : AccessibilityService() {
@@ -28,8 +29,8 @@ class VeilAccessibilityService : AccessibilityService() {
         runCatching {
             val info = serviceInfo
             if (info != null) {
-                info.eventTypes = 0
-                info.notificationTimeout = 0L
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                info.notificationTimeout = 100L
                 info.flags = 0
                 setServiceInfo(info)
             }
@@ -39,9 +40,24 @@ class VeilAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Strictly no-op and defensive: this service subscribes to zero event types and
-        // never inspects or retains AccessibilityEvent / AccessibilityNodeInfo references.
-        runCatching { Unit }
+        if (event == null) return
+        runCatching {
+            if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                // Short-circuit any non-essential accessibility events (near-zero overhead in Game Mode).
+                return
+            }
+            val pkg = event.packageName?.toString() ?: return
+            if (pkg.isBlank()) return
+            // While actively in the same game (not cooling down), skip redundant work.
+            if (
+                GameModeManager.isGameModeActive.value &&
+                !GameModeManager.isCoolingDown.value &&
+                pkg == GameModeManager.activeGamePackage.value
+            ) {
+                return
+            }
+            GameModeManager.onForegroundPackageChanged(this, pkg)
+        }
     }
 
     override fun onInterrupt() {

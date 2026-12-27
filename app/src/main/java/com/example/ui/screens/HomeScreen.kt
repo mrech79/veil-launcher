@@ -195,6 +195,7 @@ import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.MiniGlassSmokeOrb
 import com.example.ui.components.MonochromeAppIcon
+import com.example.service.GameModeManager
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
 import com.example.ui.components.NotificationBoxSelection
@@ -777,7 +778,9 @@ fun HomeScreen(
         }
     }
 
-    val isOrbNotificationBoxVisible = state.isOrbNotificationBoxOpen &&
+    val isGameModeActive by GameModeManager.isGameModeActive.collectAsState()
+    val isOrbNotificationBoxVisible = !isGameModeActive &&
+        state.isOrbNotificationBoxOpen &&
         !state.isDrawerOpen &&
         !state.isSettingsOpen &&
         !state.isClockSettingsOpen &&
@@ -786,7 +789,8 @@ fun HomeScreen(
         state.shadeStage == 0 &&
         !state.isEdgePanelOpen &&
         !isRadialMenuOpen
-    val isMessageBubbleBoxVisible = state.expandedContactBubbleId != null &&
+    val isMessageBubbleBoxVisible = !isGameModeActive &&
+        state.expandedContactBubbleId != null &&
         state.contactBubbles.isNotEmpty() &&
         !state.isDrawerOpen &&
         !state.isSettingsOpen &&
@@ -3874,11 +3878,12 @@ fun HomeScreen(
         } else {
             heldQuickReplyBubblesForExit
         }
-        val showQuickReplyBubbles = (
-            state.preferences.quickReplyBubblesEnabled ||
-                state.expandedContactBubbleId != null ||
-                isQuickReplyCardExiting
-            ) &&
+        val showQuickReplyBubbles = !isGameModeActive &&
+            (
+                state.preferences.quickReplyBubblesEnabled ||
+                    state.expandedContactBubbleId != null ||
+                    isQuickReplyCardExiting
+                ) &&
             activeQuickReplyBubbles.isNotEmpty() &&
             !isAnyNotificationBoxOpen &&
             !state.isDrawerOpen &&
