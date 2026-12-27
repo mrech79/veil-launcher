@@ -46,3 +46,12 @@
     public static int v(...);
     public static int d(...);
 }
+
+# OkHttp 4.10.0 optional JVM TLS providers and compile-time annotations
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn javax.annotation.**
+-dontwarn kotlin.annotations.jvm.**
+

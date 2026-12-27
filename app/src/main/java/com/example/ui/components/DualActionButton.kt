@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -241,6 +243,607 @@ fun resolveGlassDomeOpticalPalette(
 }
 
 @Composable
+private fun rememberOrbHapticController(
+    sharedHapticController: ActionButtonHapticController?,
+): ActionButtonHapticController {
+    val context = LocalContext.current
+    val ownedHapticController = remember(context, sharedHapticController) {
+        if (sharedHapticController == null) ActionButtonHapticController(context) else null
+    }
+    DisposableEffect(ownedHapticController) {
+        onDispose { ownedHapticController?.release() }
+    }
+    return sharedHapticController ?: ownedHapticController!!
+}
+
+@Stable
+private class VeilOrbGestureState {
+    val visualOffset: Animatable<Offset, AnimationVector2D> =
+        Animatable(Offset.Zero, Offset.VectorConverter)
+    var armedDirection by mutableStateOf(ActionButtonDirection.NONE)
+    var isSwiping by mutableStateOf(false)
+    var isRepositionDragging by mutableStateOf(false)
+    var isRadialActive by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberVeilOrbGestureState(): VeilOrbGestureState =
+    remember { VeilOrbGestureState() }
+
+@Composable
+private fun Modifier.veilOrbGestureEngine(
+    state: VeilOrbGestureState,
+    hapticController: ActionButtonHapticController,
+    isMoveMode: Boolean,
+    hasDoubleTapAction: Boolean,
+    hapticFeedbackEnabled: Boolean,
+    coordsProvider: () -> LayoutCoordinates?,
+    onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onSwipeUp: () -> Unit,
+    onSwipeLeft: () -> Unit,
+    onSwipeDown: () -> Unit,
+    onSwipeRight: () -> Unit,
+    onRadialStart: (originInRootPx: Offset) -> Unit,
+    onRadialMove: (pointerInRootPx: Offset) -> Unit,
+    onRadialEnd: (committed: Boolean) -> Unit,
+    onRepositionDeltaOffsetPx: (Offset) -> Unit,
+    onRepositionDraggingChanged: (Boolean) -> Unit,
+    onRepositionDragEnd: () -> Unit,
+    onConfirmMoveMode: () -> Unit,
+    isRadialMenuOpen: Boolean = false,
+): Modifier {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val swipeThresholdPx = with(density) { ORB_SWIPE_THRESHOLD_DP.toPx() }
+    val maxVisualPullPx = with(density) { ORB_MAX_VISUAL_PULL_DP.toPx() }
+    val swipeFullChargePx = with(density) { ORB_SWIPE_FULL_CHARGE_DP.toPx() }
+
+    val latestCoordsProvider by rememberUpdatedState(coordsProvider)
+    val latestTap by rememberUpdatedState(onTap)
+    val latestDoubleTap by rememberUpdatedState(onDoubleTap)
+    val latestHasDoubleTap by rememberUpdatedState(hasDoubleTapAction)
+    val latestSwipeUp by rememberUpdatedState(onSwipeUp)
+    val latestSwipeLeft by rememberUpdatedState(onSwipeLeft)
+    val latestSwipeDown by rememberUpdatedState(onSwipeDown)
+    val latestSwipeRight by rememberUpdatedState(onSwipeRight)
+    val latestIsRadialMenuOpen by rememberUpdatedState(isRadialMenuOpen)
+    val latestRadialStart by rememberUpdatedState(onRadialStart)
+    val latestRadialMove by rememberUpdatedState(onRadialMove)
+    val latestRadialEnd by rememberUpdatedState(onRadialEnd)
+    val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
+    val latestRepositionDraggingChanged by rememberUpdatedState(onRepositionDraggingChanged)
+    val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
+    val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
+    val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
+
+    return this.pointerInput(isMoveMode, state, hapticController) {
+        if (isMoveMode) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val touchSlop = viewConfiguration.touchSlop
+                var totalDrag = Offset.Zero
+                var moved = false
+                var lastRootPos = latestCoordsProvider()?.takeIf { it.isAttached }?.localToRoot(down.position)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        val currentRoot = latestCoordsProvider()?.takeIf { it.isAttached }?.localToRoot(change.position)
+                        val delta = if (currentRoot != null && lastRootPos != null) {
+                            currentRoot - lastRootPos
+                        } else {
+                            change.positionChange()
+                        }
+                        if (currentRoot != null) {
+                            lastRootPos = currentRoot
+                        }
+                        if (delta != Offset.Zero) {
+                            totalDrag += delta
+                            if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                                moved = true
+                                state.isRepositionDragging = true
+                                latestRepositionDraggingChanged(true)
+                            }
+                            if (moved) {
+                                latestRepositionDeltaOffsetPx(delta)
+                                change.consume()
+                            }
+                        }
+                    }
+                } finally {
+                    if (moved) {
+                        latestRepositionDraggingChanged(false)
+                    }
+                    state.isRepositionDragging = false
+                }
+                if (moved) {
+                    latestRepositionDragEnd()
+                } else {
+                    hapticController.triggerReleaseSnap(
+                        enabled = latestHapticEnabled,
+                        forceCharged = false,
+                    )
+                    latestConfirmMoveMode()
+                }
+            }
+            return@pointerInput
+        }
+
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            // Exclusively claim Orb touches so single/double taps and swipes never leak to Home.
+            down.consume()
+            var totalDrag = Offset.Zero
+            var movedPastSlop = false
+            var releasedEarly = false
+            var alreadyReleased = false
+            var firstUpTimeMs = down.uptimeMillis
+            val touchSlop = viewConfiguration.touchSlop
+
+            val earlyOutcome = withTimeoutOrNull(ORB_RADIAL_HOLD_TIMEOUT_MS) {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        val releaseDelta = change.positionChange()
+                        if (releaseDelta != Offset.Zero) {
+                            totalDrag += releaseDelta
+                        }
+                        change.consume()
+                        alreadyReleased = true
+                        if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                            movedPastSlop = true
+                        } else {
+                            releasedEarly = true
+                            firstUpTimeMs = change.uptimeMillis
+                        }
+                        break
+                    }
+                    val delta = change.positionChange()
+                    if (delta != Offset.Zero) {
+                        totalDrag += delta
+                    }
+                    if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                        movedPastSlop = true
+                        change.consume()
+                        break
+                    }
+                }
+                true
+            }
+
+            if (releasedEarly) {
+                if (latestIsRadialMenuOpen) {
+                    hapticController.triggerReleaseSnap(
+                        enabled = latestHapticEnabled,
+                        forceCharged = false,
+                    )
+                    latestRadialEnd(false)
+                    return@awaitEachGesture
+                }
+                if (!latestHasDoubleTap) {
+                    hapticController.triggerReleaseSnap(
+                        enabled = latestHapticEnabled,
+                        forceCharged = false,
+                    )
+                    latestTap()
+                    return@awaitEachGesture
+                }
+
+                // 2-Tap is assigned -> match standard Home double-tap timing, scoped to the Orb.
+                val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
+                val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
+                val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
+                    var candidateDown: PointerInputChange? = null
+                    while (candidateDown == null) {
+                        val nextDown = awaitFirstDown(requireUnconsumed = false)
+                        nextDown.consume()
+                        if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
+                            candidateDown = nextDown
+                        } else {
+                            // Consume accidental bounce faster than doubleTapMinTimeMillis.
+                            while (true) {
+                                val bounceEvent = awaitPointerEvent()
+                                val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
+                                bounceChange.consume()
+                                if (!bounceChange.pressed) break
+                            }
+                        }
+                    }
+                    candidateDown
+                }
+
+                if (secondDown == null) {
+                    hapticController.triggerReleaseSnap(
+                        enabled = latestHapticEnabled,
+                        forceCharged = false,
+                    )
+                    latestTap()
+                    return@awaitEachGesture
+                }
+
+                var secondDrag = Offset.Zero
+                var secondMovedPastSlop = false
+                var secondReleasedCleanly = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
+                    change.consume()
+                    if (!change.pressed) {
+                        secondReleasedCleanly = !secondMovedPastSlop &&
+                            (change.uptimeMillis - secondDown.uptimeMillis) <= doubleTapTimeoutMs
+                        break
+                    }
+                    val delta = change.positionChange()
+                    if (delta != Offset.Zero) {
+                        secondDrag += delta
+                        if (hypot(secondDrag.x, secondDrag.y) > touchSlop) {
+                            secondMovedPastSlop = true
+                        }
+                    }
+                }
+                if (secondReleasedCleanly) {
+                    hapticController.triggerReleaseSnap(
+                        enabled = latestHapticEnabled,
+                        forceCharged = false,
+                    )
+                    latestDoubleTap()
+                }
+                return@awaitEachGesture
+            }
+
+            if (earlyOutcome == null && !movedPastSlop) {
+                // Press & Hold (>260ms) -> open interactive radial fan & spotlight.
+                state.isRadialActive = true
+                state.armedDirection = ActionButtonDirection.NONE
+                scope.launch { state.visualOffset.snapTo(Offset.Zero) }
+                hapticController.triggerLongPressActivate(enabled = latestHapticEnabled)
+                val originRoot = latestCoordsProvider()?.let { coords ->
+                    if (coords.isAttached) coords.boundsInRoot().center else null
+                } ?: Offset.Zero
+                latestRadialStart(originRoot)
+
+                var committed = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val rootPos = latestCoordsProvider()?.let { coords ->
+                            if (coords.isAttached) coords.localToRoot(change.position) else null
+                        } ?: change.position
+                        latestRadialMove(rootPos)
+                        change.consume()
+                        if (!change.pressed) {
+                            committed = true
+                            break
+                        }
+                    }
+                } finally {
+                    state.isRadialActive = false
+                    if (committed) {
+                        hapticController.triggerReleaseSnap(
+                            enabled = latestHapticEnabled,
+                            forceCharged = false,
+                        )
+                    } else {
+                        hapticController.resetDrag()
+                    }
+                    latestRadialEnd(committed)
+                }
+                return@awaitEachGesture
+            }
+
+            // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture.
+            state.isSwiping = true
+            hapticController.resetDrag()
+            fun updateSwipeFeedback(currentDrag: Offset, stepDeltaPx: Float) {
+                val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
+                val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
+                scope.launch {
+                    state.visualOffset.snapTo(Offset(clampedX, clampedY))
+                }
+
+                val dist = hypot(currentDrag.x, currentDrag.y)
+                hapticController.onDragMove(
+                    enabled = latestHapticEnabled,
+                    displacementPx = dist,
+                    stepDeltaPx = stepDeltaPx,
+                    fullChargeDistancePx = swipeFullChargePx,
+                    density = density.density,
+                )
+                val nextDirection = resolveOrbSwipeDirection(
+                    drag = currentDrag,
+                    thresholdPx = swipeThresholdPx,
+                )
+
+                if (nextDirection != state.armedDirection) {
+                    state.armedDirection = nextDirection
+                    if (nextDirection != ActionButtonDirection.NONE) {
+                        hapticController.triggerArmDetent(enabled = latestHapticEnabled)
+                    }
+                }
+            }
+
+            var releasedByUser = alreadyReleased
+            try {
+                updateSwipeFeedback(totalDrag, stepDeltaPx = hypot(totalDrag.x, totalDrag.y))
+                if (!alreadyReleased) {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            val releaseDelta = change.positionChange()
+                            if (releaseDelta != Offset.Zero) {
+                                totalDrag += releaseDelta
+                                updateSwipeFeedback(
+                                    currentDrag = totalDrag,
+                                    stepDeltaPx = hypot(releaseDelta.x, releaseDelta.y),
+                                )
+                            }
+                            change.consume()
+                            releasedByUser = true
+                            break
+                        }
+                        val delta = change.positionChange()
+                        if (delta != Offset.Zero) {
+                            totalDrag += delta
+                            change.consume()
+                            updateSwipeFeedback(
+                                currentDrag = totalDrag,
+                                stepDeltaPx = hypot(delta.x, delta.y),
+                            )
+                        }
+                    }
+                }
+            } finally {
+                state.isSwiping = false
+            }
+
+            val firedDirection = state.armedDirection
+            val isShortReleaseTap = releasedByUser &&
+                firedDirection == ActionButtonDirection.NONE &&
+                hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
+
+            state.armedDirection = ActionButtonDirection.NONE
+            scope.launch {
+                state.visualOffset.animateTo(Offset.Zero, spring())
+            }
+
+            if (releasedByUser) {
+                hapticController.triggerReleaseSnap(
+                    enabled = latestHapticEnabled,
+                    forceCharged = firedDirection != ActionButtonDirection.NONE,
+                )
+            } else {
+                hapticController.resetDrag()
+            }
+
+            when (firedDirection) {
+                ActionButtonDirection.UP -> latestSwipeUp()
+                ActionButtonDirection.LEFT -> latestSwipeLeft()
+                ActionButtonDirection.DOWN -> latestSwipeDown()
+                ActionButtonDirection.RIGHT -> latestSwipeRight()
+                ActionButtonDirection.NONE -> {
+                    if (isShortReleaseTap) {
+                        latestTap()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawGlassDomeContactShadow(
+    domeCenter: Offset,
+    radius: Float,
+    ambientShadowColor: Color,
+    offsetX: Dp,
+    offsetY: Dp,
+    midAlphaFactor: Float = 0.45f,
+) {
+    val shadowCenter = Offset(
+        x = domeCenter.x + offsetX.toPx(),
+        y = domeCenter.y + offsetY.toPx(),
+    )
+    val shadowRadius = radius * 1.18f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                ambientShadowColor,
+                ambientShadowColor.copy(alpha = ambientShadowColor.alpha * midAlphaFactor),
+                Color.Transparent,
+            ),
+            center = shadowCenter,
+            radius = shadowRadius,
+        ),
+        radius = shadowRadius,
+        center = shadowCenter,
+    )
+}
+
+private fun DrawScope.drawGlassDomeOpticalHighlights(
+    domeCenter: Offset,
+    radius: Float,
+    domePalette: GlassDomeOpticalPalette,
+    innerRefractionTint: Color,
+    causticGlow: Color,
+    rimHighlight: Color,
+    rimSecondary: Color,
+    causticAlphaFactor: Float = 0.95f,
+    causticAlphaMax: Float = 0.58f,
+    causticSecondaryAlphaFactor: Float = 0.45f,
+    causticRadiusFactor: Float = 0.62f,
+    skylightAlphaFactor: Float = 0.62f,
+    pinpointDarkAlpha: Float = 0.86f,
+    pinpointRadiusFactor: Float = 0.24f,
+    rimArcInset: Dp = 1.6.dp,
+    topArcAlphaFactor: Float = 0.96f,
+    topArcStrokeWidth: Dp = 1.8.dp,
+    bottomArcAlphaFactor: Float = 0.92f,
+    bottomArcAlphaMax: Float = 0.66f,
+    bottomArcStrokeWidth: Dp = 1.35.dp,
+) {
+    // Transparent optical glass body depth + Fresnel peripheral refraction
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Transparent,
+                0.54f to Color.Transparent,
+                0.78f to innerRefractionTint.copy(alpha = innerRefractionTint.alpha * 0.45f),
+                0.93f to innerRefractionTint.copy(alpha = (innerRefractionTint.alpha * 1.15f).coerceAtMost(0.46f)),
+                1.00f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.72f),
+            ),
+            center = domeCenter,
+            radius = radius,
+        ),
+        radius = radius,
+        center = domeCenter,
+    )
+
+    // Lower-right internal bounce caustic crescent (refracted light converging near rim)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                causticGlow.copy(alpha = (causticGlow.alpha * causticAlphaFactor).coerceAtMost(causticAlphaMax)),
+                rimSecondary.copy(alpha = rimSecondary.alpha * causticSecondaryAlphaFactor),
+                Color.Transparent,
+            ),
+            center = Offset(domeCenter.x + radius * 0.34f, domeCenter.y + radius * 0.40f),
+            radius = radius * causticRadiusFactor,
+        ),
+        radius = radius,
+        center = domeCenter,
+    )
+
+    // Curved upper-left primary skylight specular reflection on the dome crown
+    drawOval(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * skylightAlphaFactor),
+                domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.16f),
+                Color.Transparent,
+            ),
+            start = Offset(domeCenter.x - radius * 0.62f, domeCenter.y - radius * 0.84f),
+            end = Offset(domeCenter.x + radius * 0.18f, domeCenter.y - radius * 0.08f),
+        ),
+        topLeft = Offset(domeCenter.x - radius * 0.72f, domeCenter.y - radius * 0.86f),
+        size = Size(width = radius * 1.18f, height = radius * 0.74f),
+    )
+
+    // Sharp convex specular pinpoint glint near top-left curvature
+    val pinpointCenter = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f)
+    val pinpointRadius = radius * pinpointRadiusFactor
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (domePalette.isBrightBackdrop) 0.96f else pinpointDarkAlpha),
+                Color.White.copy(alpha = 0.28f),
+                Color.Transparent,
+            ),
+            center = pinpointCenter,
+            radius = pinpointRadius,
+        ),
+        radius = pinpointRadius,
+        center = pinpointCenter,
+    )
+
+    // Curved specular rim arcs (upper-left crisp lens highlight & lower-right refracted return arc)
+    val rimInsetPx = rimArcInset.toPx()
+    val arcBounds = Size(
+        width = (radius - rimInsetPx) * 2f,
+        height = (radius - rimInsetPx) * 2f,
+    )
+    val arcTopLeft = Offset(
+        x = domeCenter.x - (radius - rimInsetPx),
+        y = domeCenter.y - (radius - rimInsetPx),
+    )
+    drawArc(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                rimHighlight.copy(alpha = (rimHighlight.alpha * topArcAlphaFactor).coerceAtMost(0.95f)),
+                Color.Transparent,
+            ),
+            start = Offset(domeCenter.x - radius, domeCenter.y - radius * 0.1f),
+            end = Offset(domeCenter.x + radius * 0.2f, domeCenter.y - radius),
+        ),
+        startAngle = 196f,
+        sweepAngle = 82f,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcBounds,
+        style = Stroke(width = topArcStrokeWidth.toPx(), cap = StrokeCap.Round),
+    )
+    drawArc(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                causticGlow.copy(alpha = (causticGlow.alpha * bottomArcAlphaFactor).coerceAtMost(bottomArcAlphaMax)),
+                Color.Transparent,
+            ),
+            start = Offset(domeCenter.x + radius * 0.85f, domeCenter.y + radius * 0.10f),
+            end = Offset(domeCenter.x - radius * 0.10f, domeCenter.y + radius * 0.92f),
+        ),
+        startAngle = 18f,
+        sweepAngle = 72f,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcBounds,
+        style = Stroke(width = bottomArcStrokeWidth.toPx(), cap = StrokeCap.Round),
+    )
+}
+
+private fun DrawScope.drawGlassDomeRimBevel(
+    domeCenter: Offset,
+    radius: Float,
+    domePalette: GlassDomeOpticalPalette,
+    rimHighlight: Color,
+    rimSecondary: Color,
+    causticGlow: Color,
+    outerInset: Dp,
+    outerStrokeWidth: Dp,
+    innerInset: Dp,
+    innerStrokeWidth: Dp,
+) {
+    // Outer physical refractive rim bevel (adapts seamlessly to light and dark wallpapers)
+    drawCircle(
+        brush = Brush.sweepGradient(
+            colorStops = arrayOf(
+                0.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
+                0.14f to causticGlow.copy(alpha = (causticGlow.alpha * 0.88f).coerceAtMost(0.70f)),
+                0.32f to domePalette.rimShadowColor,
+                0.52f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.78f),
+                0.64f to rimHighlight,
+                0.78f to rimHighlight.copy(alpha = rimHighlight.alpha * 0.64f),
+                0.92f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.65f),
+                1.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
+            ),
+            center = domeCenter,
+        ),
+        radius = radius - outerInset.toPx(),
+        center = domeCenter,
+        style = Stroke(width = outerStrokeWidth.toPx()),
+    )
+
+    // Hairline inner refractive ring for tactile physical lens edge separation
+    drawCircle(
+        color = if (domePalette.isBrightBackdrop) {
+            domePalette.rimShadowColor.copy(alpha = 0.22f)
+        } else {
+            Color.White.copy(alpha = 0.16f)
+        },
+        radius = radius - innerInset.toPx(),
+        center = domeCenter,
+        style = Stroke(width = innerStrokeWidth.toPx()),
+    )
+}
+
+@Composable
 fun DualActionButton(
     primaryApp: AppItem?,
     doubleTapApp: AppItem? = null,
@@ -279,26 +882,8 @@ fun DualActionButton(
     val screenBoundsSize = LocalScreenBoundsSize.current
     val samplerRevision = wallpaperSampler?.revision ?: 0
 
-    val context = LocalContext.current
-    val ownedHapticController = remember(context, sharedHapticController) {
-        if (sharedHapticController == null) ActionButtonHapticController(context) else null
-    }
-    DisposableEffect(ownedHapticController) {
-        onDispose { ownedHapticController?.release() }
-    }
-    val hapticController = sharedHapticController ?: ownedHapticController!!
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-
-    val swipeThresholdPx = with(density) { ORB_SWIPE_THRESHOLD_DP.toPx() }
-    val maxVisualPullPx = with(density) { ORB_MAX_VISUAL_PULL_DP.toPx() }
-    val swipeFullChargePx = with(density) { ORB_SWIPE_FULL_CHARGE_DP.toPx() }
-
-    val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
-    var isSwiping by remember { mutableStateOf(false) }
-    var isRepositionDragging by remember { mutableStateOf(false) }
-    var isRadialActive by remember { mutableStateOf(false) }
+    val hapticController = rememberOrbHapticController(sharedHapticController)
+    val gestureState = rememberVeilOrbGestureState()
     var buttonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var buttonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
 
@@ -333,7 +918,7 @@ fun DualActionButton(
             if (isLightWallpaper) 0.76f else 0.18f
         }
     }
-    val isRepositioningOrDragging = isMoveMode || isRepositionDragging || isSwiping
+    val isRepositioningOrDragging = isMoveMode || gestureState.isRepositionDragging || gestureState.isSwiping
     var refractedWallpaperPatch by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(
         wallpaperSampler,
@@ -374,32 +959,15 @@ fun DualActionButton(
     )
     val idleRimColor = domePalette.rimHighlightColor.copy(alpha = if (domePalette.isBrightBackdrop) 0.55f else 0.34f)
 
-    val latestTap by rememberUpdatedState(onTapLaunch)
-    val latestDoubleTap by rememberUpdatedState(onDoubleTapLaunch)
-    val latestHasDoubleTapAction by rememberUpdatedState(doubleTapApp != null)
-    val latestSwipeUp by rememberUpdatedState(onSwipeUpLaunch)
-    val latestSwipeLeft by rememberUpdatedState(onSwipeLeftLaunch)
-    val latestSwipeDown by rememberUpdatedState(onSwipeDownLaunch)
-    val latestSwipeRight by rememberUpdatedState(onSwipeRightLaunch)
-    val latestRadialStart by rememberUpdatedState(onRadialStart)
-    val latestRadialMove by rememberUpdatedState(onRadialMove)
-    val latestRadialEnd by rememberUpdatedState(onRadialEnd)
-    val latestRepositionDeltaPx by rememberUpdatedState(onRepositionDeltaPx)
-    val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
-    val latestRepositionDraggingChanged by rememberUpdatedState(onRepositionDraggingChanged)
-    val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
-    val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
-    val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
-
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
-    val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
-    val isHighlighted = isSwipeArmed || isMoveMode || isRadialActive || isDropTargetHovering
+    val isSwipeArmed = gestureState.armedDirection != ActionButtonDirection.NONE
+    val isHighlighted = isSwipeArmed || isMoveMode || gestureState.isRadialActive || isDropTargetHovering
 
     val targetScale = when {
         isDropTargetHovering -> 1.15f
         isMoveMode -> 1.06f
-        isRadialActive -> 0.96f
-        isSwiping || isSwipeArmed -> 0.93f
+        gestureState.isRadialActive -> 0.96f
+        gestureState.isSwiping || isSwipeArmed -> 0.93f
         else -> 1.0f
     }
     val buttonScale by animateFloatAsState(
@@ -408,7 +976,7 @@ fun DualActionButton(
         label = "dual_action_button_scale",
     )
 
-    val armedApp: AppItem? = when (armedDirection) {
+    val armedApp: AppItem? = when (gestureState.armedDirection) {
         ActionButtonDirection.UP -> swipeUpApp
         ActionButtonDirection.LEFT -> swipeLeftApp
         ActionButtonDirection.DOWN -> swipeDownApp
@@ -419,50 +987,50 @@ fun DualActionButton(
     val centerState: ActionButtonCenterState = when {
         isMoveMode -> ActionButtonCenterState.Repositioning
         isSwipeArmed -> ActionButtonCenterState.SwipeArmed(
-            direction = armedDirection,
+            direction = gestureState.armedDirection,
             appKey = armedApp?.componentKey,
         )
         else -> ActionButtonCenterState.Idle
     }
 
     val rimUpLength by animateDpAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.UP) 14.dp else 10.dp,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.UP) 14.dp else 10.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rim_up_length",
     )
     val rimDownLength by animateDpAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.DOWN) 14.dp else 10.dp,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.DOWN) 14.dp else 10.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rim_down_length",
     )
     val rimLeftLength by animateDpAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.LEFT) 14.dp else 10.dp,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.LEFT) 14.dp else 10.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rim_left_length",
     )
     val rimRightLength by animateDpAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.RIGHT) 14.dp else 10.dp,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.RIGHT) 14.dp else 10.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rim_right_length",
     )
 
     val rimUpColor by animateColorAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.UP) activeDirectionColor else idleRimColor,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.UP) activeDirectionColor else idleRimColor,
         animationSpec = tween(120),
         label = "rim_up_color",
     )
     val rimDownColor by animateColorAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.DOWN) activeDirectionColor else idleRimColor,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.DOWN) activeDirectionColor else idleRimColor,
         animationSpec = tween(120),
         label = "rim_down_color",
     )
     val rimLeftColor by animateColorAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.LEFT) activeDirectionColor else idleRimColor,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.LEFT) activeDirectionColor else idleRimColor,
         animationSpec = tween(120),
         label = "rim_left_color",
     )
     val rimRightColor by animateColorAsState(
-        targetValue = if (armedDirection == ActionButtonDirection.RIGHT) activeDirectionColor else idleRimColor,
+        targetValue = if (gestureState.armedDirection == ActionButtonDirection.RIGHT) activeDirectionColor else idleRimColor,
         animationSpec = tween(120),
         label = "rim_right_color",
     )
@@ -521,299 +1089,35 @@ fun DualActionButton(
             }
             .offset {
                 IntOffset(
-                    x = visualOffset.value.x.roundToInt(),
-                    y = visualOffset.value.y.roundToInt(),
+                    x = gestureState.visualOffset.value.x.roundToInt(),
+                    y = gestureState.visualOffset.value.y.roundToInt(),
                 )
             }
             .semantics {
                 contentDescription = buttonDescription
                 role = Role.Button
             }
-            .pointerInput(isMoveMode) {
-                if (isMoveMode) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val touchSlop = viewConfiguration.touchSlop
-                        var totalDrag = Offset.Zero
-                        var moved = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                val delta = change.positionChange()
-                                if (delta != Offset.Zero) {
-                                    totalDrag += delta
-                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                        moved = true
-                                        isRepositionDragging = true
-                                        latestRepositionDraggingChanged(true)
-                                    }
-                                    if (moved) {
-                                        latestRepositionDeltaOffsetPx(delta)
-                                        change.consume()
-                                    }
-                                }
-                            }
-                        } finally {
-                            if (moved) {
-                                latestRepositionDraggingChanged(false)
-                            }
-                            isRepositionDragging = false
-                        }
-                        if (moved) {
-                            latestRepositionDragEnd()
-                        } else {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestConfirmMoveMode()
-                        }
-                    }
-                    return@pointerInput
-                }
-
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // Exclusively claim Veil Orb touches so single/double taps never leak to Home.
-                    down.consume()
-                    var totalDrag = Offset.Zero
-                    var movedPastSlop = false
-                    var releasedEarly = false
-                    var firstUpTimeMs = down.uptimeMillis
-                    val touchSlop = viewConfiguration.touchSlop
-                    val radialHoldTimeoutMs = ORB_RADIAL_HOLD_TIMEOUT_MS
-
-                    val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                releasedEarly = true
-                                firstUpTimeMs = change.uptimeMillis
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                totalDrag += delta
-                            }
-                            if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                movedPastSlop = true
-                                change.consume()
-                                break
-                            }
-                        }
-                        true
-                    }
-
-                    if (releasedEarly) {
-                        if (!latestHasDoubleTapAction) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestTap()
-                            return@awaitEachGesture
-                        }
-
-                        // 2-Tap is assigned -> match standard Home double-tap timing, scoped to the Orb.
-                        val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
-                        val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
-                        val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
-                            var candidateDown: PointerInputChange? = null
-                            while (candidateDown == null) {
-                                val nextDown = awaitFirstDown(requireUnconsumed = false)
-                                nextDown.consume()
-                                if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
-                                    candidateDown = nextDown
-                                } else {
-                                    // Consume accidental bounce faster than doubleTapMinTimeMillis.
-                                    while (true) {
-                                        val bounceEvent = awaitPointerEvent()
-                                        val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
-                                        bounceChange.consume()
-                                        if (!bounceChange.pressed) break
-                                    }
-                                }
-                            }
-                            candidateDown
-                        }
-
-                        if (secondDown == null) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestTap()
-                            return@awaitEachGesture
-                        }
-
-                        var secondDrag = Offset.Zero
-                        var secondMovedPastSlop = false
-                        var secondReleasedCleanly = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
-                            change.consume()
-                            if (!change.pressed) {
-                                secondReleasedCleanly = !secondMovedPastSlop &&
-                                    (change.uptimeMillis - secondDown.uptimeMillis) <= doubleTapTimeoutMs
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                secondDrag += delta
-                                if (hypot(secondDrag.x, secondDrag.y) > touchSlop) {
-                                    secondMovedPastSlop = true
-                                }
-                            }
-                        }
-                        if (secondReleasedCleanly) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestDoubleTap()
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    if (earlyOutcome == null && !movedPastSlop) {
-                        // Press & Hold (>250ms) -> open interactive radial folder fan & spotlight
-                        isRadialActive = true
-                        armedDirection = ActionButtonDirection.NONE
-                        scope.launch { visualOffset.snapTo(Offset.Zero) }
-                        hapticController.triggerLongPressActivate(enabled = latestHapticEnabled)
-                        val originRoot = buttonCoords?.let { coords ->
-                            if (coords.isAttached) coords.boundsInRoot().center else null
-                        } ?: Offset.Zero
-                        latestRadialStart(originRoot)
-
-                        var committed = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    committed = true
-                                    break
-                                }
-                                val rootPos = buttonCoords?.let { coords ->
-                                    if (coords.isAttached) coords.localToRoot(change.position) else null
-                                } ?: change.position
-                                latestRadialMove(rootPos)
-                                change.consume()
-                            }
-                        } finally {
-                            isRadialActive = false
-                            if (committed) {
-                                hapticController.triggerReleaseSnap(
-                                    enabled = latestHapticEnabled,
-                                    forceCharged = false,
-                                )
-                            } else {
-                                hapticController.resetDrag()
-                            }
-                            latestRadialEnd(committed)
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture
-                    isSwiping = true
-                    hapticController.resetDrag()
-                    fun updateSwipeFeedback(currentDrag: Offset, stepDeltaPx: Float) {
-                        val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
-                        val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
-                        scope.launch {
-                            visualOffset.snapTo(Offset(clampedX, clampedY))
-                        }
-
-                        val dist = hypot(currentDrag.x, currentDrag.y)
-                        hapticController.onDragMove(
-                            enabled = latestHapticEnabled,
-                            displacementPx = dist,
-                            stepDeltaPx = stepDeltaPx,
-                            fullChargeDistancePx = swipeFullChargePx,
-                            density = density.density,
-                        )
-                        val nextDirection = resolveOrbSwipeDirection(
-                            drag = currentDrag,
-                            thresholdPx = swipeThresholdPx,
-                        )
-
-                        if (nextDirection != armedDirection) {
-                            armedDirection = nextDirection
-                            if (nextDirection != ActionButtonDirection.NONE) {
-                                hapticController.triggerArmDetent(enabled = latestHapticEnabled)
-                            }
-                        }
-                    }
-
-                    updateSwipeFeedback(totalDrag, stepDeltaPx = hypot(totalDrag.x, totalDrag.y))
-
-                    var releasedByUser = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                releasedByUser = true
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                totalDrag += delta
-                                change.consume()
-                                updateSwipeFeedback(
-                                    currentDrag = totalDrag,
-                                    stepDeltaPx = hypot(delta.x, delta.y),
-                                )
-                            }
-                        }
-                    } finally {
-                        isSwiping = false
-                    }
-
-                    val firedDirection = armedDirection
-                    val isShortReleaseTap = releasedByUser &&
-                        firedDirection == ActionButtonDirection.NONE &&
-                        hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
-
-                    armedDirection = ActionButtonDirection.NONE
-                    scope.launch {
-                        visualOffset.animateTo(Offset.Zero, spring())
-                    }
-
-                    if (releasedByUser) {
-                        hapticController.triggerReleaseSnap(
-                            enabled = latestHapticEnabled,
-                            forceCharged = firedDirection != ActionButtonDirection.NONE,
-                        )
-                    } else {
-                        hapticController.resetDrag()
-                    }
-
-                    when (firedDirection) {
-                        ActionButtonDirection.UP -> latestSwipeUp()
-                        ActionButtonDirection.LEFT -> latestSwipeLeft()
-                        ActionButtonDirection.DOWN -> latestSwipeDown()
-                        ActionButtonDirection.RIGHT -> latestSwipeRight()
-                        ActionButtonDirection.NONE -> {
-                            if (isShortReleaseTap) {
-                                latestTap()
-                            }
-                        }
-                    }
-                }
-            }
+            .veilOrbGestureEngine(
+                state = gestureState,
+                hapticController = hapticController,
+                isMoveMode = isMoveMode,
+                hasDoubleTapAction = doubleTapApp != null,
+                hapticFeedbackEnabled = hapticFeedbackEnabled,
+                coordsProvider = { buttonCoords },
+                onTap = onTapLaunch,
+                onDoubleTap = onDoubleTapLaunch,
+                onSwipeUp = onSwipeUpLaunch,
+                onSwipeLeft = onSwipeLeftLaunch,
+                onSwipeDown = onSwipeDownLaunch,
+                onSwipeRight = onSwipeRightLaunch,
+                onRadialStart = onRadialStart,
+                onRadialMove = onRadialMove,
+                onRadialEnd = onRadialEnd,
+                onRepositionDeltaOffsetPx = onRepositionDeltaOffsetPx,
+                onRepositionDraggingChanged = onRepositionDraggingChanged,
+                onRepositionDragEnd = onRepositionDragEnd,
+                onConfirmMoveMode = onConfirmMoveMode,
+            )
             .testTag("dual_action_button"),
         contentAlignment = Alignment.Center,
     ) {
@@ -833,18 +1137,13 @@ fun DualActionButton(
                 val domeCenter = center
 
                 // 1) Ambient contact shadow & transmitted focal caustic cast beneath the glass dome
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            domePalette.ambientShadowColor,
-                            domePalette.ambientShadowColor.copy(alpha = domePalette.ambientShadowColor.alpha * 0.45f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(domeCenter.x + 1.5.dp.toPx(), domeCenter.y + 3.2.dp.toPx()),
-                        radius = radius * 1.18f,
-                    ),
-                    radius = radius * 1.18f,
-                    center = Offset(domeCenter.x + 1.5.dp.toPx(), domeCenter.y + 3.2.dp.toPx()),
+                drawGlassDomeContactShadow(
+                    domeCenter = domeCenter,
+                    radius = radius,
+                    ambientShadowColor = domePalette.ambientShadowColor,
+                    offsetX = 1.5.dp,
+                    offsetY = 3.2.dp,
+                    midAlphaFactor = 0.45f,
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -944,151 +1243,35 @@ fun DualActionButton(
                         baseFillAlphaScale = activeNotificationSmokeIntensity * 0.14f,
                     )
 
-                    // 2b) Transparent optical glass body depth + Fresnel peripheral refraction
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.Transparent,
-                                0.54f to Color.Transparent,
-                                0.78f to animatedInnerRefraction.copy(alpha = animatedInnerRefraction.alpha * 0.45f),
-                                0.93f to animatedInnerRefraction.copy(alpha = (animatedInnerRefraction.alpha * 1.15f).coerceAtMost(0.46f)),
-                                1.00f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.72f),
-                            ),
-                            center = domeCenter,
-                            radius = radius,
-                        ),
+                    // 2b-2f) Shared Fresnel depth, caustic crescent, skylight specular, glint & rim arcs
+                    drawGlassDomeOpticalHighlights(
+                        domeCenter = domeCenter,
                         radius = radius,
-                        center = domeCenter,
-                    )
-
-                    // 2c) Subtle lower-right internal bounce caustic crescent (refracted light converging near rim)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                animatedCausticGlow.copy(alpha = (animatedCausticGlow.alpha * 0.95f).coerceAtMost(0.58f)),
-                                animatedRimSecondary.copy(alpha = animatedRimSecondary.alpha * 0.45f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(domeCenter.x + radius * 0.34f, domeCenter.y + radius * 0.40f),
-                            radius = radius * 0.62f,
-                        ),
-                        radius = radius,
-                        center = domeCenter,
-                    )
-
-                    // 2d) Curved upper-left primary skylight specular reflection on the dome crown
-                    drawOval(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.62f),
-                                domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.16f),
-                                Color.Transparent,
-                            ),
-                            start = Offset(domeCenter.x - radius * 0.62f, domeCenter.y - radius * 0.84f),
-                            end = Offset(domeCenter.x + radius * 0.18f, domeCenter.y - radius * 0.08f),
-                        ),
-                        topLeft = Offset(domeCenter.x - radius * 0.72f, domeCenter.y - radius * 0.86f),
-                        size = Size(width = radius * 1.18f, height = radius * 0.74f),
-                    )
-
-                    // 2e) Sharp convex specular pinpoint glint near top-left curvature
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (domePalette.isBrightBackdrop) 0.96f else 0.86f),
-                                Color.White.copy(alpha = 0.28f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
-                            radius = radius * 0.24f,
-                        ),
-                        radius = radius * 0.24f,
-                        center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
-                    )
-
-                    // 2f) Curved specular rim arcs (upper-left crisp lens highlight & lower-right refracted return arc)
-                    val rimInset = 1.6.dp.toPx()
-                    val arcBounds = Size(
-                        width = (radius - rimInset) * 2f,
-                        height = (radius - rimInset) * 2f,
-                    )
-                    val arcTopLeft = Offset(
-                        x = domeCenter.x - (radius - rimInset),
-                        y = domeCenter.y - (radius - rimInset),
-                    )
-                    drawArc(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                animatedRimHighlight.copy(alpha = (animatedRimHighlight.alpha * 0.96f).coerceAtMost(0.95f)),
-                                Color.Transparent,
-                            ),
-                            start = Offset(domeCenter.x - radius, domeCenter.y - radius * 0.1f),
-                            end = Offset(domeCenter.x + radius * 0.2f, domeCenter.y - radius),
-                        ),
-                        startAngle = 196f,
-                        sweepAngle = 82f,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcBounds,
-                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawArc(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                animatedCausticGlow.copy(alpha = (animatedCausticGlow.alpha * 0.92f).coerceAtMost(0.66f)),
-                                Color.Transparent,
-                            ),
-                            start = Offset(domeCenter.x + radius * 0.85f, domeCenter.y + radius * 0.10f),
-                            end = Offset(domeCenter.x - radius * 0.10f, domeCenter.y + radius * 0.92f),
-                        ),
-                        startAngle = 18f,
-                        sweepAngle = 72f,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcBounds,
-                        style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round),
+                        domePalette = domePalette,
+                        innerRefractionTint = animatedInnerRefraction,
+                        causticGlow = animatedCausticGlow,
+                        rimHighlight = animatedRimHighlight,
+                        rimSecondary = animatedRimSecondary,
                     )
                 }
 
-                // 3) Outer physical refractive rim bevel (adapts seamlessly to light and dark wallpapers)
-                drawCircle(
-                    brush = Brush.sweepGradient(
-                        colorStops = arrayOf(
-                            0.00f to animatedRimSecondary.copy(alpha = animatedRimSecondary.alpha * 0.72f),
-                            0.14f to animatedCausticGlow.copy(alpha = (animatedCausticGlow.alpha * 0.88f).coerceAtMost(0.70f)),
-                            0.32f to domePalette.rimShadowColor,
-                            0.52f to animatedRimSecondary.copy(alpha = animatedRimSecondary.alpha * 0.78f),
-                            0.64f to animatedRimHighlight,
-                            0.78f to animatedRimHighlight.copy(alpha = animatedRimHighlight.alpha * 0.64f),
-                            0.92f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.65f),
-                            1.00f to animatedRimSecondary.copy(alpha = animatedRimSecondary.alpha * 0.72f),
-                        ),
-                        center = domeCenter,
-                    ),
-                    radius = radius - 0.65.dp.toPx(),
-                    center = domeCenter,
-                    style = Stroke(
-                        width = when {
-                            isDropTargetHovering -> 2.2.dp.toPx()
-                            hasActiveNotifications -> 1.8.dp.toPx()
-                            isHighlighted -> 1.65.dp.toPx()
-                            else -> 1.25.dp.toPx()
-                        },
-                    ),
-                )
-
-                // Hairline inner refractive ring for tactile physical lens edge separation
-                drawCircle(
-                    color = if (domePalette.isBrightBackdrop) {
-                        domePalette.rimShadowColor.copy(alpha = 0.22f)
-                    } else {
-                        Color.White.copy(alpha = 0.16f)
+                // 3) Outer physical refractive rim bevel + hairline inner refractive ring
+                drawGlassDomeRimBevel(
+                    domeCenter = domeCenter,
+                    radius = radius,
+                    domePalette = domePalette,
+                    rimHighlight = animatedRimHighlight,
+                    rimSecondary = animatedRimSecondary,
+                    causticGlow = animatedCausticGlow,
+                    outerInset = 0.65.dp,
+                    outerStrokeWidth = when {
+                        isDropTargetHovering -> 2.2.dp
+                        hasActiveNotifications -> 1.8.dp
+                        isHighlighted -> 1.65.dp
+                        else -> 1.25.dp
                     },
-                    radius = radius - 2.1.dp.toPx(),
-                    center = domeCenter,
-                    style = Stroke(width = 0.6.dp.toPx()),
+                    innerInset = 2.1.dp,
+                    innerStrokeWidth = 0.6.dp,
                 )
             }
 
@@ -1177,7 +1360,7 @@ fun DualActionButton(
             }
 
             // Directional micro-indicators illuminate cleanly when swiping
-            if (isSwiping || isSwipeArmed) {
+            if (gestureState.isSwiping || isSwipeArmed) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1710,18 +1893,13 @@ fun MiniGlassSmokeOrb(
             val domeCenter = center
 
             // 1) Ambient contact shadow & subtle tinted halo
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        domePalette.ambientShadowColor,
-                        domePalette.ambientShadowColor.copy(alpha = domePalette.ambientShadowColor.alpha * 0.42f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(domeCenter.x + 1.dp.toPx(), domeCenter.y + 2.dp.toPx()),
-                    radius = radius * 1.18f,
-                ),
-                radius = radius * 1.18f,
-                center = Offset(domeCenter.x + 1.dp.toPx(), domeCenter.y + 2.dp.toPx()),
+            drawGlassDomeContactShadow(
+                domeCenter = domeCenter,
+                radius = radius,
+                ambientShadowColor = domePalette.ambientShadowColor,
+                offsetX = 1.dp,
+                offsetY = 2.dp,
+                midAlphaFactor = 0.42f,
             )
             if (hasTint) {
                 val glowRadius = radius * 1.52f
@@ -1779,145 +1957,48 @@ fun MiniGlassSmokeOrb(
                     baseFillAlphaScale = if (hasTint) 0.16f else 0f,
                 )
 
-                // 2c) Fresnel peripheral glass depth matching the main orb
+                // 2c-2f) Shared Fresnel depth, caustic crescent, skylight specular, glint & rim arcs
                 val refractionTint = if (hasTint) {
                     smokePalette.coreColor.copy(alpha = 0.18f)
                 } else {
                     domePalette.innerRefractionTint
                 }
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color.Transparent,
-                            0.54f to Color.Transparent,
-                            0.78f to refractionTint.copy(alpha = refractionTint.alpha * 0.45f),
-                            0.93f to refractionTint.copy(alpha = (refractionTint.alpha * 1.15f).coerceAtMost(0.46f)),
-                            1.00f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.72f),
-                        ),
-                        center = domeCenter,
-                        radius = radius,
-                    ),
+                drawGlassDomeOpticalHighlights(
+                    domeCenter = domeCenter,
                     radius = radius,
-                    center = domeCenter,
-                )
-
-                // 2d) Lower-right internal bounce caustic crescent
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            causticGlow.copy(alpha = (causticGlow.alpha * 0.85f).coerceAtMost(0.54f)),
-                            rimSecondary.copy(alpha = rimSecondary.alpha * 0.40f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(domeCenter.x + radius * 0.34f, domeCenter.y + radius * 0.40f),
-                        radius = radius * 0.60f,
-                    ),
-                    radius = radius,
-                    center = domeCenter,
-                )
-
-                // 2e) Upper-left skylight specular sheen & convex pinpoint glint
-                drawOval(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.64f),
-                            domePalette.specularHighlightColor.copy(alpha = domePalette.specularHighlightColor.alpha * 0.16f),
-                            Color.Transparent,
-                        ),
-                        start = Offset(domeCenter.x - radius * 0.62f, domeCenter.y - radius * 0.84f),
-                        end = Offset(domeCenter.x + radius * 0.18f, domeCenter.y - radius * 0.08f),
-                    ),
-                    topLeft = Offset(domeCenter.x - radius * 0.72f, domeCenter.y - radius * 0.86f),
-                    size = Size(width = radius * 1.18f, height = radius * 0.74f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (domePalette.isBrightBackdrop) 0.96f else 0.88f),
-                            Color.White.copy(alpha = 0.28f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
-                        radius = radius * 0.26f,
-                    ),
-                    radius = radius * 0.26f,
-                    center = Offset(domeCenter.x - radius * 0.38f, domeCenter.y - radius * 0.42f),
-                )
-
-                // 2f) Curved specular rim arcs scaled for mini dome diameter
-                val rimInset = 1.1.dp.toPx()
-                val arcBounds = Size(
-                    width = (radius - rimInset) * 2f,
-                    height = (radius - rimInset) * 2f,
-                )
-                val arcTopLeft = Offset(
-                    x = domeCenter.x - (radius - rimInset),
-                    y = domeCenter.y - (radius - rimInset),
-                )
-                drawArc(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            rimHighlight.copy(alpha = (rimHighlight.alpha * 0.95f).coerceAtMost(0.95f)),
-                            Color.Transparent,
-                        ),
-                        start = Offset(domeCenter.x - radius, domeCenter.y - radius * 0.1f),
-                        end = Offset(domeCenter.x + radius * 0.2f, domeCenter.y - radius),
-                    ),
-                    startAngle = 196f,
-                    sweepAngle = 82f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcBounds,
-                    style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round),
-                )
-                drawArc(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            causticGlow.copy(alpha = (causticGlow.alpha * 0.90f).coerceAtMost(0.62f)),
-                            Color.Transparent,
-                        ),
-                        start = Offset(domeCenter.x + radius * 0.85f, domeCenter.y + radius * 0.10f),
-                        end = Offset(domeCenter.x - radius * 0.10f, domeCenter.y + radius * 0.92f),
-                    ),
-                    startAngle = 18f,
-                    sweepAngle = 72f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcBounds,
-                    style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round),
+                    domePalette = domePalette,
+                    innerRefractionTint = refractionTint,
+                    causticGlow = causticGlow,
+                    rimHighlight = rimHighlight,
+                    rimSecondary = rimSecondary,
+                    causticAlphaFactor = 0.85f,
+                    causticAlphaMax = 0.54f,
+                    causticSecondaryAlphaFactor = 0.40f,
+                    causticRadiusFactor = 0.60f,
+                    skylightAlphaFactor = 0.64f,
+                    pinpointDarkAlpha = 0.88f,
+                    pinpointRadiusFactor = 0.26f,
+                    rimArcInset = 1.1.dp,
+                    topArcAlphaFactor = 0.95f,
+                    topArcStrokeWidth = 1.25.dp,
+                    bottomArcAlphaFactor = 0.90f,
+                    bottomArcAlphaMax = 0.62f,
+                    bottomArcStrokeWidth = 0.95.dp,
                 )
             }
 
             // 3) Outer physical refractive rim bevel + hairline inner ring
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    colorStops = arrayOf(
-                        0.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
-                        0.14f to causticGlow.copy(alpha = (causticGlow.alpha * 0.88f).coerceAtMost(0.70f)),
-                        0.32f to domePalette.rimShadowColor,
-                        0.52f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.78f),
-                        0.64f to rimHighlight,
-                        0.78f to rimHighlight.copy(alpha = rimHighlight.alpha * 0.64f),
-                        0.92f to domePalette.rimShadowColor.copy(alpha = domePalette.rimShadowColor.alpha * 0.65f),
-                        1.00f to rimSecondary.copy(alpha = rimSecondary.alpha * 0.72f),
-                    ),
-                    center = domeCenter,
-                ),
-                radius = radius - 0.5.dp.toPx(),
-                center = domeCenter,
-                style = Stroke(width = if (hasTint) 1.25.dp.toPx() else 0.95.dp.toPx()),
-            )
-            drawCircle(
-                color = if (domePalette.isBrightBackdrop) {
-                    domePalette.rimShadowColor.copy(alpha = 0.22f)
-                } else {
-                    Color.White.copy(alpha = 0.16f)
-                },
-                radius = radius - 1.5.dp.toPx(),
-                center = domeCenter,
-                style = Stroke(width = 0.5.dp.toPx()),
+            drawGlassDomeRimBevel(
+                domeCenter = domeCenter,
+                radius = radius,
+                domePalette = domePalette,
+                rimHighlight = rimHighlight,
+                rimSecondary = rimSecondary,
+                causticGlow = causticGlow,
+                outerInset = 0.5.dp,
+                outerStrokeWidth = if (hasTint) 1.25.dp else 0.95.dp,
+                innerInset = 1.5.dp,
+                innerStrokeWidth = 0.5.dp,
             )
         }
         if (icon != MiniOrbIcon.NONE) {
@@ -1970,54 +2051,20 @@ fun SpotifySmokeOrb(
     modifier: Modifier = Modifier,
     size: Dp = SECONDARY_ORB_SIZE_DP,
 ) {
-    val context = LocalContext.current
-    val ownedHapticController = remember(context, sharedHapticController) {
-        if (sharedHapticController == null) ActionButtonHapticController(context) else null
-    }
-    DisposableEffect(ownedHapticController) {
-        onDispose { ownedHapticController?.release() }
-    }
-    val hapticController = sharedHapticController ?: ownedHapticController!!
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-
-    val swipeThresholdPx = with(density) { ORB_SWIPE_THRESHOLD_DP.toPx() }
-    val maxVisualPullPx = with(density) { ORB_MAX_VISUAL_PULL_DP.toPx() }
-    val swipeFullChargePx = with(density) { ORB_SWIPE_FULL_CHARGE_DP.toPx() }
-
-    val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
-    var isSwiping by remember { mutableStateOf(false) }
-    var isRepositionDragging by remember { mutableStateOf(false) }
-    var isRadialActive by remember { mutableStateOf(false) }
+    val hapticController = rememberOrbHapticController(sharedHapticController)
+    val gestureState = rememberVeilOrbGestureState()
     var orbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
     val latestTap by rememberUpdatedState(onTap)
-    val latestDoubleTap by rememberUpdatedState(onDoubleTap)
-    val latestHasDoubleTap by rememberUpdatedState(hasDoubleTapAction)
-    val latestSwipeUp by rememberUpdatedState(onSwipeUp)
-    val latestSwipeLeft by rememberUpdatedState(onSwipeLeft)
-    val latestSwipeDown by rememberUpdatedState(onSwipeDown)
-    val latestSwipeRight by rememberUpdatedState(onSwipeRight)
-    val latestIsRadialMenuOpen by rememberUpdatedState(isRadialMenuOpen)
-    val latestRadialStart by rememberUpdatedState(onRadialStart)
-    val latestRadialMove by rememberUpdatedState(onRadialMove)
-    val latestRadialEnd by rememberUpdatedState(onRadialEnd)
-    val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
-    val latestRepositionDraggingChanged by rememberUpdatedState(onRepositionDraggingChanged)
-    val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
-    val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
-    val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
 
     val description = stringResource(R.string.cd_bedtime_spotify_button)
-    val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
-    val isActive = isRadialMenuOpen || isRadialActive || isSwiping || isSwipeArmed || isMoveMode || isRepositionDragging
+    val isSwipeArmed = gestureState.armedDirection != ActionButtonDirection.NONE
+    val isActive = isRadialMenuOpen || gestureState.isRadialActive || gestureState.isSwiping || isSwipeArmed || isMoveMode || gestureState.isRepositionDragging
 
     val visualScale by animateFloatAsState(
         targetValue = when {
             isMoveMode -> 1.08f
-            isRadialMenuOpen || isRadialActive -> 0.94f
-            isSwiping || isSwipeArmed -> 0.93f
+            isRadialMenuOpen || gestureState.isRadialActive -> 0.94f
+            gestureState.isSwiping || isSwipeArmed -> 0.93f
             else -> 1f
         },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
@@ -2039,328 +2086,28 @@ fun SpotifySmokeOrb(
                     true
                 }
             }
-            .pointerInput(isMoveMode) {
-                if (isMoveMode) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val touchSlop = viewConfiguration.touchSlop
-                        var totalDrag = Offset.Zero
-                        var moved = false
-                        var lastRootPos = orbCoords?.takeIf { it.isAttached }?.localToRoot(down.position)
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                val currentRoot = orbCoords?.takeIf { it.isAttached }?.localToRoot(change.position)
-                                val delta = if (currentRoot != null && lastRootPos != null) {
-                                    currentRoot - lastRootPos
-                                } else {
-                                    change.positionChange()
-                                }
-                                if (currentRoot != null) {
-                                    lastRootPos = currentRoot
-                                }
-                                if (delta != Offset.Zero) {
-                                    totalDrag += delta
-                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                        moved = true
-                                        isRepositionDragging = true
-                                        latestRepositionDraggingChanged(true)
-                                    }
-                                    if (moved) {
-                                        latestRepositionDeltaOffsetPx(delta)
-                                        change.consume()
-                                    }
-                                }
-                            }
-                        } finally {
-                            if (moved) {
-                                latestRepositionDraggingChanged(false)
-                            }
-                            isRepositionDragging = false
-                        }
-                        if (moved) {
-                            latestRepositionDragEnd()
-                        } else {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestConfirmMoveMode()
-                        }
-                    }
-                    return@pointerInput
-                }
-
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // Exclusively claim Spotify Orb touches so single/double taps and swipes never leak to Home.
-                    down.consume()
-                    var totalDrag = Offset.Zero
-                    var movedPastSlop = false
-                    var releasedEarly = false
-                    var firstUpTimeMs = down.uptimeMillis
-                    val touchSlop = viewConfiguration.touchSlop
-                    val radialHoldTimeoutMs = ORB_RADIAL_HOLD_TIMEOUT_MS
-
-                    val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                val releaseDelta = change.positionChange()
-                                if (releaseDelta != Offset.Zero) {
-                                    totalDrag += releaseDelta
-                                }
-                                change.consume()
-                                if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                    movedPastSlop = true
-                                } else {
-                                    releasedEarly = true
-                                    firstUpTimeMs = change.uptimeMillis
-                                }
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                totalDrag += delta
-                            }
-                            if (hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                movedPastSlop = true
-                                change.consume()
-                                break
-                            }
-                        }
-                        true
-                    }
-
-                    if (releasedEarly) {
-                        if (latestIsRadialMenuOpen) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestRadialEnd(false)
-                            return@awaitEachGesture
-                        }
-                        if (!latestHasDoubleTap) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestTap()
-                            return@awaitEachGesture
-                        }
-
-                        // 2-Tap is assigned -> match DualActionButton double-tap timing, scoped to the Orb.
-                        val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
-                        val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
-                        val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
-                            var candidateDown: PointerInputChange? = null
-                            while (candidateDown == null) {
-                                val nextDown = awaitFirstDown(requireUnconsumed = false)
-                                nextDown.consume()
-                                if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
-                                    candidateDown = nextDown
-                                } else {
-                                    // Consume accidental bounce faster than doubleTapMinTimeMillis.
-                                    while (true) {
-                                        val bounceEvent = awaitPointerEvent()
-                                        val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
-                                        bounceChange.consume()
-                                        if (!bounceChange.pressed) break
-                                    }
-                                }
-                            }
-                            candidateDown
-                        }
-
-                        if (secondDown == null) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestTap()
-                            return@awaitEachGesture
-                        }
-
-                        var secondDrag = Offset.Zero
-                        var secondMovedPastSlop = false
-                        var secondReleasedCleanly = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
-                            change.consume()
-                            if (!change.pressed) {
-                                secondReleasedCleanly = !secondMovedPastSlop &&
-                                    (change.uptimeMillis - secondDown.uptimeMillis) <= doubleTapTimeoutMs
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                secondDrag += delta
-                                if (hypot(secondDrag.x, secondDrag.y) > touchSlop) {
-                                    secondMovedPastSlop = true
-                                }
-                            }
-                        }
-                        if (secondReleasedCleanly) {
-                            hapticController.triggerReleaseSnap(
-                                enabled = latestHapticEnabled,
-                                forceCharged = false,
-                            )
-                            latestDoubleTap()
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    if (earlyOutcome == null && !movedPastSlop) {
-                        // Press & Hold (>260ms) -> open radial fan matching the main Veil Orb.
-                        isRadialActive = true
-                        armedDirection = ActionButtonDirection.NONE
-                        scope.launch { visualOffset.snapTo(Offset.Zero) }
-                        hapticController.triggerLongPressActivate(enabled = latestHapticEnabled)
-                        val originRoot = orbCoords?.let { coords ->
-                            if (coords.isAttached) coords.boundsInRoot().center else null
-                        } ?: Offset.Zero
-                        latestRadialStart(originRoot)
-
-                        var committed = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    val rootPos = orbCoords?.let { coords ->
-                                        if (coords.isAttached) coords.localToRoot(change.position) else null
-                                    } ?: change.position
-                                    latestRadialMove(rootPos)
-                                    change.consume()
-                                    committed = true
-                                    break
-                                }
-                                val rootPos = orbCoords?.let { coords ->
-                                    if (coords.isAttached) coords.localToRoot(change.position) else null
-                                } ?: change.position
-                                latestRadialMove(rootPos)
-                                change.consume()
-                            }
-                        } finally {
-                            isRadialActive = false
-                            if (committed) {
-                                hapticController.triggerReleaseSnap(
-                                    enabled = latestHapticEnabled,
-                                    forceCharged = false,
-                                )
-                            } else {
-                                hapticController.resetDrag()
-                            }
-                            latestRadialEnd(committed)
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture matching DualActionButton.
-                    isSwiping = true
-                    hapticController.resetDrag()
-                    fun updateSwipeFeedback(currentDrag: Offset, stepDeltaPx: Float) {
-                        val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
-                        val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
-                        scope.launch {
-                            visualOffset.snapTo(Offset(clampedX, clampedY))
-                        }
-
-                        val dist = hypot(currentDrag.x, currentDrag.y)
-                        hapticController.onDragMove(
-                            enabled = latestHapticEnabled,
-                            displacementPx = dist,
-                            stepDeltaPx = stepDeltaPx,
-                            fullChargeDistancePx = swipeFullChargePx,
-                            density = density.density,
-                        )
-                        val nextDirection = resolveOrbSwipeDirection(
-                            drag = currentDrag,
-                            thresholdPx = swipeThresholdPx,
-                        )
-
-                        if (nextDirection != armedDirection) {
-                            armedDirection = nextDirection
-                            if (nextDirection != ActionButtonDirection.NONE) {
-                                hapticController.triggerArmDetent(enabled = latestHapticEnabled)
-                            }
-                        }
-                    }
-
-                    updateSwipeFeedback(totalDrag, stepDeltaPx = hypot(totalDrag.x, totalDrag.y))
-
-                    var releasedByUser = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                val releaseDelta = change.positionChange()
-                                if (releaseDelta != Offset.Zero) {
-                                    totalDrag += releaseDelta
-                                    updateSwipeFeedback(
-                                        currentDrag = totalDrag,
-                                        stepDeltaPx = hypot(releaseDelta.x, releaseDelta.y),
-                                    )
-                                }
-                                change.consume()
-                                releasedByUser = true
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                totalDrag += delta
-                                change.consume()
-                                updateSwipeFeedback(
-                                    currentDrag = totalDrag,
-                                    stepDeltaPx = hypot(delta.x, delta.y),
-                                )
-                            }
-                        }
-                    } finally {
-                        isSwiping = false
-                    }
-
-                    val firedDirection = armedDirection
-                    val isShortReleaseTap = releasedByUser &&
-                        firedDirection == ActionButtonDirection.NONE &&
-                        hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx
-
-                    armedDirection = ActionButtonDirection.NONE
-                    scope.launch {
-                        visualOffset.animateTo(Offset.Zero, spring())
-                    }
-
-                    if (releasedByUser) {
-                        hapticController.triggerReleaseSnap(
-                            enabled = latestHapticEnabled,
-                            forceCharged = firedDirection != ActionButtonDirection.NONE,
-                        )
-                    } else {
-                        hapticController.resetDrag()
-                    }
-
-                    when (firedDirection) {
-                        ActionButtonDirection.UP -> latestSwipeUp()
-                        ActionButtonDirection.LEFT -> latestSwipeLeft()
-                        ActionButtonDirection.DOWN -> latestSwipeDown()
-                        ActionButtonDirection.RIGHT -> latestSwipeRight()
-                        ActionButtonDirection.NONE -> {
-                            if (isShortReleaseTap) {
-                                latestTap()
-                            }
-                        }
-                    }
-                }
-            }
+            .veilOrbGestureEngine(
+                state = gestureState,
+                hapticController = hapticController,
+                isMoveMode = isMoveMode,
+                isRadialMenuOpen = isRadialMenuOpen,
+                hasDoubleTapAction = hasDoubleTapAction,
+                hapticFeedbackEnabled = hapticFeedbackEnabled,
+                coordsProvider = { orbCoords },
+                onTap = onTap,
+                onDoubleTap = onDoubleTap,
+                onSwipeUp = onSwipeUp,
+                onSwipeLeft = onSwipeLeft,
+                onSwipeDown = onSwipeDown,
+                onSwipeRight = onSwipeRight,
+                onRadialStart = onRadialStart,
+                onRadialMove = onRadialMove,
+                onRadialEnd = onRadialEnd,
+                onRepositionDeltaOffsetPx = onRepositionDeltaOffsetPx,
+                onRepositionDraggingChanged = onRepositionDraggingChanged,
+                onRepositionDragEnd = onRepositionDragEnd,
+                onConfirmMoveMode = onConfirmMoveMode,
+            )
             .testTag("bedtime_spotify_button"),
     ) {
         MiniGlassSmokeOrb(
@@ -2374,8 +2121,8 @@ fun SpotifySmokeOrb(
             iconSize = 22.dp,
             testTag = null,
             modifier = Modifier.graphicsLayer {
-                translationX = visualOffset.value.x
-                translationY = visualOffset.value.y
+                translationX = gestureState.visualOffset.value.x
+                translationY = gestureState.visualOffset.value.y
                 scaleX = visualScale
                 scaleY = visualScale
             },
