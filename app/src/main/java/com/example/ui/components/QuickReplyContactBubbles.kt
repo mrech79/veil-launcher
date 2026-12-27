@@ -95,6 +95,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -187,6 +188,7 @@ fun QuickReplyContactBubblesOverlay(
     val haptics = LocalHapticFeedback.current
     val adaptive = LocalAdaptiveContrast.current
     val accentColor = LocalVeilAccent.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val statusTopPx = WindowInsets.statusBars.getTop(density)
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
@@ -285,7 +287,10 @@ fun QuickReplyContactBubblesOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onCollapseBubble,
+                        onClick = {
+                            keyboardController?.hide()
+                            onCollapseBubble()
+                        },
                     )
                     .testTag("quick_reply_outside_scrim"),
             )
@@ -350,6 +355,7 @@ fun QuickReplyContactBubblesOverlay(
                     },
                     onRepositionStart = {
                         if (expandedBubbleId != null) {
+                            keyboardController?.hide()
                             onCollapseBubble()
                         }
                         isRepositioning = true
@@ -396,6 +402,14 @@ fun QuickReplyContactBubblesOverlay(
                 )
             }
             val textFieldState = draftStatesByThreadId.getOrPut(activeBubble.threadId) { TextFieldState() }
+            val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
+            LaunchedEffect(showExpandedCard, activeBubble.threadId) {
+                if (showExpandedCard) {
+                    delay(120)
+                    inputFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            }
             val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
             val hasAttachment = selectedAttachmentUri != null
             val glassSmokePalette = remember(isActiveNotificationBubble, veilTheme, wallpaperTint, adaptive.isOverrideActive) {
@@ -551,6 +565,7 @@ fun QuickReplyContactBubblesOverlay(
                                 when {
                                     currentOffset > threshold -> {
                                         isCardDismissing = true
+                                        keyboardController?.hide()
                                         cardScope.launch {
                                             val offscreenRight = maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -564,6 +579,7 @@ fun QuickReplyContactBubblesOverlay(
                                     }
                                     currentOffset < -threshold -> {
                                         isCardDismissing = true
+                                        keyboardController?.hide()
                                         cardScope.launch {
                                             val offscreenLeft = -maxOf(latestContainerWidthPx, threshold * 3.5f)
                                             cardOffsetX.animateTo(
@@ -644,6 +660,7 @@ fun QuickReplyContactBubblesOverlay(
                                     onClickLabel = collapseBubbleLabel,
                                     onClick = {
                                         if (!isCardDismissing) {
+                                            keyboardController?.hide()
                                             latestOnCollapseBubble()
                                         }
                                     },
@@ -740,6 +757,7 @@ fun QuickReplyContactBubblesOverlay(
                         IconButton(
                             onClick = {
                                 if (!isCardDismissing) {
+                                    keyboardController?.hide()
                                     latestOnCollapseBubble()
                                 }
                             },
@@ -934,7 +952,6 @@ fun QuickReplyContactBubblesOverlay(
 
                                     Spacer(modifier = Modifier.width(4.dp))
 
-                                    val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
                                     val inputPillShape = RoundedCornerShape(50)
                                     Surface(
                                         shape = inputPillShape,
