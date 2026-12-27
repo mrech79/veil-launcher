@@ -5,17 +5,44 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve crash stack traces and generic/reflection metadata for R8 full mode
+-keepattributes SourceFile,LineNumberTable
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Spotify App Remote, Auth SDK, and Gson protocol models
+-keep class com.spotify.protocol.types.** { *; }
+-keep class com.spotify.android.appremote.** { *; }
+-keep class com.spotify.sdk.android.auth.** { *; }
+-keepattributes *Annotation*
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Moshi generated adapters (*JsonAdapter) and @JsonClass models
+-keep class com.example.model.**JsonAdapter {
+    <init>(...);
+}
+-keep class com.example.data.**JsonAdapter {
+    <init>(...);
+}
+-keep class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(...);
+}
+-keep @com.squareup.moshi.JsonClass class com.example.model.** {
+    <init>(...);
+    <fields>;
+}
+-keep @com.squareup.moshi.JsonClass class com.example.data.** {
+    <init>(...);
+    <fields>;
+}
+
+# Retrofit service interfaces (invoked via reflection/Proxy under R8 full mode)
+-keep interface com.example.data.** {
+    <methods>;
+}
+
+# Strip verbose and debug logs in release builds (preserve Log.w and Log.e)
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}
