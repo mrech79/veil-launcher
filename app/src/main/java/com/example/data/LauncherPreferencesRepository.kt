@@ -2874,13 +2874,13 @@ class LauncherPreferencesRepository(
             val existingIdx = current.indexOfFirst {
                 it.spotifyUri.equals(normalizedUri, ignoreCase = true)
             }
-            if (existingIdx >= 0) {
+            val saved: SpotifySleepPlaylist = if (existingIdx >= 0) {
                 val updated = current[existingIdx].copy(
                     name = cleanName,
                     spotifyUri = normalizedUri,
                 )
                 current[existingIdx] = updated
-                addedOrUpdated = updated
+                updated
             } else {
                 val usedSlots = current.mapNotNull { it.slotIndex }.toSet()
                 val freeSlot = (0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT)
@@ -2893,10 +2893,9 @@ class LauncherPreferencesRepository(
                     slotIndex = freeSlot,
                 )
                 current.add(created)
-                addedOrUpdated = created
+                created
             }
-
-            val saved = addedOrUpdated
+            addedOrUpdated = saved
             val normalized = com.example.model.BedtimeSpotifyDefaults.normalizePlaylistSlots(current)
             prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(normalized)
             val currentDefaultId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
