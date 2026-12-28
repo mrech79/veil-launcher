@@ -366,6 +366,42 @@ private fun ThemeMatchedDarkBackdrop(modifier: Modifier = Modifier) {
  * Sunrise), fading out smoothly at Sunrise.
  */
 @Composable
+fun rememberAdaptiveNightDimmingStrength(
+    brightnessScore: Float?,
+    sunriseMinutes: Int,
+    sunsetMinutes: Int,
+    isPlaying: Boolean = true,
+): Float {
+    val eligible = brightnessScore != null && brightnessScore >= AdaptiveNightDimming.BRIGHTNESS_THRESHOLD
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(eligible, isPlaying, isForegroundInteractive, sunriseMinutes, sunsetMinutes) {
+        if (!eligible || !isForegroundInteractive) return@LaunchedEffect
+        nowMs = System.currentTimeMillis()
+        while (isPlaying && isForegroundInteractive) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val targetStrength = if (eligible) {
+        AdaptiveNightDimming.computeDimmingStrength(
+            brightnessScore = brightnessScore,
+            sunriseMinutes = sunriseMinutes,
+            sunsetMinutes = sunsetMinutes,
+            nowMs = nowMs,
+        )
+    } else {
+        0f
+    }
+    val animatedStrength by animateFloatAsState(
+        targetValue = targetStrength,
+        animationSpec = tween(durationMillis = 800),
+        label = "adaptive_night_dimming_strength",
+    )
+    return animatedStrength
+}
+
+@Composable
 fun AdaptiveNightDimmingOverlay(
     brightnessScore: Float?,
     sunriseMinutes: Int,
@@ -373,29 +409,11 @@ fun AdaptiveNightDimmingOverlay(
     isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    if (brightnessScore == null || brightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
-        return
-    }
-    val isForegroundInteractive by rememberIsForegroundInteractive()
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isPlaying, isForegroundInteractive, sunriseMinutes, sunsetMinutes) {
-        if (!isForegroundInteractive) return@LaunchedEffect
-        nowMs = System.currentTimeMillis()
-        while (isPlaying && isForegroundInteractive) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    val targetStrength = AdaptiveNightDimming.computeDimmingStrength(
+    val animatedStrength = rememberAdaptiveNightDimmingStrength(
         brightnessScore = brightnessScore,
         sunriseMinutes = sunriseMinutes,
         sunsetMinutes = sunsetMinutes,
-        nowMs = nowMs,
-    )
-    val animatedStrength by animateFloatAsState(
-        targetValue = targetStrength,
-        animationSpec = tween(durationMillis = 800),
-        label = "adaptive_night_dimming_strength",
+        isPlaying = isPlaying,
     )
     if (animatedStrength <= 0.002f) return
 

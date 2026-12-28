@@ -37,7 +37,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,6 +45,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.model.TwilightScheduleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
 import com.example.wallpaper.FallingRainLayerRenderer
 import com.example.wallpaper.GlassPaneRainFallback
 import com.example.wallpaper.OrganicCloudSpec
@@ -223,8 +223,8 @@ fun DynamicWeatherOverlay(
     topLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
     overallWallpaperBrightness: Float = topLuminance,
     rainShaderAppliedOnBackdrop: Boolean = false,
+    adaptiveNightDimmingStrength: Float = 0f,
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val stormNightAttenuation = StormLightningRules.computeNightAttenuation(adaptiveContrast)
@@ -331,57 +331,153 @@ fun DynamicWeatherOverlay(
         }
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
-        if (outgoing != null && progress < 0.999f) {
-            drawProfile(
+        val hasCrossfade = outgoing != null && progress < 0.999f
+        val outgoingAlpha = if (hasCrossfade) masterAlpha * (1f - progress) else 0f
+        val activeAlpha = if (hasCrossfade) masterAlpha * progress else masterAlpha
+
+        val outgoingTwilight = if (outgoing != null && outgoingAlpha > 0.001f) {
+            resolveProfileTwilightState(
                 profile = outgoing,
-                t = t,
-                masterAlpha = masterAlpha * (1f - progress),
+                masterAlpha = outgoingAlpha,
                 timeWeights = timeWeights,
                 isPreviewOverride = isPreviewOverride,
                 isLockScreen = isLockScreen,
                 weatherProfile = weatherProfile,
-                overallWallpaperBrightness = overallWallpaperBrightness,
-                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
-                resources = resources,
-            )
-            drawProfile(
-                profile = activeProfile,
-                t = t,
-                masterAlpha = masterAlpha * progress,
-                timeWeights = timeWeights,
-                isPreviewOverride = isPreviewOverride,
-                isLockScreen = isLockScreen,
-                weatherProfile = weatherProfile,
-                overallWallpaperBrightness = overallWallpaperBrightness,
-                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
-                resources = resources,
             )
         } else {
-            drawProfile(
+            TwilightRenderState.INACTIVE
+        }
+        val activeTwilight = if (activeAlpha > 0.001f) {
+            resolveProfileTwilightState(
                 profile = activeProfile,
-                t = t,
-                masterAlpha = masterAlpha,
+                masterAlpha = activeAlpha,
                 timeWeights = timeWeights,
                 isPreviewOverride = isPreviewOverride,
                 isLockScreen = isLockScreen,
                 weatherProfile = weatherProfile,
-                overallWallpaperBrightness = overallWallpaperBrightness,
+            )
+        } else {
+            TwilightRenderState.INACTIVE
+        }
+
+        // Pass 1 (Dusk/Dawn Backdrop): Strictly beneath all clouds, overcast layers, and particles
+        // across crossfades; softened via weather attenuation rather than hard-skipped.
+        if (outgoing != null && outgoingAlpha > 0.001f) {
+            drawTwilightBackdropPass(
+                profile = outgoing,
+                t = t,
+                twilightState = outgoingTwilight,
                 rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
                 resources = resources,
             )
         }
+        if (activeAlpha > 0.001f) {
+            drawTwilightBackdropPass(
+                profile = activeProfile,
+                t = t,
+                twilightState = activeTwilight,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
+        }
+
+        // Pass 2 (Weather): Cloud/overcast layers and weather particles over the dusk/dawn tint.
+        if (outgoing != null && outgoingAlpha > 0.001f) {
+            drawWeatherContentPass(
+                profile = outgoing,
+                t = t,
+                masterAlpha = outgoingAlpha,
+                timeWeights = timeWeights,
+                isPreviewOverride = isPreviewOverride,
+                weatherProfile = weatherProfile,
+                overallWallpaperBrightness = overallWallpaperBrightness,
+                twilightState = outgoingTwilight,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
+        }
+        if (activeAlpha > 0.001f) {
+            drawWeatherContentPass(
+                profile = activeProfile,
+                t = t,
+                masterAlpha = activeAlpha,
+                timeWeights = timeWeights,
+                isPreviewOverride = isPreviewOverride,
+                weatherProfile = weatherProfile,
+                overallWallpaperBrightness = overallWallpaperBrightness,
+                twilightState = activeTwilight,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
+        }
+
+        // Pass 3 (Adaptive Night Dimming): Applied last over dusk/dawn tint, clouds, and particles.
+        val clampedDimming = adaptiveNightDimmingStrength.coerceIn(0f, 1f)
+        if (clampedDimming > 0.002f) {
+            drawIntoCanvas { canvas ->
+                resources.adaptiveNightDimmingPass.draw(
+                    canvas = canvas.nativeCanvas,
+                    width = size.width,
+                    height = size.height,
+                    strength = clampedDimming,
+                )
+            }
+        }
     }
 }
 
-private fun DrawScope.drawProfile(
+private fun resolveProfileTwilightState(
     profile: WeatherVisualProfile,
-    t: Double,
     masterAlpha: Float,
     timeWeights: TimeOfDayWeights,
     isPreviewOverride: Boolean,
     isLockScreen: Boolean,
     weatherProfile: TopLuminanceWeatherProfile,
+): TwilightRenderState {
+    if (masterAlpha <= 0.001f) return TwilightRenderState.INACTIVE
+    val dawnWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 0f else timeWeights.sunrise
+    val duskWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 1f else timeWeights.sunset
+    return TwilightAtmosphereRules.resolveState(
+        dawnWeight = dawnWeight,
+        duskWeight = duskWeight,
+        weatherAttenuation = twilightAttenuationForProfile(profile),
+        weatherProfile = weatherProfile,
+        masterAlpha = masterAlpha,
+        isLockScreen = isLockScreen,
+    )
+}
+
+private fun DrawScope.drawTwilightBackdropPass(
+    profile: WeatherVisualProfile,
+    t: Double,
+    twilightState: TwilightRenderState,
+    rainShaderAppliedOnBackdrop: Boolean,
+    resources: WeatherOverlayResources,
+) {
+    val backdropOwnsRainOrStorm = rainShaderAppliedOnBackdrop &&
+        (profile == WeatherVisualProfile.LIGHT_RAIN || profile == WeatherVisualProfile.HEAVY_STORM)
+    if (backdropOwnsRainOrStorm || !twilightState.isActive) return
+
+    drawIntoCanvas { canvas ->
+        resources.twilightRenderer.drawSkyHorizonBackdrop(
+            canvas = canvas.nativeCanvas,
+            width = size.width,
+            height = size.height,
+            elapsedSec = t.toFloat(),
+            state = twilightState,
+        )
+    }
+}
+
+private fun DrawScope.drawWeatherContentPass(
+    profile: WeatherVisualProfile,
+    t: Double,
+    masterAlpha: Float,
+    timeWeights: TimeOfDayWeights,
+    isPreviewOverride: Boolean,
+    weatherProfile: TopLuminanceWeatherProfile,
     overallWallpaperBrightness: Float,
+    twilightState: TwilightRenderState,
     rainShaderAppliedOnBackdrop: Boolean,
     resources: WeatherOverlayResources,
 ) {
@@ -390,32 +486,7 @@ private fun DrawScope.drawProfile(
         (profile == WeatherVisualProfile.LIGHT_RAIN || profile == WeatherVisualProfile.HEAVY_STORM)
     if (backdropOwnsRainOrStorm) return
 
-    val dawnWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 0f else timeWeights.sunrise
-    val duskWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 1f else timeWeights.sunset
-    val twilightState = TwilightAtmosphereRules.resolveState(
-        dawnWeight = dawnWeight,
-        duskWeight = duskWeight,
-        weatherAttenuation = twilightAttenuationForProfile(profile),
-        weatherProfile = weatherProfile,
-        masterAlpha = masterAlpha,
-        isLockScreen = isLockScreen,
-    )
-
-    // Layer 1 (Base Sky): Always render the decoupled backlit dawn/dusk horizon gradient
-    // strictly BEHIND clouds, fog, rain, storm, and celestial elements.
-    if (twilightState.isActive) {
-        drawIntoCanvas { canvas ->
-            resources.twilightRenderer.drawSkyHorizonBackdrop(
-                canvas = canvas.nativeCanvas,
-                width = size.width,
-                height = size.height,
-                elapsedSec = t.toFloat(),
-                state = twilightState,
-            )
-        }
-    }
-
-    // Layer 2+ (Weather): Clouds (with SoftLight/Screen rim tint), Fog, Rain, Storm, Sun, Stars.
+    // Clouds (with SoftLight/Screen rim tint), Fog, Rain, Storm, Sun, Stars.
     when (profile) {
         WeatherVisualProfile.CLEAR_SUN -> {
             if (isPreviewOverride) {
@@ -1592,6 +1663,7 @@ private class WeatherOverlayResources {
     val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
     val glassPaneRainFallback = GlassPaneRainFallback()
     val stormLightningEngine = StormLightningEngine()
+    val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
 
     val duskCloudTopShaders = arrayOf(
         TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF333852.toInt()),

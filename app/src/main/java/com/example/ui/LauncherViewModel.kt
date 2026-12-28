@@ -3302,12 +3302,8 @@ class LauncherViewModel(
             hubState = updatedHub,
             notifyService = true,
         )
-        if ((resetHome || resetLock) && !WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)) {
-            WallpaperMediaManager.applyDarkGradientFallbackToSystem(
-                context = appContext,
-                updateHome = resetHome,
-                updateLock = resetLock,
-            )
+        if (resetHome && !WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)) {
+            WallpaperMediaManager.applyDarkGradientFallbackToSystem(context = appContext)
         }
         withContext(Dispatchers.IO) {
             WallpaperMediaManager.cleanupOrphanedFilesForState(

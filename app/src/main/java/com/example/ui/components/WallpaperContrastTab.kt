@@ -91,6 +91,7 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.GlassPaneRainShader
 import com.example.wallpaper.RainStormBehindGlassCanvas
 import com.example.wallpaper.StormLightningRules
@@ -99,6 +100,7 @@ import com.example.wallpaper.WallpaperMediaManager
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.wallpaper.glassPaneRainEffect
 import com.example.wallpaper.rememberActiveTopLuminance
+import com.example.wallpaper.rememberAdaptiveNightDimmingStrength
 import com.example.wallpaper.rememberEffectiveWallpaperBrightness
 import com.example.wallpaper.rememberGlassPaneWeatherClock
 import kotlinx.coroutines.delay
@@ -1247,6 +1249,15 @@ private fun DynamicWeatherEffectsCard(
                                     cachedSunriseMinutes = hubState.cachedSunriseMinutes,
                                     cachedSunsetMinutes = hubState.cachedSunsetMinutes,
                                 )
+                            val previewDimmingStrength = rememberAdaptiveNightDimmingStrength(
+                                brightnessScore = AdaptiveNightDimming.resolveActiveBrightnessScore(
+                                    spec = previewBackdropSpec,
+                                    hubState = hubState,
+                                ),
+                                sunriseMinutes = previewSunriseMinutes,
+                                sunsetMinutes = previewSunsetMinutes,
+                                isPlaying = isPreviewAnimating,
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1264,6 +1275,7 @@ private fun DynamicWeatherEffectsCard(
                                     maxDecodeDimensionPx = LIVE_WEATHER_THUMB_MAX_DECODE_PX,
                                     hubState = hubState,
                                     weatherState = weatherState,
+                                    enableAdaptiveNightDimming = false,
                                     suppressInternalRainEffect = previewUsesAgslRain,
                                     useStaticVideoPreview = useStaticVideoPreview,
                                     modifier = Modifier.fillMaxSize(),
@@ -1296,6 +1308,7 @@ private fun DynamicWeatherEffectsCard(
                                 topLuminance = previewTopLuminance,
                                 overallWallpaperBrightness = previewOverallBrightness,
                                 rainShaderAppliedOnBackdrop = previewUsesAgslRain,
+                                adaptiveNightDimmingStrength = previewDimmingStrength,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1794,6 +1807,26 @@ private fun WallpaperSlotPreviewCard(
                     nightAttenuation = cardNightAttenuation,
                 )
 
+                val (cardSunriseMinutes, cardSunsetMinutes) =
+                    TwilightScheduleResolver.resolveSunMinutes(
+                        weatherState = weatherState,
+                        cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+                        cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+                    )
+                val cardOverlayDimmingStrength = if (spec.kind != WallpaperKind.SYSTEM && weatherOverlayProfile != null) {
+                    rememberAdaptiveNightDimmingStrength(
+                        brightnessScore = AdaptiveNightDimming.resolveActiveBrightnessScore(
+                            spec = spec,
+                            hubState = hubState,
+                        ),
+                        sunriseMinutes = cardSunriseMinutes,
+                        sunsetMinutes = cardSunsetMinutes,
+                        isPlaying = isPreviewAnimating,
+                    )
+                } else {
+                    0f
+                }
+
                 if (spec.kind == WallpaperKind.SYSTEM) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1838,16 +1871,11 @@ private fun WallpaperSlotPreviewCard(
                             isLockScreen = isLockScreen,
                             hubState = hubState,
                             weatherState = weatherState,
+                            enableAdaptiveNightDimming = weatherOverlayProfile == null,
                             suppressInternalRainEffect = cardUsesAgslRain,
                             useStaticVideoPreview = useStaticVideoPreview,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        val (cardSunriseMinutes, cardSunsetMinutes) =
-                            TwilightScheduleResolver.resolveSunMinutes(
-                                weatherState = weatherState,
-                                cachedSunriseMinutes = hubState.cachedSunriseMinutes,
-                                cachedSunsetMinutes = hubState.cachedSunsetMinutes,
-                            )
                         if (cardUsesAgslRain) {
                             RainStormBehindGlassCanvas(
                                 clockState = cardClock,
@@ -1881,6 +1909,7 @@ private fun WallpaperSlotPreviewCard(
                         topLuminance = cardTopLuminance,
                         overallWallpaperBrightness = cardOverallBrightness,
                         rainShaderAppliedOnBackdrop = cardUsesAgslRain,
+                        adaptiveNightDimmingStrength = cardOverlayDimmingStrength,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

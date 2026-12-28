@@ -232,6 +232,7 @@ import com.example.ui.theme.UnreadFolderOrange
 import com.example.model.TwilightScheduleResolver
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingOverlay
+import com.example.wallpaper.rememberAdaptiveNightDimmingStrength
 import com.example.wallpaper.GlassPaneRainShader
 import com.example.wallpaper.RainStormBehindGlassCanvas
 import com.example.wallpaper.StormLightningRules
@@ -1346,6 +1347,23 @@ fun HomeScreen(
         )
         val homeTwilightOffsetMinutes = state.preferences.wallpaperHubState.twilightOffsetMinutes
 
+        val homeAppliesComposeNightDimming = renderComposeWallpaperBackdrop ||
+            (isSystemLiveWallpaperActive && homeSpecKind == WallpaperKind.VIDEO)
+        val homeBrightnessScore = if (homeAppliesComposeNightDimming) {
+            AdaptiveNightDimming.resolveActiveBrightnessScore(
+                spec = state.preferences.homeWallpaperSpec,
+                hubState = state.preferences.wallpaperHubState,
+            )
+        } else {
+            null
+        }
+        val homeNightDimmingStrength = rememberAdaptiveNightDimmingStrength(
+            brightnessScore = homeBrightnessScore,
+            sunriseMinutes = homeSunriseMinutes,
+            sunsetMinutes = homeSunsetMinutes,
+            isPlaying = homeWallpaperIsPlaying,
+        )
+
         if (renderComposeWallpaperBackdrop) {
             Box(
                 modifier = Modifier
@@ -1364,6 +1382,7 @@ fun HomeScreen(
                     isPlaying = homeWallpaperIsPlaying,
                     hubState = state.preferences.wallpaperHubState,
                     weatherState = state.weatherState,
+                    enableAdaptiveNightDimming = false,
                     suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
                     useStaticVideoPreview = state.isWallpaperStyleOpen,
                     modifier = Modifier.fillMaxSize(),
@@ -1382,24 +1401,6 @@ fun HomeScreen(
                     )
                 }
             }
-        } else if (isSystemLiveWallpaperActive &&
-            homeSpecKind == WallpaperKind.VIDEO
-        ) {
-            // VeilWallpaperService plays live videos directly via buildSilentWallpaperExoPlayer onto the WallpaperService Surface,
-            // so apply the proportional Adaptive Night Tint & Dimming Pass directly over the Home backdrop layer.
-            val videoBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(
-                spec = state.preferences.homeWallpaperSpec,
-                hubState = state.preferences.wallpaperHubState,
-            )
-            AdaptiveNightDimmingOverlay(
-                brightnessScore = videoBrightness,
-                sunriseMinutes = homeSunriseMinutes,
-                sunsetMinutes = homeSunsetMinutes,
-                isPlaying = homeWallpaperIsPlaying,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(homeBlurModifier),
-            )
         }
         if (weatherOverlayAlpha > 0.001f) {
             DynamicWeatherOverlay(
@@ -1417,6 +1418,17 @@ fun HomeScreen(
                 topLuminance = activeTopLuminance,
                 overallWallpaperBrightness = effectiveOverallBrightness,
                 rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                adaptiveNightDimmingStrength = if (homeAppliesComposeNightDimming) homeNightDimmingStrength else 0f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(homeBlurModifier),
+            )
+        } else if (homeAppliesComposeNightDimming && homeBrightnessScore != null) {
+            AdaptiveNightDimmingOverlay(
+                brightnessScore = homeBrightnessScore,
+                sunriseMinutes = homeSunriseMinutes,
+                sunsetMinutes = homeSunsetMinutes,
+                isPlaying = homeWallpaperIsPlaying,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(homeBlurModifier),

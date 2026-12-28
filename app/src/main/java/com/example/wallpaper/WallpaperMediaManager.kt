@@ -30,7 +30,6 @@ import android.util.LruCache
 import android.view.Display
 import android.view.WindowManager
 import com.example.data.LauncherPreferencesRepository
-import com.example.data.WallpaperConfigStore
 import com.example.model.PendingWallpaperDraft
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
@@ -1099,12 +1098,20 @@ object WallpaperMediaManager {
         skyLuminance = TopLuminanceWeatherRules.DARK_GRADIENT_SKY_LUMINANCE,
     )
 
+    /**
+     * Single guard clearing any OS-held static lock override when [VeilWallpaperService] is
+     * active on Home so Lock Screen mirrors the live service instead of a frozen bitmap.
+     */
+    private fun releaseStaticLockOverrideIfLive(context: Context, wm: WallpaperManager?) {
+        if (wm == null) return
+        if (isVeilLiveWallpaperActive(context) && !isLockScreenLiveWallpaperActive(context)) {
+            runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
+        }
+    }
+
     suspend fun applyDarkGradientFallbackToSystem(
         context: Context,
-        updateHome: Boolean,
-        updateLock: Boolean,
     ) = withContext(Dispatchers.IO) {
-        if (!updateHome && !updateLock) return@withContext
         val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return@withContext
         val (targetW, targetH) = computeTargetWallpaperSize(context)
         val bmp = Bitmap.createBitmap(targetW.coerceAtLeast(360), targetH.coerceAtLeast(640), Bitmap.Config.ARGB_8888)
@@ -1125,12 +1132,7 @@ object WallpaperMediaManager {
             )
         }
         canvas.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), paint)
-        val flags = when {
-            updateHome && updateLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-            updateHome -> WallpaperManager.FLAG_SYSTEM
-            else -> WallpaperManager.FLAG_LOCK
-        }
-        runCatching { wm.setBitmap(bmp, null, true, flags) }
+        runCatching { wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM) }
         bmp.recycle()
     }
 
@@ -1254,41 +1256,39 @@ object WallpaperMediaManager {
 
         var appliedStatic = false
         try {
+            if (liveServiceAlreadyActive) {
+                releaseStaticLockOverrideIfLive(context, wm)
+            }
             if (finalSpec.kind == WallpaperKind.PHOTO && wm != null) {
-                val bmp = formattedPhotoForSystem ?: finalSpec.mediaPath?.let {
-                    decodeScaledBitmapFromFile(
-                        path = it,
-                        maxDimPx = max(targetW, targetH),
-                        targetWidthPx = targetW,
-                        targetHeightPx = targetH,
-                        centerCrop = fitMode == WallpaperFitMode.COVER,
-                    )
-                }
-                if (bmp != null) {
-                    val otherSlotIsLive = when (target) {
-                        WallpaperTarget.HOME -> nextLock.isVideoType() && liveServiceAlreadyActive
-                        WallpaperTarget.LOCK -> nextHome.isVideoType() && liveServiceAlreadyActive
-                        WallpaperTarget.BOTH -> false
+                val writeSystemHomeFallback = !liveServiceAlreadyActive &&
+                    (target == WallpaperTarget.HOME || target == WallpaperTarget.BOTH)
+                // Single fallback guard only if the OS still rejects live lock-screen binding.
+                val osRejectedLiveLock = liveServiceAlreadyActive &&
+                    (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) &&
+                    !isLockScreenLiveWallpaperActive(context)
+                if (writeSystemHomeFallback || osRejectedLiveLock) {
+                    val bmp = formattedPhotoForSystem ?: finalSpec.mediaPath?.let {
+                        decodeScaledBitmapFromFile(
+                            path = it,
+                            maxDimPx = max(targetW, targetH),
+                            targetWidthPx = targetW,
+                            targetHeightPx = targetH,
+                            centerCrop = fitMode == WallpaperFitMode.COVER,
+                        )
                     }
-                    val flags = when (target) {
-                        WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
-                        WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
-                        WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                    }
-                    if (!otherSlotIsLive || target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) {
+                    if (bmp != null) {
+                        val flag = if (osRejectedLiveLock) {
+                            WallpaperManager.FLAG_LOCK
+                        } else {
+                            WallpaperManager.FLAG_SYSTEM
+                        }
                         appliedStatic = runCatching {
-                            wm.setBitmap(bmp, null, true, flags)
+                            wm.setBitmap(bmp, null, true, flag)
                             true
                         }.getOrDefault(false)
+                        if (!bmp.isRecycled) bmp.recycle()
+                        formattedPhotoForSystem = null
                     }
-                    if (!bmp.isRecycled) bmp.recycle()
-                    formattedPhotoForSystem = null
-                }
-            } else if (wm != null && (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) && nextLock.isVideoType()) {
-                // If Home is already running VeilWallpaperService, clear any standalone static lock bitmap
-                // so the Lock Screen is free to render the live wallpaper service instead of remaining frozen.
-                if (liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)) {
-                    runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
                 }
             }
         } finally {
@@ -1319,7 +1319,7 @@ object WallpaperMediaManager {
             lockIsVideo = nextLock.isVideoType(),
             isHomeLiveActive = homeLiveActive,
             isLockLiveActive = lockLiveActive,
-        )
+        ) || (target == WallpaperTarget.LOCK && finalSpec.kind == WallpaperKind.PHOTO && !homeLiveActive)
 
         WallpaperApplyResult(
             homeSpec = nextHome,
@@ -1428,44 +1428,30 @@ object WallpaperMediaManager {
 
         val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
         val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
-        if (wm != null && isVideoSource && nextLock.isVideoType() &&
-            liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)
-        ) {
-            runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
+        if (liveServiceAlreadyActive) {
+            releaseStaticLockOverrideIfLive(context, wm)
         }
 
         prefsRepository.setWallpaperSpecs(
             homeSpec = nextHome,
             lockSpec = nextLock,
             hubState = sanitizedHub,
-            notifyService = !isVideoSource,
+            notifyService = true,
         )
 
-        if (isVideoSource) {
-            WallpaperConfigStore.broadcastReload(context, forceReload = true)
-        } else if (wm != null && resolvedImagePath != null) {
-            val (targetW, targetH) = computeTargetWallpaperSize(context)
-            val lockIsLiveVideo = nextLock.isVideoType() && liveServiceAlreadyActive
-            val updateHomeStatic = nextHome != currentHome &&
-                nextHome.kind == WallpaperKind.PHOTO &&
-                !lockIsLiveVideo
-            val updateLockStatic = nextLock != currentLock && nextLock.kind == WallpaperKind.PHOTO
-            if (updateHomeStatic || updateLockStatic) {
-                val targetFitMode = if (updateHomeStatic) nextHome.fitMode else nextLock.fitMode
+        if (!isVideoSource && !liveServiceAlreadyActive && wm != null && resolvedImagePath != null) {
+            val updateHomeStatic = nextHome != currentHome && nextHome.kind == WallpaperKind.PHOTO
+            if (updateHomeStatic) {
+                val (targetW, targetH) = computeTargetWallpaperSize(context)
                 val bmp = decodeScaledBitmapFromFile(
                     path = resolvedImagePath,
                     maxDimPx = max(targetW, targetH),
                     targetWidthPx = targetW,
                     targetHeightPx = targetH,
-                    centerCrop = targetFitMode == WallpaperFitMode.COVER,
+                    centerCrop = nextHome.fitMode == WallpaperFitMode.COVER,
                 )
                 if (bmp != null) {
-                    val flags = when {
-                        updateHomeStatic && updateLockStatic -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                        updateHomeStatic -> WallpaperManager.FLAG_SYSTEM
-                        else -> WallpaperManager.FLAG_LOCK
-                    }
-                    runCatching { wm.setBitmap(bmp, null, true, flags) }
+                    runCatching { wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM) }
                     if (!bmp.isRecycled) bmp.recycle()
                 }
             }
