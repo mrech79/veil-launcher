@@ -5,7 +5,6 @@ import com.squareup.moshi.JsonClass
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 enum class WallpaperTarget {
@@ -173,6 +172,10 @@ object TwilightScheduleResolver {
     const val BASE_DAWN_AFTER_SUNRISE_MINS = 45f
     const val BASE_DUSK_BEFORE_SUNSET_MINS = 45f
     const val BASE_DUSK_AFTER_SUNSET_MINS = 30f
+    const val PLATEAU_FLOOR_WEIGHT = 0.85f
+    private const val MIN_OUTER_TAPER_BASE_MINS = 30f
+    private const val OUTER_TAPER_OFFSET_SLOPE = 0.20f
+    private const val MAX_OUTER_TAPER_FRACTION = 0.65f
     private const val MINUTES_PER_DAY = 24 * 60
 
     fun parseClockMinutesFromIso(iso: String?): Int? {
@@ -331,6 +334,37 @@ object TwilightScheduleResolver {
         )
     }
 
+    /**
+     * C1-smooth plateau-and-taper envelope measured outward from the true sunrise/sunset anchor.
+     *
+     * Holds gently between `1.0f` and [PLATEAU_FLOOR_WEIGHT] through the inner portion of the active
+     * window (expanding with [offsetMinutes] so larger offsets stay clearly visible past sunrise
+     * and ahead of sunset), then tapers smoothly via `smoothstep` to `0f` at the window edge.
+     */
+    private fun plateauTaperFromAnchor(
+        distanceFromAnchor: Float,
+        span: Float,
+        offsetMinutes: Int,
+    ): Float {
+        if (span <= 0.0001f || distanceFromAnchor >= span) return 0f
+        if (distanceFromAnchor <= 0f) return 1f
+
+        val maxTaperByOffset = MIN_OUTER_TAPER_BASE_MINS + offsetMinutes * OUTER_TAPER_OFFSET_SLOPE
+        val taperSpan = minOf(span * MAX_OUTER_TAPER_FRACTION, maxTaperByOffset)
+            .coerceIn(0.0001f, span)
+        val plateauSpan = (span - taperSpan).coerceAtLeast(0f)
+
+        return if (distanceFromAnchor <= plateauSpan) {
+            if (plateauSpan <= 0.0001f) {
+                PLATEAU_FLOOR_WEIGHT
+            } else {
+                1f - (1f - PLATEAU_FLOOR_WEIGHT) * smoothstep(0f, plateauSpan, distanceFromAnchor)
+            }
+        } else {
+            PLATEAU_FLOOR_WEIGHT * (1f - smoothstep(plateauSpan, span, distanceFromAnchor))
+        }
+    }
+
     fun computeWeights(
         currentMinutes: Float,
         sunriseMinutes: Int,
@@ -344,28 +378,42 @@ object TwilightScheduleResolver {
         )
         val sunrise = bounds.sunriseMinutes.toFloat()
         val sunset = bounds.sunsetMinutes.toFloat()
-
-        fun tailCurve(edge0: Float, edge1: Float, x: Float): Float =
-            smoothstep(edge0, edge1, x).pow(0.72f)
+        val safeOffset = bounds.offsetMinutes
 
         return when {
             currentMinutes < bounds.dawnStartMinutes -> TwilightWeights(0f, 0f)
             currentMinutes < sunrise -> TwilightWeights(
-                dawn = tailCurve(bounds.dawnStartMinutes, sunrise, currentMinutes),
+                dawn = plateauTaperFromAnchor(
+                    distanceFromAnchor = sunrise - currentMinutes,
+                    span = sunrise - bounds.dawnStartMinutes,
+                    offsetMinutes = safeOffset,
+                ),
                 dusk = 0f,
             )
             currentMinutes < bounds.dawnEndMinutes -> TwilightWeights(
-                dawn = (1f - smoothstep(sunrise, bounds.dawnEndMinutes, currentMinutes)).pow(0.72f),
+                dawn = plateauTaperFromAnchor(
+                    distanceFromAnchor = currentMinutes - sunrise,
+                    span = bounds.dawnEndMinutes - sunrise,
+                    offsetMinutes = safeOffset,
+                ),
                 dusk = 0f,
             )
             currentMinutes < bounds.duskStartMinutes -> TwilightWeights(0f, 0f)
             currentMinutes < sunset -> TwilightWeights(
                 dawn = 0f,
-                dusk = tailCurve(bounds.duskStartMinutes, sunset, currentMinutes),
+                dusk = plateauTaperFromAnchor(
+                    distanceFromAnchor = sunset - currentMinutes,
+                    span = sunset - bounds.duskStartMinutes,
+                    offsetMinutes = safeOffset,
+                ),
             )
             currentMinutes < bounds.duskEndMinutes -> TwilightWeights(
                 dawn = 0f,
-                dusk = (1f - smoothstep(sunset, bounds.duskEndMinutes, currentMinutes)).pow(0.72f),
+                dusk = plateauTaperFromAnchor(
+                    distanceFromAnchor = currentMinutes - sunset,
+                    span = bounds.duskEndMinutes - sunset,
+                    offsetMinutes = safeOffset,
+                ),
             )
             else -> TwilightWeights(0f, 0f)
         }

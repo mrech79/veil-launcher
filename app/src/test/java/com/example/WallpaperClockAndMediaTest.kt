@@ -1284,4 +1284,48 @@ class WallpaperClockAndMediaTest {
         clearLockTwilight.cloudRimAlpha < clearTwilight.cloudRimAlpha,
     )
   }
+
+  @Test
+  fun `twilight plateau-and-taper envelope holds past sunrise and tapers to zero at bounds`() {
+    val sunrise = 6 * 60 // 06:00
+    val sunset = 19 * 60 // 19:00
+
+    // Offset ±60m: Dawn window 04:30..07:45 (105m after sunrise)
+    val bounds60 = TwilightScheduleResolver.computeWindowBounds(sunrise, sunset, offsetMinutes = 60)
+    assertEquals(0f, TwilightScheduleResolver.computeWeights(bounds60.dawnStartMinutes, sunrise, sunset, 60).dawn, 1e-4f)
+    assertEquals(1f, TwilightScheduleResolver.computeWeights(sunrise.toFloat(), sunrise, sunset, 60).dawn, 1e-4f)
+    assertTrue(
+      "Dawn at +60m past sunrise should stay on the plateau (>= 0.85f)",
+      TwilightScheduleResolver.computeWeights(sunrise + 60f, sunrise, sunset, 60).dawn >=
+        TwilightScheduleResolver.PLATEAU_FLOOR_WEIGHT,
+    )
+    val post75 = TwilightScheduleResolver.computeWeights(sunrise + 75f, sunrise, sunset, 60).dawn
+    assertTrue("Dawn at +75m past sunrise ($post75) should remain clearly visible mid-taper", post75 in 0.55f..0.84f)
+    assertEquals(0f, TwilightScheduleResolver.computeWeights(bounds60.dawnEndMinutes, sunrise, sunset, 60).dawn, 1e-4f)
+
+    // Offset ±120m: Dawn window 03:30..08:45 (165m after sunrise)
+    val bounds120 = TwilightScheduleResolver.computeWindowBounds(sunrise, sunset, offsetMinutes = 120)
+    assertTrue(
+      "Dawn at +110m past sunrise with ±120m should stay on the plateau (>= 0.85f)",
+      TwilightScheduleResolver.computeWeights(sunrise + 110f, sunrise, sunset, 120).dawn >=
+        TwilightScheduleResolver.PLATEAU_FLOOR_WEIGHT,
+    )
+    val duskPre110 = TwilightScheduleResolver.computeWeights(sunset - 110f, sunrise, sunset, 120).dusk
+    assertTrue(
+      "Dusk at -110m before sunset with ±120m ($duskPre110) should stay on the plateau",
+      duskPre110 >= TwilightScheduleResolver.PLATEAU_FLOOR_WEIGHT,
+    )
+    assertEquals(1f, TwilightScheduleResolver.computeWeights(sunset.toFloat(), sunrise, sunset, 120).dusk, 1e-4f)
+    assertEquals(0f, TwilightScheduleResolver.computeWeights(bounds120.duskStartMinutes, sunrise, sunset, 120).dusk, 1e-4f)
+    assertEquals(0f, TwilightScheduleResolver.computeWeights(bounds120.duskEndMinutes, sunrise, sunset, 120).dusk, 1e-4f)
+
+    // Monotonicity on post-sunrise Dawn tail (0..165m past sunrise)
+    var prev = 1.0f
+    for (m in 0..165 step 5) {
+      val w = TwilightScheduleResolver.computeWeights((sunrise + m).toFloat(), sunrise, sunset, 120).dawn
+      assertTrue("Expected non-increasing weight at +${m}m (prev=$prev, cur=$w)", w <= prev + 1e-5f)
+      prev = w
+    }
+    assertEquals(0f, prev, 1e-4f)
+  }
 }
