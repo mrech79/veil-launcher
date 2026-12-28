@@ -3,15 +3,18 @@ package com.example.service
 import android.app.Activity
 import android.app.AutomaticZenRule
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.service.notification.Condition
 import android.view.inputmethod.InputMethodManager
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.GameModeDefaults
@@ -29,8 +32,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Singleton manager that detects foreground games (via system game flags or user-configured
- * extra packages), enforces a 75-second exit cooldown (ignoring SystemUI and IME popups),
- * and toggles a "Veil Game Mode" [AutomaticZenRule] without calling `setInterruptionFilter()`.
+ * extra packages), enforces a 75-second exit cooldown for normal app switches (ignoring SystemUI
+ * and IME popups), resets immediately on [Intent.ACTION_SCREEN_OFF] via a dynamically registered
+ * [BroadcastReceiver], and toggles a "Veil Game Mode" [AutomaticZenRule] without calling
+ * `setInterruptionFilter()`.
  */
 object GameModeManager {
 
@@ -42,6 +47,7 @@ object GameModeManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stateLock = Any()
+    private val receiverLock = Any()
     private val zenLock = Any()
     private val gameCategoryCache = ConcurrentHashMap<String, Boolean>()
 
@@ -77,6 +83,17 @@ object GameModeManager {
 
     private var cooldownJob: Job? = null
     private var settingsLoadJob: Job? = null
+
+    private var screenOffReceiverRegistered: Boolean = false
+    private var registeredAppContext: Context? = null
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            val targetContext = context?.applicationContext ?: registeredAppContext ?: return
+            resetForScreenOff(targetContext)
+        }
+    }
 
     fun updateSettings(
         context: Context,
@@ -158,6 +175,7 @@ object GameModeManager {
             if (shouldActivateRule) {
                 applyZenRuleStateAsync(appContext, active = true)
             }
+            syncScreenOffReceiver(appContext)
         } else {
             val shouldStartCooldown: Boolean
             synchronized(stateLock) {
@@ -176,6 +194,7 @@ object GameModeManager {
                                 _activeGamePackage.value = null
                             }
                         }
+                        syncScreenOffReceiver(appContext)
                         if (shouldDeactivateAfterDelay) {
                             setZenRuleStateBlocking(appContext, active = false, createIfMissing = false)
                         }
@@ -183,6 +202,30 @@ object GameModeManager {
                 }
             }
         }
+    }
+
+    /**
+     * Immediately resets Game Mode when the screen turns off, cancelling any pending
+     * exit cooldown timer, clearing active state, unregistering the screen-off receiver,
+     * and deactivating the app-owned DND [AutomaticZenRule]. No-op if Game Mode is already
+     * inactive and no cooldown timer is pending.
+     */
+    fun resetForScreenOff(context: Context) {
+        val appContext = context.applicationContext
+        val wasActiveOrPending: Boolean
+        synchronized(stateLock) {
+            wasActiveOrPending = _isGameModeActive.value || _isCoolingDown.value || cooldownJob?.isActive == true
+            cooldownJob?.cancel()
+            cooldownJob = null
+            if (wasActiveOrPending) {
+                _isGameModeActive.value = false
+                _isCoolingDown.value = false
+                _activeGamePackage.value = null
+            }
+        }
+        syncScreenOffReceiver(appContext)
+        if (!wasActiveOrPending) return
+        applyZenRuleStateAsync(appContext, active = false, createIfMissing = false, force = true)
     }
 
     fun forceDeactivate(context: Context) {
@@ -194,7 +237,34 @@ object GameModeManager {
             _isCoolingDown.value = false
             _activeGamePackage.value = null
         }
+        syncScreenOffReceiver(appContext)
         applyZenRuleStateAsync(appContext, active = false, createIfMissing = false, force = true)
+    }
+
+    private fun syncScreenOffReceiver(appContext: Context) {
+        synchronized(receiverLock) {
+            val shouldListen = synchronized(stateLock) {
+                _isGameModeActive.value || _isCoolingDown.value || cooldownJob?.isActive == true
+            }
+            if (shouldListen && !screenOffReceiverRegistered) {
+                val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+                runCatching {
+                    ContextCompat.registerReceiver(
+                        appContext,
+                        screenOffReceiver,
+                        filter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED,
+                    )
+                    registeredAppContext = appContext
+                    screenOffReceiverRegistered = true
+                }
+            } else if (!shouldListen && screenOffReceiverRegistered) {
+                val target = registeredAppContext ?: appContext
+                screenOffReceiverRegistered = false
+                registeredAppContext = null
+                runCatching { target.unregisterReceiver(screenOffReceiver) }
+            }
+        }
     }
 
     fun ensureRuleExists(context: Context, preferredRuleId: String? = null): String? {

@@ -170,7 +170,6 @@ class EdgePanelOverlayService :
             if (isStopping) return
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    GameModeManager.forceDeactivate(this@EdgePanelOverlayService)
                     pauseForScreenOff()
                 }
                 Intent.ACTION_SCREEN_ON -> resumeForInteractiveScreen()
