@@ -69,6 +69,7 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
+import com.example.ui.theme.veilFocusGuard
 
 internal fun bedtimeSpotifySlotLabelRes(slot: BedtimeSpotifySwipeSlot): Int = when (slot) {
     BedtimeSpotifySwipeSlot.TAP -> R.string.settings_cross_pad_tap
@@ -368,6 +369,7 @@ fun BedtimeSpotifySettingsDialog(
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .veilFocusGuard(scrollKey = nameInput)
                         .testTag("bedtime_spotify_name_input"),
                 )
 
@@ -389,6 +391,10 @@ fun BedtimeSpotifySettingsDialog(
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .veilFocusGuard(
+                            extraBottomClearance = 28.dp,
+                            scrollKey = urlInput,
+                        )
                         .testTag("bedtime_spotify_url_input"),
                 )
 
@@ -687,6 +693,7 @@ fun BedtimeSpotifySlotEditorDialog(
                 colors = fieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .veilFocusGuard(scrollKey = nameInput)
                     .testTag("bedtime_spotify_slot_name_input"),
             )
 
@@ -708,6 +715,10 @@ fun BedtimeSpotifySlotEditorDialog(
                 colors = fieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .veilFocusGuard(
+                        extraBottomClearance = 28.dp,
+                        scrollKey = urlInput,
+                    )
                     .testTag("bedtime_spotify_slot_url_input"),
             )
 

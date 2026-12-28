@@ -62,6 +62,7 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilFocusGuard
 
 @Composable
 fun SelectedContactsPickerDialog(
@@ -170,6 +171,7 @@ fun SelectedContactsPickerDialog(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .veilFocusGuard(scrollKey = search)
                 .testTag("contacts_picker_search"),
         )
 
@@ -413,6 +415,7 @@ fun SingleContactPickerDialog(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .veilFocusGuard(scrollKey = search)
                     .testTag("single_contact_picker_search"),
             )
 

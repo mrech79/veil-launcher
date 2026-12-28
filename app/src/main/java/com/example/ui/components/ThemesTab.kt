@@ -65,6 +65,7 @@ import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.VeilThemeSpec
 import com.example.ui.theme.resolveEffectiveSurfaceSpec
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilFocusGuard
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -843,6 +844,7 @@ private fun SaveCustomThemeVeilDialog(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .veilFocusGuard(scrollKey = nameText)
                 .testTag("theme_save_name_input"),
         )
         Spacer(modifier = Modifier.height(16.dp))

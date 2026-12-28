@@ -131,6 +131,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveActiveVeilTheme
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilFocusGuard
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -2459,6 +2460,7 @@ private fun RenameAppDialog(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .veilFocusGuard(scrollKey = text)
                 .testTag("rename_app_input"),
         )
         Spacer(modifier = Modifier.height(16.dp))

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -101,6 +100,7 @@ import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.veilFocusGuard
 import java.util.UUID
 
 @Composable
@@ -209,7 +209,6 @@ fun FolderEditorDialog(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 760.dp)
-            .imePadding()
             .testTag("folder_editor_dialog"),
     ) {
         val contentColor = LocalContentColor.current
@@ -255,6 +254,7 @@ fun FolderEditorDialog(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .veilFocusGuard(scrollKey = name)
                         .testTag("folder_name_input"),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1283,6 +1283,7 @@ private fun QuickSlotAppPickerDialog(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .veilFocusGuard(scrollKey = query)
                 .testTag("folder_quick_slot_app_search"),
         )
         Spacer(modifier = Modifier.height(10.dp))

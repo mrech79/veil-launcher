@@ -132,6 +132,7 @@ import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilGlassItemPill
 import com.example.ui.theme.veilGlassSmokeSurface
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilFocusGuard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -994,6 +995,7 @@ fun QuickReplyContactBubblesOverlay(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .focusRequester(inputFocusRequester)
+                                                .veilFocusGuard(scrollKey = textFieldState.text.length)
                                                 .testTag("quick_reply_input_${activeBubble.threadId}"),
                                             decorator = { innerTextField ->
                                                 Box(

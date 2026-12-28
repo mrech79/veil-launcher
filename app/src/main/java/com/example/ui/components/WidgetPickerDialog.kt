@@ -63,6 +63,7 @@ import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilFocusGuard
 
 private data class AppWidgetGroup(
     val groupKey: String,
@@ -211,6 +212,7 @@ fun WidgetPickerDialog(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .veilFocusGuard(scrollKey = search)
                 .testTag("widget_picker_search_input"),
         )
 

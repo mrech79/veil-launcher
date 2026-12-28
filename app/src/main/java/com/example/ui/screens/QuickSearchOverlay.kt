@@ -35,8 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -121,6 +119,8 @@ import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilFocusGuard
+import com.example.ui.theme.veilImeContainerPadding
 import kotlinx.coroutines.delay
 
 /**
@@ -508,8 +508,7 @@ fun QuickSearchOverlay(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top),
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .veilImeContainerPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -777,6 +776,7 @@ fun QuickSearchOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(searchFocusRequester)
+                                .veilFocusGuard(scrollKey = searchFieldValue.text)
                                 .testTag("quick_search_input"),
                         )
                     }

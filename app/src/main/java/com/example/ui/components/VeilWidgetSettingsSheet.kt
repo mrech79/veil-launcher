@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -97,6 +96,7 @@ import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilImeContainerPadding
 import kotlin.math.roundToInt
 
 private data class ResolvedWidgetStyleState(
@@ -483,7 +483,7 @@ fun VeilWidgetSettingsSheet(
             Box(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .veilImeContainerPadding()
                     .padding(vertical = 12.dp)
                     .fillMaxWidth(0.93f)
                     .widthIn(max = 560.dp)

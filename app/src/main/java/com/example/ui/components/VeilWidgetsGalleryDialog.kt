@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,6 +118,7 @@ import com.example.ui.theme.findDialogWindow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilImeContainerPadding
 import kotlin.math.roundToInt
 
 private val PreviewCardInkPrimary = Color(0xFFF6F9FE)
@@ -429,7 +429,7 @@ fun VeilWidgetsGalleryDialog(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
-                    .navigationBarsPadding()
+                    .veilImeContainerPadding()
                     .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp)
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)

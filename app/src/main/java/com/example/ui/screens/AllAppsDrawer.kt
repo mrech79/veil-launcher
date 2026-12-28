@@ -43,8 +43,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -175,6 +173,8 @@ import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.toMenuBorderStroke
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilFocusGuard
+import com.example.ui.theme.veilImeContainerPadding
 import kotlinx.coroutines.delay
 
 @Composable
@@ -544,8 +544,7 @@ fun AllAppsDrawer(
                         wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
                         isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .veilImeContainerPadding()
                     .testTag("drawer_container_surface"),
             ) {
                 Column(
@@ -751,6 +750,7 @@ fun AllAppsDrawer(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .focusRequester(searchFocusRequester)
+                                            .veilFocusGuard(scrollKey = searchFieldValue.text)
                                             .testTag("drawer_search_input"),
                                     )
                                 }

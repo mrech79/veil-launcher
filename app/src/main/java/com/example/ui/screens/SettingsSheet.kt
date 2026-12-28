@@ -50,8 +50,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -227,6 +225,8 @@ import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
+import com.example.ui.theme.veilFocusGuard
+import com.example.ui.theme.veilImeContainerPadding
 import kotlin.math.roundToInt
 
 private sealed interface SettingsSubDialog {
@@ -1152,10 +1152,9 @@ fun SettingsBottomSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .veilImeContainerPadding()
                             .nestedScroll(swipeUpAtBottomConnection)
                             .verticalScroll(rememberScrollState())
-                            .navigationBarsPadding()
-                            .imePadding()
                             .padding(horizontal = 20.dp)
                             .padding(bottom = 16.dp),
                     ) {
@@ -1239,6 +1238,7 @@ fun SettingsBottomSheet(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .veilFocusGuard(scrollKey = searchQuery)
                     .testTag("settings_search_input"),
             )
 
@@ -2184,6 +2184,7 @@ fun SettingsBottomSheet(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .veilFocusGuard(scrollKey = placesKeyInput)
                                             .onFocusChanged { focusState ->
                                                 if (wasPlacesKeyFocused && !focusState.isFocused) {
                                                     commitPlacesKey()
@@ -3776,6 +3777,7 @@ internal fun UnifiedColorScaleControl(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
+                    .veilFocusGuard(scrollKey = hexInput)
                     .onFocusChanged { focusState ->
                         isHexFocused = focusState.isFocused
                         if (!focusState.isFocused && isIncompleteHex) {
@@ -4061,7 +4063,6 @@ fun MultiAppPickerDialog(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 680.dp)
-            .imePadding()
             .testTag("multi_app_picker_dialog"),
     ) {
                 val contentColor = LocalContentColor.current
@@ -5107,7 +5108,9 @@ fun IconPackDrawablePickerDialog(
                             unfocusedPlaceholderColor = mutedColor,
                             cursorColor = accentColor,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .veilFocusGuard(scrollKey = search),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -5211,6 +5214,8 @@ internal fun PickerSearchField(
             unfocusedPlaceholderColor = mutedColor,
             cursorColor = accentColor,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .veilFocusGuard(scrollKey = value),
     )
 }
