@@ -3354,6 +3354,24 @@ class LauncherViewModel(
         }
     }
 
+    fun cyclePreviewLightMode() {
+        viewModelScope.launch {
+            val prefs = sharedPreferencesFlow.first()
+            val nextMode = com.example.model.DynamicPreviewLightMode.next(
+                prefs.wallpaperHubState.previewLightMode,
+            )
+            val updatedHub = prefs.wallpaperHubState.copy(previewLightMode = nextMode)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = prefs.homeWallpaperSpec,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
     fun togglePendingWallpaperFitMode() {
         interactionStateFlow.update { state ->
             val draft = state.pendingWallpaperDraft ?: return@update state

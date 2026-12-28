@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.model.DynamicPreviewLightMode
 import com.example.model.TwilightScheduleResolver
 import kotlin.math.PI
 import kotlin.math.exp
@@ -613,6 +614,7 @@ fun RainStormBehindGlassCanvas(
     sunriseMinutes: Int = TwilightScheduleResolver.DEFAULT_SUNRISE_MINUTES,
     sunsetMinutes: Int = TwilightScheduleResolver.DEFAULT_SUNSET_MINUTES,
     twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
+    previewLightMode: String = DynamicPreviewLightMode.AUTO,
     isLockScreen: Boolean = false,
 ) {
     val clampedRain = rainIntensity.coerceIn(0f, 1f)
@@ -645,11 +647,15 @@ fun RainStormBehindGlassCanvas(
         }
         val cloudFlash = clockState.cloudFlashState.floatValue
         val dropletFlash = clockState.dropletFlashState.floatValue
-        val (dawnWeight, duskWeight) = clockState.twilightRenderer.sampleLiveWeights(
-            sunriseMinutes = sunriseMinutes,
-            sunsetMinutes = sunsetMinutes,
-            offsetMinutes = twilightOffsetMinutes,
-        )
+        val (dawnWeight, duskWeight) = when (DynamicPreviewLightMode.sanitize(previewLightMode)) {
+            DynamicPreviewLightMode.DAWN -> 1f to 0f
+            DynamicPreviewLightMode.DUSK -> 0f to 1f
+            else -> clockState.twilightRenderer.sampleLiveWeights(
+                sunriseMinutes = sunriseMinutes,
+                sunsetMinutes = sunsetMinutes,
+                offsetMinutes = twilightOffsetMinutes,
+            )
+        }
         val twilightState = TwilightAtmosphereRules.resolveState(
             dawnWeight = dawnWeight,
             duskWeight = duskWeight,

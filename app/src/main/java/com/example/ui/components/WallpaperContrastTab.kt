@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.DynamicPreviewLightMode
 import com.example.model.DynamicPreviewWeatherMode
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
@@ -186,6 +187,7 @@ internal fun WallpaperOverviewBody(
     onToggleDynamicWeatherEffects: (Boolean) -> Unit,
     onSetTwilightOffsetMinutes: (Int) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
+    onCyclePreviewLight: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
     onPickDirectHome: () -> Unit = {},
     onPickDirectLock: () -> Unit = {},
@@ -424,6 +426,7 @@ internal fun WallpaperOverviewBody(
             useStaticVideoPreview = forceStaticVideoPreviews || !dynamicWeatherEffectsEnabled || weatherPreviewSharesActiveVideo,
             onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
             onCyclePreviewWeather = onCyclePreviewWeather,
+            onCyclePreviewLight = onCyclePreviewLight,
             onRequestWeatherPermission = onRequestWeatherPermission,
         )
 
@@ -1065,6 +1068,7 @@ private fun DynamicWeatherEffectsCard(
     useStaticVideoPreview: Boolean = false,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit,
     onCyclePreviewWeather: () -> Unit,
+    onCyclePreviewLight: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
 ) {
     val usesVideoSurface = previewBackdropSpec.usesLiveVideoSurface() && !useStaticVideoPreview
@@ -1156,9 +1160,20 @@ private fun DynamicWeatherEffectsCard(
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 val activePreviewLabel = DynamicPreviewWeatherMode.label(hubState.previewWeatherMode)
+                val safePreviewLightMode = DynamicPreviewLightMode.sanitize(hubState.previewLightMode)
+                val isPreviewLightOverride = safePreviewLightMode != DynamicPreviewLightMode.AUTO
+                val activePreviewLightLabel = DynamicPreviewLightMode.label(safePreviewLightMode)
                 val liveStatusText = when {
-                    isPreviewOverride ->
-                        "Previewing $activePreviewLabel • ${hubState.activeSourceSummary()}"
+                    isPreviewOverride || isPreviewLightOverride -> {
+                        val previewSummary = buildString {
+                            append(activePreviewLabel)
+                            if (isPreviewLightOverride) {
+                                append(" • ")
+                                append(activePreviewLightLabel)
+                            }
+                        }
+                        "Previewing $previewSummary • ${hubState.activeSourceSummary()}"
+                    }
                     weatherState is WeatherState.Loaded -> {
                         val tempText = formatCompactDegree(
                             tempC = weatherState.temperatureC,
@@ -1290,6 +1305,7 @@ private fun DynamicWeatherEffectsCard(
                                         sunriseMinutes = previewSunriseMinutes,
                                         sunsetMinutes = previewSunsetMinutes,
                                         twilightOffsetMinutes = hubState.twilightOffsetMinutes,
+                                        previewLightMode = safePreviewLightMode,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -1304,6 +1320,7 @@ private fun DynamicWeatherEffectsCard(
                                 cachedSunriseMinutes = hubState.cachedSunriseMinutes,
                                 cachedSunsetMinutes = hubState.cachedSunsetMinutes,
                                 twilightOffsetMinutes = hubState.twilightOffsetMinutes,
+                                previewLightMode = safePreviewLightMode,
                                 isPreviewOverride = isPreviewOverride,
                                 topLuminance = previewTopLuminance,
                                 overallWallpaperBrightness = previewOverallBrightness,
@@ -1353,6 +1370,35 @@ private fun DynamicWeatherEffectsCard(
                                     text = stringResource(
                                         R.string.wallpaper_preview_weather_prefix,
                                         activePreviewLabel,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            VeilPillButton(
+                                onClick = onCyclePreviewLight,
+                                enabled = !isBusy,
+                                selected = isPreviewLightOverride,
+                                tier = VeilSurfaceTier.SUBTLE,
+                                wallpaperLuminance = wallpaperLuminance,
+                                isAdaptiveNightActive = isAdaptiveNightActive,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wallpaper_preview_light_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.wallpaper_preview_light_prefix,
+                                        activePreviewLightLabel,
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
@@ -1886,6 +1932,7 @@ private fun WallpaperSlotPreviewCard(
                                 sunriseMinutes = cardSunriseMinutes,
                                 sunsetMinutes = cardSunsetMinutes,
                                 twilightOffsetMinutes = hubState.twilightOffsetMinutes,
+                                previewLightMode = hubState.previewLightMode,
                                 isLockScreen = isLockScreen,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1904,6 +1951,7 @@ private fun WallpaperSlotPreviewCard(
                         cachedSunriseMinutes = hubState.cachedSunriseMinutes,
                         cachedSunsetMinutes = hubState.cachedSunsetMinutes,
                         twilightOffsetMinutes = hubState.twilightOffsetMinutes,
+                        previewLightMode = hubState.previewLightMode,
                         isPreviewOverride = weatherOverlayIsPreviewOverride,
                         isLockScreen = isLockScreen,
                         topLuminance = cardTopLuminance,

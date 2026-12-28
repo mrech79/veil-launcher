@@ -493,7 +493,7 @@ object TopLuminanceWeatherRules {
             overcastTintBrightness = skyBright,
             fogOpacityScale = lerp(0.84f, 1.00f, skyBright),
             fogTintBrightness = lerp(0.88f, 1.00f, skyBright),
-            duskOpacityScale = lerp(0.56f, 1.00f, skyBright),
+            duskOpacityScale = lerp(0.76f, 1.00f, skyBright),
             generalSkyTintScale = lerp(0.52f, 1.00f, skyBright),
         )
     }
@@ -810,45 +810,6 @@ object TopLuminanceWeatherRules {
                     isWisp = isWisp,
                     densityRank = densityRank,
                     bobPeriodSec = 9.5 + rng.nextDouble() * 8.5,
-                    bobPhase = rng.nextDouble() * 2.0 * PI,
-                    lobes = lobes,
-                ),
-            )
-        }
-    }
-
-    /**
-     * Generates subtle, varied-scale twilight cloud wisps for Dusk (replacing rigid oval rows).
-     */
-    fun buildOrganicDuskWisps(seed: Int): List<OrganicCloudSpec> = buildList {
-        val rng = Random(seed)
-        val count = 9
-        val goldenRatio = 0.61803398875f
-        for (idx in 0 until count) {
-            val yFrac = ((idx * goldenRatio + 0.19f + rng.nextFloat() * 0.10f) % 1f)
-            val yNorm = 0.06f + yFrac * 0.30f
-            val isWisp = idx % 2 == 0
-            val widthNorm = if (isWisp) 0.24f + rng.nextFloat() * 0.16f else 0.16f + rng.nextFloat() * 0.12f
-            val heightNorm = if (isWisp) 0.028f + rng.nextFloat() * 0.018f else 0.040f + rng.nextFloat() * 0.024f
-            val asymmetry = (rng.nextFloat() - 0.5f) * 0.20f
-            val lobes = listOf(
-                OrganicCloudLobe(-0.38f, 0.06f, 0.56f, 0.54f, 0.78f),
-                OrganicCloudLobe(0.05f + asymmetry * 0.5f, -0.04f, 0.72f, 0.66f, 0.92f),
-                OrganicCloudLobe(0.40f, 0.08f, 0.50f, 0.50f, 0.72f),
-            )
-            add(
-                OrganicCloudSpec(
-                    phaseX = ((idx / count.toDouble()) + rng.nextDouble() * 0.12) % 1.0,
-                    speedX = 0.007 + rng.nextDouble() * 0.009,
-                    yNorm = yNorm,
-                    widthNorm = widthNorm,
-                    heightNorm = heightNorm,
-                    alpha = 0.24f + rng.nextFloat() * 0.14f,
-                    angleDeg = (rng.nextFloat() - 0.5f) * 9f,
-                    layerIndex = idx % 3,
-                    isWisp = isWisp,
-                    densityRank = (idx.toFloat() / count.toFloat()) * 0.80f,
-                    bobPeriodSec = 11.0 + rng.nextDouble() * 8.0,
                     bobPhase = rng.nextDouble() * 2.0 * PI,
                     lobes = lobes,
                 ),

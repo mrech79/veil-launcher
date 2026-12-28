@@ -43,12 +43,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import com.example.model.DynamicPreviewLightMode
 import com.example.model.TwilightScheduleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
 import com.example.wallpaper.FallingRainLayerRenderer
 import com.example.wallpaper.GlassPaneRainFallback
-import com.example.wallpaper.OrganicCloudSpec
 import com.example.wallpaper.StormLightningEngine
 import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.StormNightAttenuation
@@ -80,7 +80,6 @@ enum class WeatherVisualProfile {
     FOG,
     LIGHT_RAIN,
     HEAVY_STORM,
-    DUSK_DAWN,
     CLEAR_NIGHT,
 }
 
@@ -123,7 +122,6 @@ fun twilightAttenuationForProfile(profile: WeatherVisualProfile): Float = when (
     -> TwilightAtmosphereRules.ATTENUATION_RAIN_STORM
     WeatherVisualProfile.CLEAR_SUN,
     WeatherVisualProfile.CLEAR_NIGHT,
-    WeatherVisualProfile.DUSK_DAWN,
     -> TwilightAtmosphereRules.ATTENUATION_CLEAR
 }
 
@@ -186,7 +184,6 @@ fun resolveWeatherVisualProfile(
     com.example.model.DynamicPreviewWeatherMode.FOG -> WeatherVisualProfile.FOG
     com.example.model.DynamicPreviewWeatherMode.RAIN -> WeatherVisualProfile.LIGHT_RAIN
     com.example.model.DynamicPreviewWeatherMode.STORM -> WeatherVisualProfile.HEAVY_STORM
-    com.example.model.DynamicPreviewWeatherMode.DUSK_DAWN -> WeatherVisualProfile.DUSK_DAWN
     com.example.model.DynamicPreviewWeatherMode.NIGHT -> WeatherVisualProfile.CLEAR_NIGHT
     else -> mapWeatherToProfile(
         wmoCode = wmoCode,
@@ -218,6 +215,7 @@ fun DynamicWeatherOverlay(
     cachedSunriseMinutes: Int? = null,
     cachedSunsetMinutes: Int? = null,
     twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
+    previewLightMode: String = DynamicPreviewLightMode.AUTO,
     isPreviewOverride: Boolean = false,
     isLockScreen: Boolean = false,
     topLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
@@ -317,17 +315,31 @@ fun DynamicWeatherOverlay(
             cachedSunsetMinutes = cachedSunsetMinutes,
             twilightOffsetMinutes = twilightOffsetMinutes,
         )
-        // Always keep clock-driven dawn/dusk weights active regardless of weather preview mode;
-        // preview overrides only pin day/night sun/star phase (or full dusk for Dusk/Dawn preview).
-        val timeWeights = if (isPreviewOverride) {
-            TimeOfDayWeights(
-                day = 1f,
+        // Time-of-day Dawn/Dusk lighting is strictly decoupled from weather states:
+        // AUTO uses live sun times + offset; Dawn/Dusk pin lighting for preview alongside any weather.
+        val timeWeights = when (DynamicPreviewLightMode.sanitize(previewLightMode)) {
+            DynamicPreviewLightMode.DAWN -> TimeOfDayWeights(
+                day = if (isPreviewOverride) 1f else liveWeights.day,
                 night = 0f,
-                sunrise = liveWeights.sunrise,
-                sunset = liveWeights.sunset,
+                sunrise = 1f,
+                sunset = 0f,
             )
-        } else {
-            liveWeights
+            DynamicPreviewLightMode.DUSK -> TimeOfDayWeights(
+                day = if (isPreviewOverride) 1f else liveWeights.day,
+                night = 0f,
+                sunrise = 0f,
+                sunset = 1f,
+            )
+            else -> if (isPreviewOverride) {
+                TimeOfDayWeights(
+                    day = 1f,
+                    night = 0f,
+                    sunrise = liveWeights.sunrise,
+                    sunset = liveWeights.sunset,
+                )
+            } else {
+                liveWeights
+            }
         }
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
@@ -340,7 +352,6 @@ fun DynamicWeatherOverlay(
                 profile = outgoing,
                 masterAlpha = outgoingAlpha,
                 timeWeights = timeWeights,
-                isPreviewOverride = isPreviewOverride,
                 isLockScreen = isLockScreen,
                 weatherProfile = weatherProfile,
             )
@@ -352,7 +363,6 @@ fun DynamicWeatherOverlay(
                 profile = activeProfile,
                 masterAlpha = activeAlpha,
                 timeWeights = timeWeights,
-                isPreviewOverride = isPreviewOverride,
                 isLockScreen = isLockScreen,
                 weatherProfile = weatherProfile,
             )
@@ -430,16 +440,13 @@ private fun resolveProfileTwilightState(
     profile: WeatherVisualProfile,
     masterAlpha: Float,
     timeWeights: TimeOfDayWeights,
-    isPreviewOverride: Boolean,
     isLockScreen: Boolean,
     weatherProfile: TopLuminanceWeatherProfile,
 ): TwilightRenderState {
     if (masterAlpha <= 0.001f) return TwilightRenderState.INACTIVE
-    val dawnWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 0f else timeWeights.sunrise
-    val duskWeight = if (profile == WeatherVisualProfile.DUSK_DAWN && isPreviewOverride) 1f else timeWeights.sunset
     return TwilightAtmosphereRules.resolveState(
-        dawnWeight = dawnWeight,
-        duskWeight = duskWeight,
+        dawnWeight = timeWeights.sunrise,
+        duskWeight = timeWeights.sunset,
         weatherAttenuation = twilightAttenuationForProfile(profile),
         weatherProfile = weatherProfile,
         masterAlpha = masterAlpha,
@@ -519,17 +526,6 @@ private fun DrawScope.drawWeatherContentPass(
             twilightState = twilightState,
             res = resources,
         )
-        WeatherVisualProfile.DUSK_DAWN -> {
-            drawDuskDawnWispsAndStars(
-                t = t,
-                twilightState = twilightState,
-                weatherProfile = weatherProfile,
-                res = resources,
-            )
-            if (!isPreviewOverride && timeWeights.night > 0.001f) {
-                drawClearNight(t, masterAlpha * timeWeights.night * 0.65f, resources)
-            }
-        }
         WeatherVisualProfile.CLEAR_NIGHT -> {
             drawClearNight(t, masterAlpha, resources)
         }
@@ -950,91 +946,6 @@ private fun DrawScope.drawPreStormOvercast(
     }
 }
 
-private fun DrawScope.drawDuskDawnWispsAndStars(
-    t: Double,
-    twilightState: TwilightRenderState,
-    weatherProfile: TopLuminanceWeatherProfile,
-    res: WeatherOverlayResources,
-) {
-    val w = size.width
-    val h = size.height
-    val effectiveAlpha = twilightState.skyGlowAlpha
-    if (effectiveAlpha <= 0.001f) return
-
-    drawIntoCanvas { canvas ->
-        val native = canvas.nativeCanvas
-
-        // Subtle early twilight stars high in the deep indigo zenith.
-        val starIntensity = (effectiveAlpha / MAX_DUSK_DAWN_PROGRESSION_ALPHA).coerceIn(0f, 1f)
-        for (i in res.nightStars.indices) {
-            val star = res.nightStars[i]
-            if (star.yNorm > 0.34f) continue
-            val altitudeFade = (1f - star.yNorm / 0.34f).coerceIn(0f, 1f)
-            val twinkle = 0.55f + 0.45f * sin((2.0 * PI * t / star.twinklePeriodSec) + star.phase).toFloat()
-            val starAlpha = star.baseAlpha * 0.44f * altitudeFade * twinkle * starIntensity
-            res.fillPaint.color = COLOR_MOON_MOTE_CORE
-            res.fillPaint.alpha = (starAlpha * 255f).roundToInt().coerceIn(0, 255)
-            native.drawCircle(star.xNorm * w, star.yNorm * h, star.radiusDp.dp.toPx(), res.fillPaint)
-        }
-
-        // 5. Organic twilight cloud wisps feathered smoothly into the upper sky.
-        val wispOpacityScale = weatherProfile.cloudOpacityScale
-        drawWithCloudFeatherMask(native, w, h, res) {
-            for (i in res.duskWispFormations.indices) {
-                val wisp = res.duskWispFormations[i]
-                val densityWeight = TopLuminanceWeatherRules.computeDensityWeight(
-                    densityRank = wisp.densityRank,
-                    densityScale = weatherProfile.cloudDensityScale,
-                )
-                if (densityWeight <= 0.01f) continue
-
-                val baseRx = w * wisp.widthNorm
-                val baseRy = h * wisp.heightNorm
-                val spanX = w + baseRx * 2.4f
-                val uX = wrap01(wisp.phaseX + wisp.speedX * t)
-                val cx = -baseRx * 1.2f + uX * spanX
-                val undulateY = sin((2.0 * PI * t / wisp.bobPeriodSec) + wisp.bobPhase).toFloat() * h * 0.006f
-                val maxCenterY = (h * SKY_CLOUD_MAX_Y_NORM - baseRy * 1.15f).coerceAtLeast(0f)
-                val cy = (h * wisp.yNorm + undulateY).coerceAtMost(maxCenterY)
-                val wispAlpha = wisp.alpha * densityWeight * wispOpacityScale * effectiveAlpha
-                val shaderIdx = wisp.layerIndex.coerceIn(0, res.duskCloudTopShaders.lastIndex)
-
-                for (j in wisp.lobes.indices) {
-                    val lobe = wisp.lobes[j]
-                    val lx = cx + baseRx * lobe.dxNorm
-                    val ly = cy + baseRy * lobe.dyNorm
-                    val lrx = baseRx * lobe.rxScale
-                    val lry = baseRy * lobe.ryScale
-                    drawRadialEllipse(
-                        nativeCanvas = native,
-                        cx = lx,
-                        cy = ly + lry * 0.24f,
-                        rx = lrx * 0.94f,
-                        ry = lry * 0.68f,
-                        angleDeg = wisp.angleDeg + lobe.angleOffsetDeg,
-                        shader = res.duskCloudUndersideShaders[shaderIdx],
-                        paint = res.shaderPaint,
-                        matrix = res.matrix,
-                        alpha = (wispAlpha * lobe.alphaScale * 0.56f).coerceAtMost(0.20f),
-                    )
-                    drawRadialEllipse(
-                        nativeCanvas = native,
-                        cx = lx,
-                        cy = ly - lry * 0.08f,
-                        rx = lrx,
-                        ry = lry * 0.84f,
-                        angleDeg = wisp.angleDeg + lobe.angleOffsetDeg,
-                        shader = res.duskCloudTopShaders[shaderIdx],
-                        paint = res.shaderPaint,
-                        matrix = res.matrix,
-                        alpha = (wispAlpha * lobe.alphaScale * 0.62f).coerceAtMost(0.24f),
-                    )
-                }
-            }
-        }
-    }
-}
-
 private fun DrawScope.drawClearNight(
     t: Double,
     masterAlpha: Float,
@@ -1230,27 +1141,6 @@ private inline fun drawWithHorizonFadeMask(
         res.matrix.setScale(1f, height)
         res.horizonMaskShader.setLocalMatrix(res.matrix)
         res.horizonMaskPaint.shader = res.horizonMaskShader
-        nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
-    } finally {
-        nativeCanvas.restoreToCount(saveCount)
-    }
-}
-
-private inline fun drawWithCloudFeatherMask(
-    nativeCanvas: android.graphics.Canvas,
-    width: Float,
-    height: Float,
-    res: WeatherOverlayResources,
-    drawContent: () -> Unit,
-) {
-    val maskBottom = (height * TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END).coerceAtLeast(1f)
-    val saveCount = nativeCanvas.saveLayer(0f, 0f, width, maskBottom, null)
-    try {
-        drawContent()
-        res.matrix.reset()
-        res.matrix.setScale(1f, height)
-        res.cloudFeatherMaskShader.setLocalMatrix(res.matrix)
-        res.horizonMaskPaint.shader = res.cloudFeatherMaskShader
         nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
     } finally {
         nativeCanvas.restoreToCount(saveCount)
@@ -1563,27 +1453,6 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    val cloudFeatherMaskShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        intArrayOf(
-            0xFFFFFFFF.toInt(),
-            0xFFFFFFFF.toInt(),
-            0xCCFFFFFF.toInt(),
-            0x78FFFFFF,
-            0x28FFFFFF,
-            0x00FFFFFF,
-        ),
-        floatArrayOf(
-            0f,
-            TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_START,
-            0.28f,
-            0.34f,
-            0.385f,
-            TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END,
-        ),
-        Shader.TileMode.CLAMP,
-    )
-
     val horizonMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         isDither = true
@@ -1664,18 +1533,6 @@ private class WeatherOverlayResources {
     val glassPaneRainFallback = GlassPaneRainFallback()
     val stormLightningEngine = StormLightningEngine()
     val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
-
-    val duskCloudTopShaders = arrayOf(
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF333852.toInt()),
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF282D45.toInt()),
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFF1F243A.toInt()),
-    )
-
-    val duskCloudUndersideShaders = arrayOf(
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFFCFA57E.toInt()),
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFFBF8D6C.toInt()),
-        TopLuminanceWeatherRules.makeFeatheredWispRadial(0xFFAD7A5C.toInt()),
-    )
 
     // CLEAR_NIGHT shaders
     val clearNightWashShader = LinearGradient(
@@ -1872,10 +1729,6 @@ private class WeatherOverlayResources {
             )
         }
     }
-
-    // Organic twilight wisps for Dusk.
-    val duskWispFormations: List<OrganicCloudSpec> =
-        TopLuminanceWeatherRules.buildOrganicDuskWisps(seed = 4813)
 
     // Upper-sky drifting mist banks fading cleanly to 0% by the horizon so lower foreground remains crisp.
     val fogBanks: List<FogBankSpec> = buildList {

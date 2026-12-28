@@ -1346,6 +1346,7 @@ fun HomeScreen(
             cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
         )
         val homeTwilightOffsetMinutes = state.preferences.wallpaperHubState.twilightOffsetMinutes
+        val homePreviewLightMode = state.preferences.wallpaperHubState.previewLightMode
 
         val homeAppliesComposeNightDimming = renderComposeWallpaperBackdrop ||
             (isSystemLiveWallpaperActive && homeSpecKind == WallpaperKind.VIDEO)
@@ -1397,6 +1398,7 @@ fun HomeScreen(
                         sunriseMinutes = homeSunriseMinutes,
                         sunsetMinutes = homeSunsetMinutes,
                         twilightOffsetMinutes = homeTwilightOffsetMinutes,
+                        previewLightMode = homePreviewLightMode,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1414,6 +1416,7 @@ fun HomeScreen(
                 cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
                 cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
                 twilightOffsetMinutes = homeTwilightOffsetMinutes,
+                previewLightMode = homePreviewLightMode,
                 isPreviewOverride = previewMode != DynamicPreviewWeatherMode.AUTO,
                 topLuminance = activeTopLuminance,
                 overallWallpaperBrightness = effectiveOverallBrightness,

@@ -1702,6 +1702,7 @@ class MainActivity : ComponentActivity() {
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
             onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
+            onCyclePreviewLight = viewModel::cyclePreviewLightMode,
             onRequestWeatherPermission = onRequestWeatherPermission,
             onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
             onApplyDraft = { target ->

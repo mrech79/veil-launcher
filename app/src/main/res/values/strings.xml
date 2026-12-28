@@ -422,6 +422,7 @@
     <string name="wallpaper_collection_section_night">Night (%1$d)</string>
     <string name="wallpaper_collection_brightness_badge">%1$d%%</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
+    <string name="wallpaper_preview_light_prefix">Preview Light: %1$s</string>
     <string name="wallpaper_activate_live_title">Enable System Live Wallpaper</string>
     <string name="wallpaper_activate_live_desc">Tap Enable and select \"Home screen and lock screen\" (or \"Home screen\") so your video wallpaper plays across Lock &amp; Home.</string>
     <string name="wallpaper_activate_live_btn">Enable</string>

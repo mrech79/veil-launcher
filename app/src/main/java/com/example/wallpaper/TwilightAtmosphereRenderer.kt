@@ -24,7 +24,7 @@ import kotlin.math.sin
 data class TwilightRenderState(
     val dawnWeight: Float = 0f,
     val duskWeight: Float = 0f,
-    /** Final attenuated alpha for the base-sky backlit horizon gradient (`0f..0.48f`). */
+    /** Final attenuated alpha for the base-sky backlit horizon gradient (`0f..0.62f`). */
     val skyGlowAlpha: Float = 0f,
     /** Final attenuated strength for cloud edge / lower-boundary rim tint (`0f..1f`). */
     val cloudRimAlpha: Float = 0f,
@@ -52,7 +52,7 @@ data class TwilightRenderState(
  * [com.example.ui.components.DynamicWeatherOverlay] and [RainStormBehindGlassCanvas].
  */
 object TwilightAtmosphereRules {
-    const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.48f
+    const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.62f
     const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
 
     /** Weather-based twilight attenuation factors scaling both sky-layer glow and cloud rim tint. */
@@ -169,10 +169,10 @@ class TwilightAtmosphereRenderer {
         0f, 0f, 0f, 1f,
         intArrayOf(
             0x00E8A47C,
-            0x14E8A67C,
-            0x4EF4B47E,
-            0x56F6C28A,
-            0x1CC88A6C,
+            0x2AE8A67C,
+            0x78F4B47E,
+            0x8AF6C28A.toInt(),
+            0x34C88A6C,
             0x00B87C64,
         ),
         floatArrayOf(0f, 0.16f, 0.32f, 0.41f, 0.51f, TwilightAtmosphereRules.HORIZON_BACKLIGHT_FADE_END),
@@ -184,10 +184,10 @@ class TwilightAtmosphereRenderer {
         0f, 0f, 0f, 1f,
         intArrayOf(
             0x00D87C58,
-            0x14D88058,
-            0x50E89054,
-            0x58ECA260,
-            0x1CB86C56,
+            0x2AD88058,
+            0x7AE89054,
+            0x8EECA260.toInt(),
+            0x34B86C56,
             0x009E5E52,
         ),
         floatArrayOf(0f, 0.16f, 0.32f, 0.41f, 0.51f, TwilightAtmosphereRules.HORIZON_BACKLIGHT_FADE_END),
@@ -198,9 +198,9 @@ class TwilightAtmosphereRenderer {
     private val dawnHorizonBloomShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            0x96FFE2AA.toInt(),
-            0x60F2B478,
-            0x22D68E64,
+            0xBCFFE2AA.toInt(),
+            0x84F2B478.toInt(),
+            0x3AD68E64,
             0x00B87A5A,
         ),
         floatArrayOf(0f, 0.34f, 0.68f, 1f),
@@ -211,9 +211,9 @@ class TwilightAtmosphereRenderer {
     private val duskHorizonBloomShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            0x96FFD088.toInt(),
-            0x60E89656,
-            0x22C47052,
+            0xBCFFD088.toInt(),
+            0x84E89656.toInt(),
+            0x3AC47052,
             0x00A45E4C,
         ),
         floatArrayOf(0f, 0.34f, 0.68f, 1f),
@@ -299,7 +299,7 @@ class TwilightAtmosphereRenderer {
                     height = height,
                     drawBottom = maskBottom,
                     shader = dawnHorizonBandShader,
-                    alpha = (dawnAlpha * 0.84f * breath).coerceIn(0f, 1f),
+                    alpha = (dawnAlpha * 0.90f * breath).coerceIn(0f, 1f),
                 )
                 drawRadialEllipse(
                     canvas = canvas,
@@ -309,7 +309,7 @@ class TwilightAtmosphereRenderer {
                     ry = height * 0.24f,
                     angleDeg = -5f,
                     shader = dawnHorizonBloomShader,
-                    alpha = (dawnAlpha * 0.92f * breath).coerceIn(0f, 1f),
+                    alpha = (dawnAlpha * 0.96f * breath).coerceIn(0f, 1f),
                 )
             }
 
@@ -324,7 +324,7 @@ class TwilightAtmosphereRenderer {
                     height = height,
                     drawBottom = maskBottom,
                     shader = duskHorizonBandShader,
-                    alpha = (duskAlpha * 0.84f * breath).coerceIn(0f, 1f),
+                    alpha = (duskAlpha * 0.90f * breath).coerceIn(0f, 1f),
                 )
                 drawRadialEllipse(
                     canvas = canvas,
@@ -334,7 +334,7 @@ class TwilightAtmosphereRenderer {
                     ry = height * 0.24f,
                     angleDeg = 5f,
                     shader = duskHorizonBloomShader,
-                    alpha = (duskAlpha * 0.92f * breath).coerceIn(0f, 1f),
+                    alpha = (duskAlpha * 0.96f * breath).coerceIn(0f, 1f),
                 )
             }
 

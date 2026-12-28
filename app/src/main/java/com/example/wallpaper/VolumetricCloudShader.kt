@@ -223,9 +223,9 @@ object VolumetricCloudShader {
 
             // Per-state minimum coverage floor applied BEFORE vertical fade so lower sky stays crisp:
             // - Cloudy: 0.0 (relies on dual out-of-phase layers to avoid blanketing 100% of the sky).
-            // - Overcast: ~0.27–0.33 continuous semi-translucent base veil modulated subtly by cDeck.
-            // - Storm: ~0.45–0.55 heavier continuous brooding deck.
-            float baseFloor = mix(mix(0.0, 0.30, ov), 0.50, storm);
+            // - Overcast: ~0.20–0.24 continuous semi-translucent base veil modulated subtly by cDeck.
+            // - Storm: ~0.38–0.46 heavier continuous brooding deck.
+            float baseFloor = mix(mix(0.0, 0.22, ov), 0.42, storm);
             float stateFloor = baseFloor * mix(0.90, 1.10, cDeck);
             float envMask = smoothstep(0.0, 0.32, env);
             float density = max(combinedDensity, stateFloor) * envMask;
@@ -363,7 +363,9 @@ object VolumetricCloudShader {
                 mix(0.64, 0.60, lightMix)
             );
 
-            float baseOpacity = mix(mix(cloudyOpacity, overcastOpacity, ov), stormOpacity, storm);
+            // Let backlit dawn/dusk glow breathe slightly through thin cloud gaps while preserving dense crests.
+            float twilightGapTranslucency = 1.0 - (1.0 - smoothstep(0.18, 0.68, density)) * twi * 0.28;
+            float baseOpacity = mix(mix(cloudyOpacity, overcastOpacity, ov), stormOpacity, storm) * twilightGapTranslucency;
 
             // Internal in-cloud sheet lightning glow (Storm only): blooms from WITHIN the cloud
             // canopy and strongly illuminates downward-facing cloud undersides, crevices, and rim

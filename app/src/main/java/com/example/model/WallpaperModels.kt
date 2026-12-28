@@ -5,6 +5,7 @@ import com.squareup.moshi.JsonClass
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 enum class WallpaperTarget {
@@ -66,7 +67,6 @@ object DynamicPreviewWeatherMode {
     const val FOG = "fog"
     const val RAIN = "rain"
     const val STORM = "storm"
-    const val DUSK_DAWN = "dusk_dawn"
     const val NIGHT = "night"
 
     val cycleOrder = listOf(
@@ -77,9 +77,11 @@ object DynamicPreviewWeatherMode {
         FOG,
         RAIN,
         STORM,
-        DUSK_DAWN,
         NIGHT,
     )
+
+    fun sanitize(mode: String): String =
+        if (mode in cycleOrder) mode else AUTO
 
     fun next(current: String): String {
         val idx = cycleOrder.indexOf(current)
@@ -93,8 +95,33 @@ object DynamicPreviewWeatherMode {
         FOG -> "Fog"
         RAIN -> "Rain"
         STORM -> "Storm"
-        DUSK_DAWN -> "Dusk/Dawn"
         NIGHT -> "Clear Night"
+        else -> "Auto"
+    }
+}
+
+object DynamicPreviewLightMode {
+    const val AUTO = "auto"
+    const val DAWN = "dawn"
+    const val DUSK = "dusk"
+
+    val cycleOrder = listOf(
+        AUTO,
+        DAWN,
+        DUSK,
+    )
+
+    fun sanitize(mode: String): String =
+        if (mode in cycleOrder) mode else AUTO
+
+    fun next(current: String): String {
+        val idx = cycleOrder.indexOf(current)
+        return if (idx < 0) DAWN else cycleOrder[(idx + 1) % cycleOrder.size]
+    }
+
+    fun label(mode: String): String = when (mode) {
+        DAWN -> "Dawn"
+        DUSK -> "Dusk"
         else -> "Auto"
     }
 }
@@ -318,24 +345,27 @@ object TwilightScheduleResolver {
         val sunrise = bounds.sunriseMinutes.toFloat()
         val sunset = bounds.sunsetMinutes.toFloat()
 
+        fun tailCurve(edge0: Float, edge1: Float, x: Float): Float =
+            smoothstep(edge0, edge1, x).pow(0.72f)
+
         return when {
             currentMinutes < bounds.dawnStartMinutes -> TwilightWeights(0f, 0f)
             currentMinutes < sunrise -> TwilightWeights(
-                dawn = smoothstep(bounds.dawnStartMinutes, sunrise, currentMinutes),
+                dawn = tailCurve(bounds.dawnStartMinutes, sunrise, currentMinutes),
                 dusk = 0f,
             )
             currentMinutes < bounds.dawnEndMinutes -> TwilightWeights(
-                dawn = 1f - smoothstep(sunrise, bounds.dawnEndMinutes, currentMinutes),
+                dawn = (1f - smoothstep(sunrise, bounds.dawnEndMinutes, currentMinutes)).pow(0.72f),
                 dusk = 0f,
             )
             currentMinutes < bounds.duskStartMinutes -> TwilightWeights(0f, 0f)
             currentMinutes < sunset -> TwilightWeights(
                 dawn = 0f,
-                dusk = smoothstep(bounds.duskStartMinutes, sunset, currentMinutes),
+                dusk = tailCurve(bounds.duskStartMinutes, sunset, currentMinutes),
             )
             currentMinutes < bounds.duskEndMinutes -> TwilightWeights(
                 dawn = 0f,
-                dusk = 1f - smoothstep(sunset, bounds.duskEndMinutes, currentMinutes),
+                dusk = (1f - smoothstep(sunset, bounds.duskEndMinutes, currentMinutes)).pow(0.72f),
             )
             else -> TwilightWeights(0f, 0f)
         }
@@ -437,6 +467,7 @@ data class WallpaperHubState(
     val cachedSunriseMinutes: Int? = null,
     val cachedSunsetMinutes: Int? = null,
     val previewWeatherMode: String = DynamicPreviewWeatherMode.AUTO,
+    val previewLightMode: String = DynamicPreviewLightMode.AUTO,
     val activeVideoPath: String? = null,
     val activeVideoName: String? = null,
     val videoPoolPaths: List<String> = emptyList(),
@@ -656,10 +687,14 @@ data class WallpaperHubState(
         val safePhotoPinned = if (cleanedPhotos.paths.isEmpty()) false else isPhotoPinned
         val safeVideoPinned = if (cleanedVideos.paths.isEmpty() && resolvedActiveVideoPath == null) false else isVideoPinned
         val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(twilightOffsetMinutes)
+        val safePreviewWeather = DynamicPreviewWeatherMode.sanitize(previewWeatherMode)
+        val safePreviewLight = DynamicPreviewLightMode.sanitize(previewLightMode)
         val safePhotoTarget = WallpaperTarget.fromStored(photoShuffleTarget).name
         val safeVideoTarget = WallpaperTarget.fromStored(videoShuffleTarget).name
         val unchanged = safeSource == sourceKind &&
             safeOffset == twilightOffsetMinutes &&
+            safePreviewWeather == previewWeatherMode &&
+            safePreviewLight == previewLightMode &&
             safePhotoTarget == photoShuffleTarget &&
             safeVideoTarget == videoShuffleTarget &&
             !cleanedPhotos.changed &&
@@ -678,6 +713,8 @@ data class WallpaperHubState(
                 photoBrightnessScores = cleanedPhotos.scores,
                 activePhotoIndex = cleanedPhotos.activeIndex,
                 isPhotoPinned = safePhotoPinned,
+                previewWeatherMode = safePreviewWeather,
+                previewLightMode = safePreviewLight,
                 activeVideoPath = resolvedActiveVideoPath,
                 activeVideoName = resolvedActiveVideoName,
                 videoPoolPaths = cleanedVideos.paths,

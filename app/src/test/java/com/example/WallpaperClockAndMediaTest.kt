@@ -679,7 +679,6 @@ class WallpaperClockAndMediaTest {
         DynamicPreviewWeatherMode.FOG,
         DynamicPreviewWeatherMode.RAIN,
         DynamicPreviewWeatherMode.STORM,
-        DynamicPreviewWeatherMode.DUSK_DAWN,
         DynamicPreviewWeatherMode.NIGHT,
         DynamicPreviewWeatherMode.AUTO,
       ),
@@ -731,10 +730,11 @@ class WallpaperClockAndMediaTest {
         nowMs = noonCal.timeInMillis,
       ),
     )
+    // Legacy "dusk_dawn" weather override falls back cleanly to live weather resolution.
     assertEquals(
-      WeatherVisualProfile.DUSK_DAWN,
+      WeatherVisualProfile.CLEAR_SUN,
       resolveWeatherVisualProfile(
-        previewOverrideMode = DynamicPreviewWeatherMode.DUSK_DAWN,
+        previewOverrideMode = "dusk_dawn",
         wmoCode = 0,
         nowMs = noonCal.timeInMillis,
       ),
@@ -755,7 +755,7 @@ class WallpaperClockAndMediaTest {
       photoPoolPaths = listOf("/saved/photo_1.jpg", "/saved/photo_2.jpg"),
       photoPoolNames = listOf("Sunset Ridge", "Misty Pines"),
       activePhotoIndex = 1,
-      previewWeatherMode = DynamicPreviewWeatherMode.DUSK_DAWN,
+      previewWeatherMode = DynamicPreviewWeatherMode.OVERCAST_PRE_STORM,
     )
     repo.setWallpaperHubState(uploadedPhotoHub)
     // Switching source mode to VIDEO or SYSTEM must preserve uploaded photo pool.
