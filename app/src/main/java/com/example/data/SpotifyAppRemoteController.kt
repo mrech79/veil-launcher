@@ -1044,7 +1044,7 @@ class SpotifyAppRemoteController internal constructor(
             allowBrowserFallbackForCurrentFlow = true
             allowNextAuthActivityResultBrowserFallback = true
 
-            val normalizedUri = BedtimeSpotifyDefaults.parsePlaylistUri(spotifyUri) ?: spotifyUri.trim()
+            val normalizedUri = BedtimeSpotifyDefaults.normalizeSpotifyUri(spotifyUri)
             if (normalizedUri.isEmpty()) {
                 showBriefToast(activityContext.getString(R.string.bedtime_spotify_playback_failed))
                 return@runOnMainThread

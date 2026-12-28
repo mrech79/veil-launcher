@@ -2855,7 +2855,8 @@ class LauncherPreferencesRepository(
         setAsDefault: Boolean = false,
     ): SpotifySleepPlaylist? {
         val cleanName = name.trim()
-        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(rawUrlOrUri)
+        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.normalizeSpotifyUri(rawUrlOrUri)
+            .takeIf { it.isNotEmpty() }
             ?: return null
         if (cleanName.isEmpty()) return null
 
@@ -2907,7 +2908,8 @@ class LauncherPreferencesRepository(
     ): SpotifySleepPlaylist? {
         if (slotIndex !in 0 until com.example.model.BedtimeSpotifyDefaults.SLOT_COUNT) return null
         val cleanName = name.trim()
-        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(rawUrlOrUri)
+        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.normalizeSpotifyUri(rawUrlOrUri)
+            .takeIf { it.isNotEmpty() }
             ?: return null
         if (cleanName.isEmpty()) return null
 

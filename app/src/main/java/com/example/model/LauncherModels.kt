@@ -1248,36 +1248,29 @@ object BedtimeSpotifyDefaults {
     const val SLOT_COUNT = 6
     const val MAX_PLAYLISTS = SLOT_COUNT
 
-    private val playlistIdRegex = Regex("^[A-Za-z0-9]{10,40}$")
-    private val openSpotifyPlaylistRegex = Regex(
-        pattern = "(?:https?://)?open\\.spotify\\.com/(?:intl-[A-Za-z-]+/)?playlist/([A-Za-z0-9]+)(?:[/?#].*)?",
-        options = setOf(RegexOption.IGNORE_CASE),
-    )
-    private val spotifyUriRegex = Regex(
-        pattern = "^spotify:(?:user:[^:]+:)?playlist:([A-Za-z0-9]+)$",
+    private val openSpotifyShareRegex = Regex(
+        pattern = "open\\.spotify\\.com/(?:intl-[a-z]{2}/)?(track|album|artist|playlist|show|episode)/([A-Za-z0-9]+)",
         options = setOf(RegexOption.IGNORE_CASE),
     )
 
     /**
-     * Parses a Spotify share URL (e.g. `https://open.spotify.com/playlist/<id>?si=...`)
-     * or Spotify URI (`spotify:playlist:<id>` or `spotify:user:<user>:playlist:<id>`)
-     * and returns a canonical `spotify:playlist:<id>` URI, or null if invalid.
+     * Normalizes a Spotify share URL or URI:
+     * - Trims whitespace and returns existing `spotify:` URIs unchanged.
+     * - Converts `open.spotify.com/(intl-xx/)?(track|album|artist|playlist|show|episode)/<id>`
+     *   links (stripping `?si=`, `&utm_source=`, `&sci=` query params) into `spotify:<type>:<id>`.
+     * - Otherwise falls back to `trimmed.substringBefore("?")` so shortlinks (e.g. `spotify.link`) keep working.
      */
-    fun parsePlaylistUri(rawInput: String): String? {
-        val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return null
-
-        spotifyUriRegex.matchEntire(trimmed)?.let { match ->
-            val id = match.groupValues[1]
-            return if (playlistIdRegex.matches(id)) "spotify:playlist:$id" else null
+    fun normalizeSpotifyUri(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("spotify:", ignoreCase = true)) {
+            return trimmed
         }
-
-        openSpotifyPlaylistRegex.matchEntire(trimmed)?.let { match ->
-            val id = match.groupValues[1]
-            return if (playlistIdRegex.matches(id)) "spotify:playlist:$id" else null
+        openSpotifyShareRegex.find(trimmed)?.let { match ->
+            val type = match.groupValues[1].lowercase()
+            val id = match.groupValues[2]
+            return "spotify:$type:$id"
         }
-
-        return null
+        return trimmed.substringBefore("?")
     }
 
     /**
@@ -1293,7 +1286,7 @@ object BedtimeSpotifyDefaults {
 
         for (item in rawPlaylists) {
             val cleanName = item.name.trim()
-            val normalizedUri = parsePlaylistUri(item.spotifyUri) ?: continue
+            val normalizedUri = normalizeSpotifyUri(item.spotifyUri).takeIf { it.isNotEmpty() } ?: continue
             if (cleanName.isEmpty() || !seenIds.add(item.id)) continue
             val sanitized = item.copy(
                 name = cleanName,

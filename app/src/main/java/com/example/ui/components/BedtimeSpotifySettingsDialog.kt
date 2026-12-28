@@ -123,7 +123,7 @@ fun BedtimeSleepMoonMusicIcon(
 
 /**
  * Settings dialog for managing up to 6 Bedtime Spotify playlists:
- * add a playlist (auto-converting share URLs to `spotify:playlist:<id>`), set Default for quick
+ * add a playlist (auto-converting share URLs to `spotify:<type>:<id>`), set Default for quick
  * tap, or remove playlists.
  */
 @Composable
@@ -146,8 +146,8 @@ fun BedtimeSpotifySettingsDialog(
     var urlInput by remember { mutableStateOf("") }
     var showValidationError by remember { mutableStateOf(false) }
 
-    val parsedUri = remember(urlInput) {
-        BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+    val normalizedUri = remember(urlInput) {
+        BedtimeSpotifyDefaults.normalizeSpotifyUri(urlInput).takeIf { it.isNotEmpty() }
     }
     val canAddMore = playlists.size < BedtimeSpotifyDefaults.MAX_PLAYLISTS
     val hasValidName = nameInput.trim().isNotEmpty()
@@ -385,7 +385,7 @@ fun BedtimeSpotifySettingsDialog(
                             color = mutedColor.copy(alpha = 0.65f),
                         )
                     },
-                    isError = showValidationError && parsedUri == null,
+                    isError = showValidationError && normalizedUri == null,
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -393,9 +393,9 @@ fun BedtimeSpotifySettingsDialog(
                 )
 
                 when {
-                    parsedUri != null -> {
+                    normalizedUri != null -> {
                         Text(
-                            text = stringResource(R.string.bedtime_spotify_converted_preview, parsedUri),
+                            text = stringResource(R.string.bedtime_spotify_converted_preview, normalizedUri),
                             style = MaterialTheme.typography.labelSmall,
                             color = sleepPalette.iconColor,
                             maxLines = 1,
@@ -413,9 +413,9 @@ fun BedtimeSpotifySettingsDialog(
 
                 VeilPillButton(
                     onClick = {
-                        val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+                        val cleanUri = BedtimeSpotifyDefaults.normalizeSpotifyUri(urlInput)
                         val cleanName = nameInput.trim()
-                        if (cleanUri != null && cleanName.isNotEmpty()) {
+                        if (cleanUri.isNotEmpty() && cleanName.isNotEmpty()) {
                             onAddPlaylist(cleanName, cleanUri, playlists.isEmpty())
                             nameInput = ""
                             urlInput = ""
@@ -601,8 +601,8 @@ fun BedtimeSpotifySlotEditorDialog(
     }
     var showValidationError by remember { mutableStateOf(false) }
 
-    val parsedUri = remember(urlInput) {
-        BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+    val normalizedUri = remember(urlInput) {
+        BedtimeSpotifyDefaults.normalizeSpotifyUri(urlInput).takeIf { it.isNotEmpty() }
     }
     val hasValidName = nameInput.trim().isNotEmpty()
 
@@ -704,7 +704,7 @@ fun BedtimeSpotifySlotEditorDialog(
                         color = mutedColor.copy(alpha = 0.65f),
                     )
                 },
-                isError = showValidationError && parsedUri == null,
+                isError = showValidationError && normalizedUri == null,
                 colors = fieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -712,9 +712,9 @@ fun BedtimeSpotifySlotEditorDialog(
             )
 
             when {
-                parsedUri != null -> {
+                normalizedUri != null -> {
                     Text(
-                        text = stringResource(R.string.bedtime_spotify_converted_preview, parsedUri),
+                        text = stringResource(R.string.bedtime_spotify_converted_preview, normalizedUri),
                         style = MaterialTheme.typography.labelSmall,
                         color = sleepPalette.iconColor,
                         maxLines = 1,
@@ -832,9 +832,9 @@ fun BedtimeSpotifySlotEditorDialog(
 
                 VeilPillButton(
                     onClick = {
-                        val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+                        val cleanUri = BedtimeSpotifyDefaults.normalizeSpotifyUri(urlInput)
                         val cleanName = nameInput.trim()
-                        if (cleanUri != null && cleanName.isNotEmpty()) {
+                        if (cleanUri.isNotEmpty() && cleanName.isNotEmpty()) {
                             onSave(cleanName, cleanUri, setAsDefault, slot.index)
                             onDismiss()
                         } else {
