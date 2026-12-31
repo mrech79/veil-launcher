@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +112,9 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianGlobalStyle
+import com.example.data.model.ObsidianModuleType
+import com.example.data.model.ObsidianWidgetInstanceConfig
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
@@ -120,6 +124,7 @@ import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
+import com.example.model.ObsidianWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherFocusForecastMode
@@ -127,6 +132,7 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
+import com.example.ui.widgets.ObsidianWidget
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
@@ -300,6 +306,7 @@ fun WidgetSlotView(
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
     clockSecondaryFontScale: Float = 1.0f,
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     compact: Boolean,
     widgetKey: String = slot.id,
     isEditing: Boolean = false,
@@ -364,10 +371,11 @@ fun WidgetSlotView(
         fallbackOverlapLayout = clockOverlapLayout,
     ).safeCoerceIn(minWidthFraction, 1.0f)
 
+    val maxSlotHeightDp = slot.maxHeightDp()
     var liveWidthFraction by remember(slot.id) {
         mutableFloatStateOf(slot.widthFraction.safeCoerceIn(minWidthFraction, 1.0f))
     }
-    var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp().safeCoerceIn(64, 380)) }
+    var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp().safeCoerceIn(64, maxSlotHeightDp)) }
     var liveOffsetXDp by remember(slot.id) { mutableFloatStateOf(slot.offsetXdp.takeIf { it.isFinite() } ?: 0f) }
     var liveOffsetYDp by remember(slot.id) { mutableFloatStateOf(slot.offsetYdp.takeIf { it.isFinite() } ?: 0f) }
     var isActivelyDragging by remember(slot.id) { mutableStateOf(false) }
@@ -378,10 +386,10 @@ fun WidgetSlotView(
     var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
     var suppressChildClicks by remember(slot.id) { mutableStateOf(false) }
 
-    LaunchedEffect(slot.widthFraction, minWidthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
+    LaunchedEffect(slot.widthFraction, minWidthFraction, slot.customHeightDp, slot.minHeightDp, maxSlotHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
             liveWidthFraction = slot.widthFraction.safeCoerceIn(minWidthFraction, 1.0f)
-            liveHeightDp = slot.effectiveHeightDp().safeCoerceIn(64, 380)
+            liveHeightDp = slot.effectiveHeightDp().safeCoerceIn(64, maxSlotHeightDp)
             liveOffsetXDp = slot.offsetXdp.takeIf { it.isFinite() } ?: 0f
             liveOffsetYDp = slot.offsetYdp.takeIf { it.isFinite() } ?: 0f
         }
@@ -418,6 +426,7 @@ fun WidgetSlotView(
     val latestSafeCanvasMaxHeightDp by rememberUpdatedState(safeCanvasMaxHeightDp)
     val latestSafeCanvasMinYDp by rememberUpdatedState(safeCanvasMinYDp)
     val latestMinWidthFraction by rememberUpdatedState(minWidthFraction)
+    val latestMaxSlotHeightDp by rememberUpdatedState(maxSlotHeightDp)
 
     DisposableEffect(widgetKey) {
         onDispose {
@@ -759,6 +768,7 @@ fun WidgetSlotView(
                                 fontScale = fontScale,
                                 clockPrimaryFontScale = clockPrimaryFontScale,
                                 clockSecondaryFontScale = clockSecondaryFontScale,
+                                obsidianGlobalStyle = obsidianGlobalStyle,
                                 compact = compact,
                                 onOpenClockSettings = {
                                     if (!suppressContentClicks) onOpenPageSettings(page.id)
@@ -806,6 +816,7 @@ fun WidgetSlotView(
                             fontScale = fontScale,
                             clockPrimaryFontScale = clockPrimaryFontScale,
                             clockSecondaryFontScale = clockSecondaryFontScale,
+                            obsidianGlobalStyle = obsidianGlobalStyle,
                             compact = compact,
                             onOpenClockSettings = {
                                 if (!suppressContentClicks) onOpenPageSettings(singlePage.id)
@@ -1047,9 +1058,9 @@ fun WidgetSlotView(
                                 val maxCanvasH = latestSafeCanvasMaxHeightDp
                                 val minY = if (maxCanvasH != null) latestSafeCanvasMinYDp else -120f
                                 val maxAllowedHeight = if (maxCanvasH != null) {
-                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, 380)
+                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, latestMaxSlotHeightDp)
                                 } else {
-                                    380
+                                    latestMaxSlotHeightDp
                                 }
                                 val nextH = (liveHeightDp - deltaDp).roundToInt().safeCoerceIn(64, maxAllowedHeight)
                                 val appliedDelta = liveHeightDp - nextH
@@ -1087,9 +1098,9 @@ fun WidgetSlotView(
                                 val maxCanvasH = latestSafeCanvasMaxHeightDp
                                 val minY = if (maxCanvasH != null) latestSafeCanvasMinYDp else -120f
                                 val maxAllowedHeight = if (maxCanvasH != null) {
-                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, 380)
+                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, latestMaxSlotHeightDp)
                                 } else {
-                                    380
+                                    latestMaxSlotHeightDp
                                 }
                                 val nextH = (liveHeightDp + deltaDp).roundToInt().safeCoerceIn(64, maxAllowedHeight)
                                 liveHeightDp = nextH
@@ -1290,7 +1301,7 @@ fun WidgetSlotView(
                                                     0f
                                                 }
                                                 liveWidthFraction = defaultWidthFraction
-                                                liveHeightDp = slot.copy(customHeightDp = null).effectiveHeightDp().safeCoerceIn(64, 380)
+                                                liveHeightDp = slot.copy(customHeightDp = null).effectiveHeightDp().safeCoerceIn(64, maxSlotHeightDp)
                                                 liveOffsetXDp = 0f
                                                 liveOffsetYDp = resetY
                                                 onCommitLayout(defaultWidthFraction, null, 0f, resetY)
@@ -1442,6 +1453,7 @@ fun SingleWidgetPageContent(
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
     clockSecondaryFontScale: Float = 1.0f,
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     compact: Boolean,
     onOpenClockSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
@@ -1518,6 +1530,8 @@ fun SingleWidgetPageContent(
             analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle),
             analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode),
             analogClockShowSecondHand = page.analogClockShowSecondHand ?: false,
+            obsidianGlobalStyle = obsidianGlobalStyle,
+            obsidianEnabledModules = ObsidianWidgetDefaults.normalizeModules(page.obsidianEnabledModules),
             suppressChildTouches = suppressChildTouches,
             fontScale = resolvedFontScale,
             clockPrimaryFontScale = clockPrimaryFontScale,
@@ -1699,6 +1713,8 @@ private fun BuiltInMinimalWidgetCard(
     analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
     analogClockColorMode: String = AnalogClockColorMode.AUTO,
     analogClockShowSecondHand: Boolean = false,
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
+    obsidianEnabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
     suppressChildTouches: Boolean = false,
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
@@ -1812,6 +1828,41 @@ private fun BuiltInMinimalWidgetCard(
                 ),
         ) {
             when (builtInId) {
+                BuiltInWidgetId.OBSIDIAN -> {
+                    var selectedDateMillis by remember(builtInId) {
+                        mutableLongStateOf(System.currentTimeMillis())
+                    }
+                    ObsidianWidget(
+                        instanceConfig = ObsidianWidgetInstanceConfig(
+                            id = builtInId,
+                            enabledModules = obsidianEnabledModules,
+                        ),
+                        globalStyle = obsidianGlobalStyle,
+                        timeText = timeText,
+                        fullDateText = dateText,
+                        weatherState = weatherState,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        nextAlarmText = nextAlarmText,
+                        useFahrenheit = useFahrenheit,
+                        selectedDateMillis = selectedDateMillis,
+                        onDateSelected = if (suppressChildTouches) null else { millis ->
+                            selectedDateMillis = millis
+                        },
+                        onOpenClock = if (suppressChildTouches) null else onOpenClockSettings,
+                        onOpenWeather = if (suppressChildTouches) null else {
+                            {
+                                if (weatherState is WeatherState.NeedsPermission) {
+                                    onRequestWeatherPermission()
+                                } else {
+                                    onOpenWeatherApp()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 BuiltInWidgetId.ANALOG_CLOCK -> {
                     AnalogClockWidget(
                         styleId = analogClockStyle,
@@ -2188,7 +2239,7 @@ private fun BuiltInMinimalWidgetCard(
         }
     }
 
-    if (compact) {
+    if (compact && builtInId != BuiltInWidgetId.OBSIDIAN) {
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = Color.White.copy(alpha = 0.05f),

@@ -3572,6 +3572,22 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setShowWeatherTopScrim(show) }
     }
 
+    fun setObsidianAccentColorArgb(argb: Long) {
+        viewModelScope.launch { prefsRepository.setObsidianAccentColorArgb(argb) }
+    }
+
+    fun setObsidianSurfaceMode(mode: String) {
+        viewModelScope.launch { prefsRepository.setObsidianSurfaceMode(mode) }
+    }
+
+    fun setObsidianCustomDarknessAlpha(alpha: Float) {
+        viewModelScope.launch { prefsRepository.setObsidianCustomDarknessAlpha(alpha) }
+    }
+
+    fun setObsidianFontMode(mode: String) {
+        viewModelScope.launch { prefsRepository.setObsidianFontMode(mode) }
+    }
+
     fun setClockTimeColorMode(mode: String) {
         viewModelScope.launch { prefsRepository.setClockTimeColorMode(mode) }
     }
@@ -3597,6 +3613,7 @@ class LauncherViewModel(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3653,6 +3670,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }
 
@@ -3675,6 +3693,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }
 
@@ -3697,6 +3716,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }
             }
@@ -3786,16 +3806,22 @@ class LauncherViewModel(
                 null
             }
             val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
+            val isObsidian = builtInId == BuiltInWidgetId.OBSIDIAN
             val baseSlot = WidgetSlotConfig(
                 id = "w_${UUID.randomUUID()}",
                 type = WidgetSlotConfig.TYPE_BUILTIN,
                 builtInId = builtInId,
                 label = label,
-                minHeightDp = if (isAnalogClock) 168 else 96,
+                minHeightDp = when {
+                    isAnalogClock -> 168
+                    isObsidian -> 136
+                    else -> 96
+                },
                 clockStyleId = resolvedStyleId,
                 analogClockStyle = if (isAnalogClock) com.example.model.AnalogClockStyleId.MINIMAL_DOTS else null,
                 analogClockColorMode = if (isAnalogClock) com.example.model.AnalogClockColorMode.AUTO else null,
                 analogClockShowSecondHand = if (isAnalogClock) false else null,
+                obsidianEnabledModules = if (isObsidian) com.example.model.ObsidianWidgetDefaults.defaultModuleNames else null,
                 offsetXdp = offsetXdp,
                 offsetYdp = defaultY,
             )

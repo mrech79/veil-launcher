@@ -87,6 +87,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.example.R
+import com.example.data.model.ObsidianGlobalStyle
+import com.example.data.model.ObsidianModuleType
+import com.example.data.model.ObsidianWidgetInstanceConfig
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
@@ -101,6 +104,7 @@ import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
+import com.example.ui.widgets.ObsidianWidget
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
@@ -172,6 +176,7 @@ internal fun resolvePreviewWeatherState(weatherState: WeatherState): WeatherStat
 @Composable
 fun VeilWidgetsGalleryDialog(
     previewData: VeilWidgetPreviewData,
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     onSelectWidget: (builtInId: String, label: String, clockStyleId: String?) -> Unit,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
@@ -297,6 +302,12 @@ fun VeilWidgetsGalleryDialog(
 
     val essentialItems = remember {
         listOf(
+            VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.OBSIDIAN}",
+                builtInId = BuiltInWidgetId.OBSIDIAN,
+                titleRes = R.string.widget_builtin_obsidian,
+                fullSpan = true,
+            ),
             VeilGalleryWidgetItem(
                 key = "builtin_${BuiltInWidgetId.BATTERY_DATE}",
                 builtInId = BuiltInWidgetId.BATTERY_DATE,
@@ -649,7 +660,7 @@ fun VeilWidgetsGalleryDialog(
                                         title = title,
                                         testTag = "veil_gallery_item_${item.key}",
                                         onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
-                                        minPreviewHeightDp = 64,
+                                        minPreviewHeightDp = if (item.builtInId == BuiltInWidgetId.OBSIDIAN) 140 else 64,
                                     ) {
                                         VeilWidgetLivePreviewContent(
                                             builtInId = item.builtInId,
@@ -662,6 +673,7 @@ fun VeilWidgetsGalleryDialog(
                                             secondaryFontFamily = ClockFontFamilyId.PRESET,
                                             textAlignment = ClockTextAlignment.CENTER,
                                             previewScale = 0.86f,
+                                            obsidianGlobalStyle = obsidianGlobalStyle,
                                         )
                                     }
                                 }
@@ -751,6 +763,8 @@ internal fun VeilWidgetLivePreviewContent(
     analogClockColorMode: String = AnalogClockColorMode.AUTO,
     analogClockShowSecondHand: Boolean = false,
     allowAnalogLiveTick: Boolean = false,
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
+    obsidianEnabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
 ) {
     val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
@@ -762,6 +776,26 @@ internal fun VeilWidgetLivePreviewContent(
         LocalIsLightWallpaper provides false,
     ) {
         when (builtInId) {
+            BuiltInWidgetId.OBSIDIAN -> {
+                ObsidianWidget(
+                    instanceConfig = ObsidianWidgetInstanceConfig(
+                        id = "preview",
+                        enabledModules = obsidianEnabledModules,
+                    ),
+                    globalStyle = obsidianGlobalStyle,
+                    timeText = previewData.timeText,
+                    fullDateText = previewData.dateText.ifBlank {
+                        stringResource(R.string.obsidian_preview_full_date)
+                    },
+                    weatherState = previewWeather,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
+                    nextAlarmText = previewData.nextAlarmText,
+                    useFahrenheit = previewData.useFahrenheit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             BuiltInWidgetId.ANALOG_CLOCK -> {
                 val dialSize = (180f * previewScale).coerceIn(82f, 168f).dp
                 AnalogClockWidget(

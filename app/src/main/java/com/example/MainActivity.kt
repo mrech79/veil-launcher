@@ -86,6 +86,7 @@ import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
+import com.example.model.ObsidianWidgetDefaults
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
@@ -1982,6 +1983,10 @@ class MainActivity : ComponentActivity() {
             onUpdateStyle = viewModel::updateEditingWidgetStyle,
             onSetShowWeatherCityName = viewModel::setShowWeatherCityName,
             onSetShowWeatherTopScrim = viewModel::setShowWeatherTopScrim,
+            onSetObsidianAccentColorArgb = viewModel::setObsidianAccentColorArgb,
+            onSetObsidianSurfaceMode = viewModel::setObsidianSurfaceMode,
+            onSetObsidianCustomDarknessAlpha = viewModel::setObsidianCustomDarknessAlpha,
+            onSetObsidianFontMode = viewModel::setObsidianFontMode,
             onDismiss = viewModel::closeWidgetSettings,
         )
 
@@ -1992,6 +1997,7 @@ class MainActivity : ComponentActivity() {
                 systemProviders = providers,
                 allowClear = false,
                 previewData = veilWidgetPreviewData,
+                obsidianGlobalStyle = state.preferences.toObsidianGlobalStyle(),
                 onSelectBuiltIn = { builtInId, label, clockStyleId ->
                     onShowAddWidgetToHomePickerChange(false)
                     viewModel.addHeaderBuiltInWidget(
@@ -2606,17 +2612,23 @@ private fun createBuiltInSlot(
     clockStyleId: String?,
 ): WidgetSlotConfig {
     val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
+    val isObsidian = builtInId == BuiltInWidgetId.OBSIDIAN
     val baseSlot = WidgetSlotConfig(
         id = id,
         type = WidgetSlotConfig.TYPE_BUILTIN,
         builtInId = builtInId,
         label = label,
-        minHeightDp = if (isAnalogClock) 168 else 96,
+        minHeightDp = when {
+            isAnalogClock -> 168
+            isObsidian -> 136
+            else -> 96
+        },
         clockStyleId = clockStyleId,
         backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
         analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
         analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
         analogClockShowSecondHand = if (isAnalogClock) false else null,
+        obsidianEnabledModules = if (isObsidian) ObsidianWidgetDefaults.defaultModuleNames else null,
     )
     return baseSlot.copy(widthFraction = baseSlot.defaultWidthFraction())
 }

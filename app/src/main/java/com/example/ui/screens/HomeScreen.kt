@@ -1974,6 +1974,7 @@ fun HomeScreen(
                         fontScale = state.preferences.headerFontScale,
                         clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
                         clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                        obsidianGlobalStyle = state.preferences.toObsidianGlobalStyle(),
                         compact = false,
                         widgetKey = slotKey,
                         isEditing = state.editingWidgetKey == slotKey,

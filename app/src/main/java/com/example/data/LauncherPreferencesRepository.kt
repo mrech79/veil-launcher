@@ -41,6 +41,7 @@ import com.example.model.GameModeDefaults
 import com.example.model.ListAlignment
 import com.example.model.MediaZenDefaults
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.ObsidianWidgetDefaults
 import com.example.model.RadialFanDefaults
 import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
@@ -271,6 +272,10 @@ class LauncherPreferencesRepository(
         val GAME_MODE_ENABLED = booleanPreferencesKey("game_mode_enabled")
         val GAME_MODE_EXTRA_PACKAGES = stringSetPreferencesKey("game_mode_extra_packages")
         val GAME_MODE_ZEN_RULE_ID = stringPreferencesKey("game_mode_zen_rule_id")
+        val OBSIDIAN_ACCENT_COLOR_ARGB = longPreferencesKey("obsidian_accent_color_argb")
+        val OBSIDIAN_SURFACE_MODE = stringPreferencesKey("obsidian_surface_mode")
+        val OBSIDIAN_CUSTOM_DARKNESS_ALPHA = floatPreferencesKey("obsidian_custom_darkness_alpha")
+        val OBSIDIAN_FONT_MODE = stringPreferencesKey("obsidian_font_mode")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -677,6 +682,13 @@ class LauncherPreferencesRepository(
                 ?.toSet()
                 ?: GameModeDefaults.DEFAULT_EXTRA_PACKAGES,
             gameModeZenRuleId = prefs[Keys.GAME_MODE_ZEN_RULE_ID]?.takeIf { it.isNotBlank() },
+            obsidianAccentColorArgb = prefs[Keys.OBSIDIAN_ACCENT_COLOR_ARGB]
+                ?: ObsidianWidgetDefaults.DEFAULT_ACCENT_COLOR_ARGB,
+            obsidianSurfaceMode = ObsidianWidgetDefaults.normalizeSurfaceMode(prefs[Keys.OBSIDIAN_SURFACE_MODE]).name,
+            obsidianCustomDarknessAlpha = (
+                prefs[Keys.OBSIDIAN_CUSTOM_DARKNESS_ALPHA] ?: ObsidianWidgetDefaults.DEFAULT_CUSTOM_DARKNESS_ALPHA
+                ).coerceIn(0f, 1f),
+            obsidianFontMode = ObsidianWidgetDefaults.normalizeFontMode(prefs[Keys.OBSIDIAN_FONT_MODE]).name,
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -941,6 +953,10 @@ class LauncherPreferencesRepository(
             activeThemeId = current.activeThemeId,
             customThemes = current.customThemes,
             activeThemeMasterEdits = current.activeThemeMasterEdits,
+            obsidianAccentColorArgb = current.obsidianAccentColorArgb,
+            obsidianSurfaceMode = current.obsidianSurfaceMode,
+            obsidianCustomDarknessAlpha = current.obsidianCustomDarknessAlpha,
+            obsidianFontMode = current.obsidianFontMode,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -1103,6 +1119,10 @@ class LauncherPreferencesRepository(
                 ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.SHOW_WEATHER_CITY_NAME] = parsed.showWeatherCityName
             prefs[Keys.SHOW_WEATHER_TOP_SCRIM] = parsed.showWeatherTopScrim
+            prefs[Keys.OBSIDIAN_ACCENT_COLOR_ARGB] = parsed.obsidianAccentColorArgb
+            prefs[Keys.OBSIDIAN_SURFACE_MODE] = ObsidianWidgetDefaults.normalizeSurfaceMode(parsed.obsidianSurfaceMode).name
+            prefs[Keys.OBSIDIAN_CUSTOM_DARKNESS_ALPHA] = parsed.obsidianCustomDarknessAlpha.coerceIn(0f, 1f)
+            prefs[Keys.OBSIDIAN_FONT_MODE] = ObsidianWidgetDefaults.normalizeFontMode(parsed.obsidianFontMode).name
             prefs[Keys.NOTIFICATIONS_ENABLED] = parsed.notificationsEnabled
             prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] = parsed.appBubbleNotificationBoxEnabled
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
@@ -1403,6 +1423,33 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setObsidianAccentColorArgb(argb: Long) {
+        context.launcherDataStore.edit {
+            it[Keys.OBSIDIAN_ACCENT_COLOR_ARGB] = argb or 0xFF000000L
+        }
+    }
+
+    suspend fun setObsidianSurfaceMode(mode: String) {
+        val normalized = ObsidianWidgetDefaults.normalizeSurfaceMode(mode).name
+        context.launcherDataStore.edit {
+            it[Keys.OBSIDIAN_SURFACE_MODE] = normalized
+        }
+    }
+
+    suspend fun setObsidianCustomDarknessAlpha(alpha: Float) {
+        val clamped = alpha.coerceIn(0f, 1f)
+        context.launcherDataStore.edit {
+            it[Keys.OBSIDIAN_CUSTOM_DARKNESS_ALPHA] = clamped
+        }
+    }
+
+    suspend fun setObsidianFontMode(mode: String) {
+        val normalized = ObsidianWidgetDefaults.normalizeFontMode(mode).name
+        context.launcherDataStore.edit {
+            it[Keys.OBSIDIAN_FONT_MODE] = normalized
+        }
+    }
+
     suspend fun setHeaderFontScale(fontScale: Float) {
         val clamped = fontScale.coerceIn(
             ClockWidgetDefaults.MIN_FONT_SCALE,
@@ -1434,6 +1481,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1475,6 +1523,9 @@ class LauncherPreferencesRepository(
             analogClockStyle = safeAnalogStyle ?: page.analogClockStyle,
             analogClockColorMode = safeAnalogColorMode ?: page.analogClockColorMode,
             analogClockShowSecondHand = analogClockShowSecondHand ?: page.analogClockShowSecondHand,
+            obsidianEnabledModules = obsidianEnabledModules?.let {
+                ObsidianWidgetDefaults.normalizeModuleNames(it)
+            } ?: page.obsidianEnabledModules,
         )
     }
 
@@ -1496,6 +1547,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ): WidgetSlotConfig {
         val migratedSlot = slot.migrateLegacyWeatherWidget()
         val pages = migratedSlot.resolvedPages()
@@ -1523,6 +1575,7 @@ class LauncherPreferencesRepository(
                     analogClockStyle = analogClockStyle,
                     analogClockColorMode = analogClockColorMode,
                     analogClockShowSecondHand = analogClockShowSecondHand,
+                    obsidianEnabledModules = obsidianEnabledModules,
                 )
             } else {
                 p
@@ -1546,7 +1599,13 @@ class LauncherPreferencesRepository(
             analogClockStyle = head.analogClockStyle,
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
-            customHeightDp = if (weatherFocusForecastMode != null || weatherFocusShowFooter != null || weatherFocusShowUvPrecip != null) {
+            obsidianEnabledModules = head.obsidianEnabledModules,
+            customHeightDp = if (
+                weatherFocusForecastMode != null ||
+                weatherFocusShowFooter != null ||
+                weatherFocusShowUvPrecip != null ||
+                obsidianEnabledModules != null
+            ) {
                 null
             } else {
                 migratedSlot.customHeightDp
@@ -1597,6 +1656,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1621,6 +1681,7 @@ class LauncherPreferencesRepository(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        obsidianEnabledModules = obsidianEnabledModules,
                     )
                 } else {
                     slot
@@ -1647,6 +1708,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1670,6 +1732,7 @@ class LauncherPreferencesRepository(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        obsidianEnabledModules = obsidianEnabledModules,
                     )
                 } else {
                     page
@@ -1697,6 +1760,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        obsidianEnabledModules: List<String>? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1723,6 +1787,7 @@ class LauncherPreferencesRepository(
                             analogClockStyle = analogClockStyle,
                             analogClockColorMode = analogClockColorMode,
                             analogClockShowSecondHand = analogClockShowSecondHand,
+                            obsidianEnabledModules = obsidianEnabledModules,
                         ),
                     )
                 } else {
@@ -1854,7 +1919,7 @@ class LauncherPreferencesRepository(
                 if (slot.id == widgetId) {
                     slot.copy(
                         widthFraction = widthFraction.coerceIn(slot.minWidthFraction(), 1.0f),
-                        customHeightDp = customHeightDp?.coerceIn(64, 380),
+                        customHeightDp = customHeightDp?.coerceIn(64, slot.maxHeightDp()),
                         offsetXdp = offsetXdp.coerceIn(-400f, 520f),
                         offsetYdp = offsetYdp.coerceIn(-200f, 1100f),
                     )

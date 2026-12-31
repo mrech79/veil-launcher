@@ -83,6 +83,7 @@ import com.example.model.DeviceContact
 import com.example.model.FolderIconKey
 import com.example.model.FolderQuickSlot
 import com.example.model.IconPackInfo
+import com.example.model.ObsidianWidgetDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSlotConfig
@@ -1113,17 +1114,23 @@ fun FolderEditorDialog(
                     )
                 } else {
                     val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
+                    val isObsidian = builtInId == BuiltInWidgetId.OBSIDIAN
                     val newSlot = WidgetSlotConfig(
                         id = "fw_${UUID.randomUUID()}",
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = builtInId,
                         label = label,
-                        minHeightDp = if (isAnalogClock) 168 else 96,
+                        minHeightDp = when {
+                            isAnalogClock -> 168
+                            isObsidian -> 136
+                            else -> 96
+                        },
                         clockStyleId = clockStyleId,
                         backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
                         analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
                         analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
                         analogClockShowSecondHand = if (isAnalogClock) false else null,
+                        obsidianEnabledModules = if (isObsidian) ObsidianWidgetDefaults.defaultModuleNames else null,
                     )
                     topWidget = topWidget?.withAddedPage(
                         newSlot.toRootPage(),
@@ -1163,17 +1170,23 @@ fun FolderEditorDialog(
                 if (draftReplace.builtInId != null) {
                     onClearHomeWidgetConflicts(draftReplace.builtInId, null)
                     val isAnalogClock = draftReplace.builtInId == BuiltInWidgetId.ANALOG_CLOCK
+                    val isObsidian = draftReplace.builtInId == BuiltInWidgetId.OBSIDIAN
                     topWidget = WidgetSlotConfig(
                         id = "fw_${UUID.randomUUID()}",
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = draftReplace.builtInId,
                         label = draftReplace.builtInLabel.orEmpty(),
-                        minHeightDp = if (isAnalogClock) 168 else 96,
+                        minHeightDp = when {
+                            isAnalogClock -> 168
+                            isObsidian -> 136
+                            else -> 96
+                        },
                         clockStyleId = draftReplace.clockStyleId,
                         backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
                         analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
                         analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
                         analogClockShowSecondHand = if (isAnalogClock) false else null,
+                        obsidianEnabledModules = if (isObsidian) ObsidianWidgetDefaults.defaultModuleNames else null,
                     )
                 } else if (draftReplace.provider != null) {
                     onClearHomeWidgetConflicts(null, draftReplace.provider.provider)

@@ -38,18 +38,25 @@ import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,12 +71,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.model.ObsidianFontMode
+import com.example.data.model.ObsidianGlobalStyle
+import com.example.data.model.ObsidianModuleType
+import com.example.data.model.ObsidianSurfaceMode
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
@@ -80,9 +93,11 @@ import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
+import com.example.model.ObsidianWidgetDefaults
 import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
+import com.example.ui.screens.UnifiedColorScaleControl
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
@@ -90,7 +105,6 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -116,6 +130,7 @@ private data class ResolvedWidgetStyleState(
     val analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
     val analogClockColorMode: String = AnalogClockColorMode.AUTO,
     val analogClockShowSecondHand: Boolean = false,
+    val obsidianEnabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
 )
 
 private fun defaultBackgroundModeFor(
@@ -179,6 +194,7 @@ private fun resolveTargetWidgetStyleState(
             analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle),
             analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode),
             analogClockShowSecondHand = page.analogClockShowSecondHand ?: false,
+            obsidianEnabledModules = ObsidianWidgetDefaults.normalizeModules(page.obsidianEnabledModules),
         )
     }
 
@@ -226,6 +242,9 @@ private fun resolveTargetWidgetStyleState(
             analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle ?: slot.analogClockStyle),
             analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode ?: slot.analogClockColorMode),
             analogClockShowSecondHand = page.analogClockShowSecondHand ?: slot.analogClockShowSecondHand ?: false,
+            obsidianEnabledModules = ObsidianWidgetDefaults.normalizeModules(
+                page.obsidianEnabledModules ?: slot.obsidianEnabledModules,
+            ),
         )
     }
 
@@ -274,6 +293,9 @@ private fun resolveTargetWidgetStyleState(
             analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle ?: slot.analogClockStyle),
             analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode ?: slot.analogClockColorMode),
             analogClockShowSecondHand = page.analogClockShowSecondHand ?: slot.analogClockShowSecondHand ?: false,
+            obsidianEnabledModules = ObsidianWidgetDefaults.normalizeModules(
+                page.obsidianEnabledModules ?: slot.obsidianEnabledModules,
+            ),
         )
     }
 }
@@ -291,6 +313,7 @@ private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = wh
     BuiltInWidgetId.BATTERY_DATE -> stringResource(R.string.widget_builtin_battery_date)
     BuiltInWidgetId.ANALOG_CLOCK -> stringResource(R.string.widget_builtin_analog_clock)
     BuiltInWidgetId.CLOCK -> stringResource(R.string.widget_builtin_clock)
+    BuiltInWidgetId.OBSIDIAN -> stringResource(R.string.widget_builtin_obsidian)
     else -> when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
         ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
         ClockStyleId.FLIP_FORECAST_CARD -> stringResource(R.string.clock_style_flip_forecast)
@@ -325,9 +348,14 @@ fun VeilWidgetSettingsSheet(
         analogClockStyle: String?,
         analogClockColorMode: String?,
         analogClockShowSecondHand: Boolean?,
+        obsidianEnabledModules: List<String>?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
+    onSetObsidianAccentColorArgb: (Long) -> Unit = {},
+    onSetObsidianSurfaceMode: (String) -> Unit = {},
+    onSetObsidianCustomDarknessAlpha: (Float) -> Unit = {},
+    onSetObsidianFontMode: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -393,6 +421,7 @@ fun VeilWidgetSettingsSheet(
             requestDismiss()
         }
 
+        val isObsidianWidget = activeStyle.builtInId == BuiltInWidgetId.OBSIDIAN
         val isAnalogClockWidget = activeStyle.builtInId == BuiltInWidgetId.ANALOG_CLOCK
         val isClockWidget = activeStyle.builtInId == BuiltInWidgetId.CLOCK_WEATHER ||
             activeStyle.builtInId == BuiltInWidgetId.CLOCK
@@ -418,6 +447,14 @@ fun VeilWidgetSettingsSheet(
             activeStyle.clockStyleId == ClockStyleId.STACKED_OVERLAP
         val supportsTextAlignment = (isClockWidget && !isGlassClockStyle) ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER
+        val obsidianGlobalStyle = remember(
+            state.preferences.obsidianAccentColorArgb,
+            state.preferences.obsidianSurfaceMode,
+            state.preferences.obsidianCustomDarknessAlpha,
+            state.preferences.obsidianFontMode,
+        ) {
+            state.preferences.toObsidianGlobalStyle()
+        }
 
         val previewData = remember(
             state.timeText,
@@ -599,6 +636,33 @@ fun VeilWidgetSettingsSheet(
                                     analogClockColorMode = activeStyle.analogClockColorMode,
                                     analogClockShowSecondHand = activeStyle.analogClockShowSecondHand,
                                     allowAnalogLiveTick = isAnalogClockWidget,
+                                    obsidianGlobalStyle = obsidianGlobalStyle,
+                                    obsidianEnabledModules = activeStyle.obsidianEnabledModules,
+                                )
+                            }
+
+                            if (isObsidianWidget) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                ObsidianModuleSelector(
+                                    enabledModules = activeStyle.obsidianEnabledModules,
+                                    accentColor = obsidianGlobalStyle.accentColor,
+                                    onModulesChanged = { nextModules ->
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, null, null,
+                                            null, null, null, null, null, null, nextModules.map { it.name },
+                                        )
+                                    },
+                                )
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                ObsidianThemeStyleSection(
+                                    globalStyle = obsidianGlobalStyle,
+                                    onAccentColorArgbChange = onSetObsidianAccentColorArgb,
+                                    onSurfaceModeChange = { mode -> onSetObsidianSurfaceMode(mode.name) },
+                                    onCustomDarknessAlphaChange = onSetObsidianCustomDarknessAlpha,
+                                    onFontModeChange = { mode -> onSetObsidianFontMode(mode.name) },
                                 )
                             }
 
@@ -612,7 +676,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectStyle = { styleId ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, null, null,
-                                            null, null, null, styleId, null, null,
+                                            null, null, null, styleId, null, null, null,
                                         )
                                     },
                                 )
@@ -626,7 +690,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectMode = { mode ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, null, null,
-                                            null, null, null, null, mode, null,
+                                            null, null, null, null, mode, null, null,
                                         )
                                     },
                                 )
@@ -643,7 +707,7 @@ fun VeilWidgetSettingsSheet(
                                         .clickable {
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, null, null, null, !activeStyle.analogClockShowSecondHand,
+                                                null, null, null, null, null, !activeStyle.analogClockShowSecondHand, null,
                                             )
                                         }
                                         .padding(vertical = 6.dp)
@@ -667,7 +731,7 @@ fun VeilWidgetSettingsSheet(
                                         onCheckedChange = { checked ->
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, null, null, null, checked,
+                                                null, null, null, null, null, checked, null,
                                             )
                                         },
                                         wallpaperLuminance = wallpaperLuminance,
@@ -683,7 +747,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectMode = { mode ->
                                         onUpdateStyle(
                                             activeTarget, null, mode, null, null, null, null, null, null, null,
-                                            null, null, null, null, null, null,
+                                            null, null, null, null, null, null, null,
                                         )
                                     },
                                 )
@@ -700,7 +764,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectMode = { mode ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, null, null,
-                                            mode, null, null, null, null, null,
+                                            mode, null, null, null, null, null, null,
                                         )
                                     },
                                 )
@@ -717,7 +781,7 @@ fun VeilWidgetSettingsSheet(
                                         .clickable {
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, !activeStyle.weatherFocusShowUvPrecip, null, null, null, null,
+                                                null, !activeStyle.weatherFocusShowUvPrecip, null, null, null, null, null,
                                             )
                                         }
                                         .padding(vertical = 6.dp)
@@ -741,7 +805,7 @@ fun VeilWidgetSettingsSheet(
                                         onCheckedChange = { checked ->
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, checked, null, null, null, null,
+                                                null, checked, null, null, null, null, null,
                                             )
                                         },
                                         wallpaperLuminance = wallpaperLuminance,
@@ -761,7 +825,7 @@ fun VeilWidgetSettingsSheet(
                                         .clickable {
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, !activeStyle.weatherFocusShowFooter, null, null, null,
+                                                null, null, !activeStyle.weatherFocusShowFooter, null, null, null, null,
                                             )
                                         }
                                         .padding(vertical = 6.dp)
@@ -785,7 +849,7 @@ fun VeilWidgetSettingsSheet(
                                         onCheckedChange = { checked ->
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, checked, null, null, null,
+                                                null, null, checked, null, null, null, null,
                                             )
                                         },
                                         wallpaperLuminance = wallpaperLuminance,
@@ -802,7 +866,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectLayout = { layout ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, null, layout,
-                                            null, null, null, null, null, null,
+                                            null, null, null, null, null, null, null,
                                         )
                                     },
                                 )
@@ -813,7 +877,7 @@ fun VeilWidgetSettingsSheet(
                                     onSelectMode = { mode ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, mode, null,
-                                            null, null, null, null, null, null,
+                                            null, null, null, null, null, null, null,
                                         )
                                     },
                                 )
@@ -830,13 +894,13 @@ fun VeilWidgetSettingsSheet(
                                     onSelectAlignment = { alignment ->
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, alignment, null, null, null,
-                                            null, null, null, null, null, null,
+                                            null, null, null, null, null, null, null,
                                         )
                                     },
                                 )
                             }
 
-                            if (!isAnalogClockWidget) {
+                            if (!isAnalogClockWidget && !isObsidianWidget) {
                                 HorizontalDivider(
                                     color = hairlineColor,
                                     modifier = Modifier.padding(vertical = 14.dp),
@@ -1484,6 +1548,369 @@ private fun AnalogClockColorModeSelector(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) accentColor else contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObsidianModuleSelector(
+    enabledModules: List<ObsidianModuleType>,
+    accentColor: Color,
+    onModulesChanged: (List<ObsidianModuleType>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.06f)
+    val modules = listOf(
+        Triple(ObsidianModuleType.CALENDAR, stringResource(R.string.obsidian_module_calendar), Icons.Outlined.CalendarMonth),
+        Triple(ObsidianModuleType.WEATHER, stringResource(R.string.obsidian_module_weather), Icons.Outlined.Cloud),
+        Triple(ObsidianModuleType.CLOCK, stringResource(R.string.obsidian_module_clock), Icons.Outlined.AccessTime),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.obsidian_settings_modules_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.obsidian_settings_modules_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            modules.forEach { (module, label, icon) ->
+                val checked = module in enabledModules
+                val isLastEnabled = checked && enabledModules.size <= 1
+                val toggleModule: () -> Unit = {
+                    if (!isLastEnabled) {
+                        val next = if (checked) {
+                            enabledModules.filterNot { it == module }
+                        } else {
+                            ObsidianModuleType.entries.filter { it in enabledModules || it == module }
+                        }
+                        if (next.isNotEmpty()) {
+                            onModulesChanged(next)
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (checked) accentColor.copy(alpha = 0.14f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (checked) 1.5.dp else 1.dp,
+                        color = if (checked) accentColor.copy(alpha = 0.85f) else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            enabled = !isLastEnabled,
+                            role = Role.Checkbox,
+                            onClick = toggleModule,
+                        )
+                        .testTag("obsidian_module_checkbox_${module.name}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (checked) accentColor else mutedColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = contentColor,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Checkbox(
+                            checked = checked,
+                            enabled = !isLastEnabled,
+                            onCheckedChange = { toggleModule() },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = accentColor,
+                                uncheckedColor = mutedColor,
+                                checkmarkColor = contentColor,
+                                disabledCheckedColor = accentColor.copy(alpha = 0.55f),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (enabledModules.size <= 1) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.obsidian_settings_modules_min_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ObsidianThemeStyleSection(
+    globalStyle: ObsidianGlobalStyle,
+    onAccentColorArgbChange: (Long) -> Unit,
+    onSurfaceModeChange: (ObsidianSurfaceMode) -> Unit,
+    onCustomDarknessAlphaChange: (Float) -> Unit,
+    onFontModeChange: (ObsidianFontMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineColor = contentColor.copy(alpha = 0.14f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val accentArgb = remember(globalStyle.accentColor) {
+        globalStyle.accentColor.toArgb().toLong() and 0xFFFFFFFFL
+    }
+    val isDefaultAccent = accentArgb == ObsidianWidgetDefaults.DEFAULT_ACCENT_COLOR_ARGB
+    val uiAccent = globalStyle.accentColor
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("obsidian_theme_style_section"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                tint = uiAccent,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.obsidian_settings_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contentColor,
+                )
+                Text(
+                    text = stringResource(R.string.obsidian_settings_section_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        UnifiedColorScaleControl(
+            label = stringResource(R.string.obsidian_settings_accent_label),
+            subtitle = stringResource(R.string.obsidian_settings_accent_desc),
+            selectedArgb = accentArgb,
+            defaultLabel = stringResource(R.string.obsidian_settings_accent_default),
+            isDefaultSelected = isDefaultAccent,
+            onSelectArgb = { nextArgb ->
+                onAccentColorArgbChange(nextArgb ?: ObsidianWidgetDefaults.DEFAULT_ACCENT_COLOR_ARGB)
+            },
+            defaultTestTag = "obsidian_accent_default_btn",
+            scaleTestTag = "obsidian_accent_color_scale",
+            hexInputTestTag = "obsidian_accent_hex_input",
+        )
+
+        HorizontalDivider(
+            color = hairlineColor,
+            modifier = Modifier.padding(vertical = 14.dp),
+        )
+
+        Text(
+            text = stringResource(R.string.obsidian_settings_surface_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.obsidian_settings_surface_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        val surfaceOptions = listOf(
+            Triple(
+                ObsidianSurfaceMode.CUSTOM_DARKNESS,
+                stringResource(R.string.obsidian_settings_surface_custom),
+                Icons.Outlined.Layers,
+            ),
+            Triple(
+                ObsidianSurfaceMode.FOLLOW_THEME_AMBIENT,
+                stringResource(R.string.obsidian_settings_surface_follow_theme),
+                Icons.Outlined.Wallpaper,
+            ),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            surfaceOptions.forEach { (mode, label, icon) ->
+                val selected = globalStyle.surfaceMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) uiAccent.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) uiAccent else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSurfaceModeChange(mode) }
+                        .testTag("obsidian_surface_mode_${mode.name}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) uiAccent else mutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) uiAccent else contentColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = globalStyle.surfaceMode == ObsidianSurfaceMode.CUSTOM_DARKNESS,
+            enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(150)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                val darknessPercent = (globalStyle.customDarknessAlpha.coerceIn(0f, 1f) * 100f).roundToInt()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.obsidian_settings_darkness_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = stringResource(R.string.obsidian_settings_darkness_percent, darknessPercent),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = uiAccent,
+                    )
+                }
+                Slider(
+                    value = globalStyle.customDarknessAlpha.coerceIn(0f, 1f),
+                    onValueChange = onCustomDarknessAlphaChange,
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = uiAccent,
+                        activeTrackColor = uiAccent,
+                        inactiveTrackColor = hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obsidian_custom_darkness_slider"),
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = hairlineColor,
+            modifier = Modifier.padding(vertical = 14.dp),
+        )
+
+        Text(
+            text = stringResource(R.string.obsidian_settings_font_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.obsidian_settings_font_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        val fontOptions = listOf(
+            Triple(
+                ObsidianFontMode.THEME,
+                stringResource(R.string.obsidian_settings_font_theme),
+                Icons.Outlined.Palette,
+            ),
+            Triple(
+                ObsidianFontMode.EXTRA_LIGHT,
+                stringResource(R.string.obsidian_settings_font_extra_light),
+                Icons.Outlined.TextFields,
+            ),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            fontOptions.forEach { (mode, label, icon) ->
+                val selected = globalStyle.fontMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) uiAccent.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) uiAccent else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onFontModeChange(mode) }
+                        .testTag("obsidian_font_mode_${mode.name}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) uiAccent else mutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) uiAccent else contentColor,
                             maxLines = 1,
                         )
                     }

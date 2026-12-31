@@ -832,6 +832,7 @@ internal fun PinnedOpenFolderOverlay(
                             fontScale = state.preferences.headerFontScale,
                             clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
                             clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                            obsidianGlobalStyle = state.preferences.toObsidianGlobalStyle(),
                             compact = true,
                             widgetKey = folderWidgetKey,
                             isEditing = state.editingWidgetKey == folderWidgetKey,

@@ -947,4 +947,28 @@
     <string name="obsidian_cd_sunset">Sunset</string>
     <string name="obsidian_precip_format">%1$d%%</string>
     <string name="obsidian_weather_placeholder_temp">--°</string>
+
+    <string name="widget_builtin_obsidian">Obsidian Card</string>
+    <string name="obsidian_settings_section_title">Obsidian Theme Style</string>
+    <string name="obsidian_settings_section_desc">Shared across all Obsidian widget cards</string>
+    <string name="obsidian_settings_accent_label">Accent Color</string>
+    <string name="obsidian_settings_accent_desc">Highlights active dates, icons, and indicators</string>
+    <string name="obsidian_settings_accent_default">Default (#5EA8B8)</string>
+    <string name="obsidian_settings_surface_label">Surface Mode</string>
+    <string name="obsidian_settings_surface_desc">Choose fixed obsidian darkness or blend with your theme and wallpaper</string>
+    <string name="obsidian_settings_surface_custom">Custom Darkness</string>
+    <string name="obsidian_settings_surface_follow_theme">Follow Theme / Ambient</string>
+    <string name="obsidian_settings_darkness_label">Card Darkness</string>
+    <string name="obsidian_settings_darkness_percent">%1$d%%</string>
+    <string name="obsidian_settings_font_label">Font Style</string>
+    <string name="obsidian_settings_font_desc">Follow the global Veil font weight or use Extra Light display styling</string>
+    <string name="obsidian_settings_font_theme">Theme</string>
+    <string name="obsidian_settings_font_extra_light">Extra Light</string>
+    <string name="obsidian_settings_modules_label">Modules</string>
+    <string name="obsidian_settings_modules_desc">Show 1 to 3 modules in this resizable card</string>
+    <string name="obsidian_settings_modules_min_hint">At least one module must remain enabled</string>
+    <string name="obsidian_module_calendar">Calendar</string>
+    <string name="obsidian_module_weather">Weather</string>
+    <string name="obsidian_module_clock">Clock</string>
+    <string name="obsidian_preview_full_date">Wednesday, May 14</string>
 </resources>

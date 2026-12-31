@@ -8,6 +8,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import com.example.data.model.ObsidianFontMode
+import com.example.data.model.ObsidianGlobalStyle
+import com.example.data.model.ObsidianModuleType
+import com.example.data.model.ObsidianSurfaceMode
 import com.example.ui.theme.VeilComponentOverride
 import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilThemePresetIds
@@ -114,6 +118,7 @@ data class StackedWidgetPage(
     val analogClockStyle: String? = null,
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
+    val obsidianEnabledModules: List<String>? = null,
 ) {
     /**
      * Migrates legacy redundant weather widgets (`current_three_day_weather` and
@@ -165,6 +170,7 @@ data class WidgetSlotConfig(
     val analogClockStyle: String? = null,
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
+    val obsidianEnabledModules: List<String>? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -251,6 +257,15 @@ data class WidgetSlotConfig(
         }
     }
 
+    fun isObsidianSlot(): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.any { page ->
+            page.type == TYPE_BUILTIN && page.builtInId == BuiltInWidgetId.OBSIDIAN
+        }
+    }
+
+    fun maxHeightDp(): Int = if (isObsidianSlot()) ObsidianWidgetDefaults.MAX_HEIGHT_DP else 380
+
     fun isCompactDayOrTimeFocus(): Boolean {
         val pages = resolvedPages()
         return pages.isNotEmpty() && pages.all { page ->
@@ -307,6 +322,7 @@ data class WidgetSlotConfig(
         analogClockStyle = analogClockStyle,
         analogClockColorMode = analogClockColorMode,
         analogClockShowSecondHand = analogClockShowSecondHand,
+        obsidianEnabledModules = obsidianEnabledModules,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -350,13 +366,20 @@ data class WidgetSlotConfig(
                     BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 132)
                     BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 134)
                     BuiltInWidgetId.ANALOG_CLOCK -> maxOf(page.minHeightDp, 168)
+                    BuiltInWidgetId.OBSIDIAN -> {
+                        val modules = ObsidianWidgetDefaults.normalizeModules(
+                            page.obsidianEnabledModules ?: obsidianEnabledModules,
+                        )
+                        val estimated = ObsidianWidgetDefaults.estimateHeightDp(modules)
+                        maxOf(page.minHeightDp, estimated)
+                    }
                     else -> page.minHeightDp
                 }
             } else {
                 page.minHeightDp
             }
         } ?: minHeightDp
-        return base.coerceIn(64, 380)
+        return base.coerceIn(64, maxHeightDp())
     }
 
     fun withAddedPage(page: StackedWidgetPage, maxSize: Int): WidgetSlotConfig {
@@ -395,6 +418,7 @@ data class WidgetSlotConfig(
             analogClockStyle = head.analogClockStyle,
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
+            obsidianEnabledModules = head.obsidianEnabledModules,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -441,8 +465,10 @@ object BuiltInWidgetId {
     const val COMPACT_TIME_HERO = "compact_time_hero"
     const val ANALOG_CLOCK = "analog_clock"
     const val BATTERY_DATE = "battery_date"
+    const val OBSIDIAN = "obsidian"
 
     val allIds = listOf(
+        OBSIDIAN,
         CLOCK_WEATHER,
         FOUR_DAY_FORECAST,
         VERTICAL_THREE_DAY_FORECAST,
@@ -454,6 +480,44 @@ object BuiltInWidgetId {
         WEATHER,
         BATTERY_DATE,
     )
+}
+
+object ObsidianWidgetDefaults {
+    const val DEFAULT_ACCENT_COLOR_ARGB: Long = 0xFF5EA8B8L
+    const val DEFAULT_CUSTOM_DARKNESS_ALPHA: Float = 1.0f
+    const val MAX_HEIGHT_DP: Int = 560
+
+    val defaultModuleNames: List<String> = ObsidianModuleType.entries.map { it.name }
+
+    fun normalizeSurfaceMode(raw: String?): ObsidianSurfaceMode =
+        ObsidianSurfaceMode.entries.firstOrNull { it.name == raw }
+            ?: ObsidianSurfaceMode.CUSTOM_DARKNESS
+
+    fun normalizeFontMode(raw: String?): ObsidianFontMode =
+        ObsidianFontMode.entries.firstOrNull { it.name == raw }
+            ?: ObsidianFontMode.THEME
+
+    fun normalizeModules(raw: List<String>?): List<ObsidianModuleType> {
+        if (raw.isNullOrEmpty()) return ObsidianModuleType.entries
+        val valid = ObsidianModuleType.entries.filter { module -> raw.contains(module.name) }
+        return valid.ifEmpty { ObsidianModuleType.entries }
+    }
+
+    fun normalizeModuleNames(raw: List<String>?): List<String> =
+        normalizeModules(raw).map { it.name }
+
+    fun estimateHeightDp(modules: List<ObsidianModuleType>): Int {
+        val unique = modules.distinct().ifEmpty { ObsidianModuleType.entries }
+        val moduleSum = unique.sumOf { module ->
+            when (module) {
+                ObsidianModuleType.CLOCK -> 96
+                ObsidianModuleType.WEATHER -> 174
+                ObsidianModuleType.CALENDAR -> 132
+            }
+        }
+        val gaps = (unique.size - 1).coerceAtLeast(0) * 28
+        return (moduleSum + gaps + 40).coerceIn(136, MAX_HEIGHT_DP)
+    }
 }
 
 object AnalogClockStyleId {
@@ -1578,7 +1642,18 @@ data class LauncherPreferences(
     val gameModeEnabled: Boolean = GameModeDefaults.DEFAULT_ENABLED,
     val gameModeExtraPackages: Set<String> = GameModeDefaults.DEFAULT_EXTRA_PACKAGES,
     val gameModeZenRuleId: String? = null,
-)
+    val obsidianAccentColorArgb: Long = ObsidianWidgetDefaults.DEFAULT_ACCENT_COLOR_ARGB,
+    val obsidianSurfaceMode: String = ObsidianSurfaceMode.CUSTOM_DARKNESS.name,
+    val obsidianCustomDarknessAlpha: Float = ObsidianWidgetDefaults.DEFAULT_CUSTOM_DARKNESS_ALPHA,
+    val obsidianFontMode: String = ObsidianFontMode.THEME.name,
+) {
+    fun toObsidianGlobalStyle(): ObsidianGlobalStyle = ObsidianGlobalStyle(
+        accentColor = Color(obsidianAccentColorArgb.toInt()).copy(alpha = 1f),
+        surfaceMode = ObsidianWidgetDefaults.normalizeSurfaceMode(obsidianSurfaceMode),
+        customDarknessAlpha = obsidianCustomDarknessAlpha.coerceIn(0f, 1f),
+        fontMode = ObsidianWidgetDefaults.normalizeFontMode(obsidianFontMode),
+    )
+}
 
 object GameModeDefaults {
     const val DEFAULT_ENABLED: Boolean = true
@@ -1727,6 +1802,10 @@ data class LauncherBackupSnapshot(
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
     val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
+    val obsidianAccentColorArgb: Long = ObsidianWidgetDefaults.DEFAULT_ACCENT_COLOR_ARGB,
+    val obsidianSurfaceMode: String = ObsidianSurfaceMode.CUSTOM_DARKNESS.name,
+    val obsidianCustomDarknessAlpha: Float = ObsidianWidgetDefaults.DEFAULT_CUSTOM_DARKNESS_ALPHA,
+    val obsidianFontMode: String = ObsidianFontMode.THEME.name,
 )
 
 @Immutable

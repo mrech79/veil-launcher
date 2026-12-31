@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
+import com.example.data.model.ObsidianGlobalStyle
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -78,6 +79,7 @@ fun WidgetPickerDialog(
     systemProviders: List<SystemWidgetProviderUi>,
     allowClear: Boolean,
     previewData: VeilWidgetPreviewData = VeilWidgetPreviewData(),
+    obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     onSelectBuiltIn: (builtInId: String, label: String, clockStyleId: String?) -> Unit,
     onSelectSystemProvider: (SystemWidgetProviderUi) -> Unit,
     onClear: () -> Unit,
@@ -90,6 +92,7 @@ fun WidgetPickerDialog(
     if (showVeilGallery) {
         VeilWidgetsGalleryDialog(
             previewData = previewData,
+            obsidianGlobalStyle = obsidianGlobalStyle,
             onSelectWidget = { builtInId, label, clockStyleId ->
                 showVeilGallery = false
                 onSelectBuiltIn(builtInId, label, clockStyleId)
@@ -121,6 +124,9 @@ fun WidgetPickerDialog(
             "bold",
             "brush",
             "minimal",
+            "obsidian",
+            "calendar",
+            "neumorphic",
         )
     }
 
