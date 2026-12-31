@@ -2,9 +2,15 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +21,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +56,7 @@ import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,22 +68,40 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -111,6 +138,7 @@ import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import com.example.ui.theme.veilImeContainerPadding
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private data class ResolvedWidgetStyleState(
@@ -455,6 +483,15 @@ fun VeilWidgetSettingsSheet(
         ) {
             state.preferences.toObsidianGlobalStyle()
         }
+        var previewObsidianModules by remember(activeTarget) {
+            mutableStateOf<List<ObsidianModuleType>?>(null)
+        }
+        LaunchedEffect(activeStyle.obsidianEnabledModules) {
+            if (previewObsidianModules == activeStyle.obsidianEnabledModules) {
+                previewObsidianModules = null
+            }
+        }
+        val displayedObsidianModules = previewObsidianModules ?: activeStyle.obsidianEnabledModules
 
         val previewData = remember(
             state.timeText,
@@ -637,16 +674,21 @@ fun VeilWidgetSettingsSheet(
                                     analogClockShowSecondHand = activeStyle.analogClockShowSecondHand,
                                     allowAnalogLiveTick = isAnalogClockWidget,
                                     obsidianGlobalStyle = obsidianGlobalStyle,
-                                    obsidianEnabledModules = activeStyle.obsidianEnabledModules,
+                                    obsidianEnabledModules = displayedObsidianModules,
                                 )
                             }
 
                             if (isObsidianWidget) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 ObsidianModuleSelector(
+                                    targetKey = activeTarget,
                                     enabledModules = activeStyle.obsidianEnabledModules,
                                     accentColor = obsidianGlobalStyle.accentColor,
+                                    onPreviewOrderChanged = { nextPreview ->
+                                        previewObsidianModules = nextPreview
+                                    },
                                     onModulesChanged = { nextModules ->
+                                        previewObsidianModules = nextModules
                                         onUpdateStyle(
                                             activeTarget, null, null, null, null, null, null, null, null, null,
                                             null, null, null, null, null, null, nextModules.map { it.name },
@@ -1559,8 +1601,10 @@ private fun AnalogClockColorModeSelector(
 
 @Composable
 private fun ObsidianModuleSelector(
+    targetKey: Any,
     enabledModules: List<ObsidianModuleType>,
     accentColor: Color,
+    onPreviewOrderChanged: (List<ObsidianModuleType>?) -> Unit,
     onModulesChanged: (List<ObsidianModuleType>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1568,11 +1612,53 @@ private fun ObsidianModuleSelector(
     val mutedColor = contentColor.copy(alpha = 0.72f)
     val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
     val containerTintColor = contentColor.copy(alpha = 0.06f)
-    val modules = listOf(
-        Triple(ObsidianModuleType.CALENDAR, stringResource(R.string.obsidian_module_calendar), Icons.Outlined.CalendarMonth),
-        Triple(ObsidianModuleType.WEATHER, stringResource(R.string.obsidian_module_weather), Icons.Outlined.Cloud),
-        Triple(ObsidianModuleType.CLOCK, stringResource(R.string.obsidian_module_clock), Icons.Outlined.AccessTime),
-    )
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val rowSpacing = 8.dp
+    val rowSpacingPx = with(density) { rowSpacing.toPx() }
+    val defaultRowHeightPx = with(density) { 52.dp.toPx() }
+
+    val initialRowOrder = remember(targetKey) {
+        val enabledDistinct = enabledModules.distinct()
+        enabledDistinct + ObsidianModuleType.entries.filterNot { it in enabledDistinct }
+    }
+    var rowOrder by remember(targetKey) { mutableStateOf(initialRowOrder) }
+    var draggingModule by remember(targetKey) { mutableStateOf<ObsidianModuleType?>(null) }
+    var dragStartSlotTopPx by remember(targetKey) { mutableFloatStateOf(0f) }
+    var dragDesiredTopPx by remember(targetKey) { mutableFloatStateOf(0f) }
+    val rowHeightsPx = remember(targetKey) { mutableStateMapOf<ObsidianModuleType, Int>() }
+    val settleStartTopPx = remember(targetKey) { mutableStateMapOf<ObsidianModuleType, Float>() }
+
+    val enabledDistinct = remember(enabledModules) { enabledModules.distinct() }
+    val enabledSet = remember(enabledDistinct) { enabledDistinct.toSet() }
+
+    LaunchedEffect(enabledDistinct, draggingModule) {
+        if (draggingModule == null) {
+            val currentEnabledInOrder = rowOrder.filter { it in enabledSet }
+            if (currentEnabledInOrder != enabledDistinct) {
+                val disabledRemainder = rowOrder.filterNot { it in enabledSet }
+                rowOrder = enabledDistinct + disabledRemainder
+            }
+        }
+    }
+
+    val latestRowOrder by rememberUpdatedState(rowOrder)
+    val latestEnabledDistinct by rememberUpdatedState(enabledDistinct)
+    val latestEnabledSet by rememberUpdatedState(enabledSet)
+    val latestOnModulesChanged by rememberUpdatedState(onModulesChanged)
+    val latestOnPreviewOrderChanged by rememberUpdatedState(onPreviewOrderChanged)
+
+    fun heightPxOf(module: ObsidianModuleType): Float =
+        rowHeightsPx[module]?.toFloat() ?: defaultRowHeightPx
+
+    fun slotTopPxOf(order: List<ObsidianModuleType>, target: ObsidianModuleType): Float {
+        var top = 0f
+        for (item in order) {
+            if (item == target) break
+            top += heightPxOf(item) + rowSpacingPx
+        }
+        return top
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -1586,77 +1672,305 @@ private fun ObsidianModuleSelector(
             color = mutedColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            modules.forEach { (module, label, icon) ->
-                val checked = module in enabledModules
-                val isLastEnabled = checked && enabledModules.size <= 1
-                val toggleModule: () -> Unit = {
-                    if (!isLastEnabled) {
-                        val next = if (checked) {
-                            enabledModules.filterNot { it == module }
+        Column(verticalArrangement = Arrangement.spacedBy(rowSpacing)) {
+            rowOrder.forEachIndexed { index, module ->
+                key(module) {
+                    val label = stringResource(
+                        when (module) {
+                            ObsidianModuleType.CALENDAR -> R.string.obsidian_module_calendar
+                            ObsidianModuleType.WEATHER -> R.string.obsidian_module_weather
+                            ObsidianModuleType.CLOCK -> R.string.obsidian_module_clock
+                        },
+                    )
+                    val icon = when (module) {
+                        ObsidianModuleType.CALENDAR -> Icons.Outlined.CalendarMonth
+                        ObsidianModuleType.WEATHER -> Icons.Outlined.Cloud
+                        ObsidianModuleType.CLOCK -> Icons.Outlined.AccessTime
+                    }
+                    val reorderCd = stringResource(R.string.obsidian_cd_reorder_module, label)
+                    val checked = module in enabledSet
+                    val isLastEnabled = checked && enabledDistinct.size <= 1
+                    val isDragging = draggingModule == module
+
+                    val targetSlotTopPx = slotTopPxOf(rowOrder, module)
+                    val previousSlotTop = remember(module) { mutableFloatStateOf(targetSlotTopPx) }
+                    val swapOffsetY = remember(module) { Animatable(0f) }
+
+                    LaunchedEffect(index, isDragging) {
+                        if (isDragging) return@LaunchedEffect
+                        val pendingSettleTop = settleStartTopPx.remove(module)
+                        val newTop = slotTopPxOf(latestRowOrder, module)
+                        val fromTop = pendingSettleTop ?: previousSlotTop.floatValue
+                        if (abs(fromTop - newTop) > 1f) {
+                            swapOffsetY.snapTo(fromTop - newTop)
+                            swapOffsetY.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
                         } else {
-                            (enabledModules + module).distinct()
+                            swapOffsetY.snapTo(0f)
                         }
-                        if (next.isNotEmpty()) {
-                            onModulesChanged(next)
+                        previousSlotTop.floatValue = newTop
+                    }
+
+                    SideEffect {
+                        if (!isDragging && !swapOffsetY.isRunning && !settleStartTopPx.containsKey(module)) {
+                            previousSlotTop.floatValue = targetSlotTopPx
                         }
                     }
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (checked) accentColor.copy(alpha = 0.14f) else containerTintColor,
-                    border = BorderStroke(
-                        width = if (checked) 1.5.dp else 1.dp,
-                        color = if (checked) accentColor.copy(alpha = 0.85f) else hairlineStrongColor,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(
-                            enabled = !isLastEnabled,
-                            role = Role.Checkbox,
-                            onClick = toggleModule,
-                        )
-                        .testTag("obsidian_module_checkbox_${module.name}"),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+
+                    val dragTranslationY = if (isDragging) {
+                        dragDesiredTopPx - targetSlotTopPx
+                    } else {
+                        swapOffsetY.value
+                    }
+                    val dragScale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.025f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "obsidian_module_row_scale_${module.name}",
+                    )
+                    val dragElevation by animateDpAsState(
+                        targetValue = if (isDragging) 10.dp else 0.dp,
+                        animationSpec = tween(durationMillis = 140),
+                        label = "obsidian_module_row_elevation_${module.name}",
+                    )
+                    val handleTint by animateColorAsState(
+                        targetValue = when {
+                            isDragging -> accentColor
+                            checked -> mutedColor.copy(alpha = 0.85f)
+                            else -> mutedColor.copy(alpha = 0.55f)
+                        },
+                        animationSpec = tween(durationMillis = 140),
+                        label = "obsidian_module_handle_tint_${module.name}",
+                    )
+                    val containerColor by animateColorAsState(
+                        targetValue = when {
+                            isDragging && checked -> accentColor.copy(alpha = 0.24f)
+                            isDragging -> contentColor.copy(alpha = 0.14f)
+                            checked -> accentColor.copy(alpha = 0.14f)
+                            else -> containerTintColor
+                        },
+                        animationSpec = tween(durationMillis = 140),
+                        label = "obsidian_module_row_bg_${module.name}",
+                    )
+                    val borderColor by animateColorAsState(
+                        targetValue = when {
+                            isDragging -> accentColor
+                            checked -> accentColor.copy(alpha = 0.85f)
+                            else -> hairlineStrongColor
+                        },
+                        animationSpec = tween(durationMillis = 140),
+                        label = "obsidian_module_row_border_${module.name}",
+                    )
+
+                    val toggleModule: () -> Unit = {
+                        if (!isLastEnabled) {
+                            val nextEnabledSet = if (checked) {
+                                enabledSet - module
+                            } else {
+                                enabledSet + module
+                            }
+                            val next = rowOrder.filter { it in nextEnabledSet }
+                            if (next.isNotEmpty()) {
+                                onModulesChanged(next)
+                            }
+                        }
+                    }
+
+                    val rowShape = RoundedCornerShape(12.dp)
+                    val dragElevationPx = with(density) { dragElevation.toPx() }
+                    Surface(
+                        shape = rowShape,
+                        color = containerColor,
+                        border = BorderStroke(
+                            width = if (isDragging) 1.75.dp else if (checked) 1.5.dp else 1.dp,
+                            color = borderColor,
+                        ),
                         modifier = Modifier
+                            .zIndex(if (isDragging) 1f else 0f)
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                            .heightIn(min = 48.dp)
+                            .onSizeChanged { sz ->
+                                if (sz.height > 0) {
+                                    rowHeightsPx[module] = sz.height
+                                }
+                            }
+                            .graphicsLayer {
+                                scaleX = dragScale
+                                scaleY = dragScale
+                                translationY = dragTranslationY
+                                shadowElevation = dragElevationPx
+                                shape = rowShape
+                                clip = false
+                            }
+                            .clip(rowShape)
+                            .clickable(
+                                enabled = !isLastEnabled && draggingModule == null,
+                                role = Role.Checkbox,
+                                onClick = toggleModule,
+                            )
+                            .testTag("obsidian_module_checkbox_${module.name}"),
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (checked) accentColor else mutedColor,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = contentColor,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Checkbox(
-                            checked = checked,
-                            enabled = !isLastEnabled,
-                            onCheckedChange = { toggleModule() },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = accentColor,
-                                uncheckedColor = mutedColor,
-                                checkmarkColor = contentColor,
-                                disabledCheckedColor = accentColor.copy(alpha = 0.55f),
-                            ),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 10.dp, top = 2.dp, bottom = 2.dp),
+                        ) {
+                            var handleCoords by remember(module) { mutableStateOf<LayoutCoordinates?>(null) }
+                            val latestHandleCoords by rememberUpdatedState(handleCoords)
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .semantics {
+                                        contentDescription = reorderCd
+                                    }
+                                    .testTag("obsidian_module_drag_handle_${module.name}")
+                                    .onGloballyPositioned { coords -> handleCoords = coords }
+                                    .pointerInput(module, targetKey, rowSpacingPx) {
+                                        fun toRoot(localPos: Offset): Offset =
+                                            latestHandleCoords?.takeIf { it.isAttached }?.localToRoot(localPos)
+                                                ?: localPos
+
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial,
+                                            )
+                                            down.consume()
+                                            val startRootY = toRoot(down.position).y
+                                            val initialOrder = latestRowOrder
+                                            val startTop = slotTopPxOf(initialOrder, module)
+
+                                            dragStartSlotTopPx = startTop
+                                            dragDesiredTopPx = startTop
+                                            draggingModule = module
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                                            var lastPointerId = down.id
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.id == lastPointerId }
+                                                        ?: event.changes.firstOrNull()
+                                                        ?: break
+                                                    lastPointerId = change.id
+                                                    event.changes.forEach { it.consume() }
+                                                    if (!change.pressed) break
+
+                                                    val currentRootY = toRoot(change.position).y
+                                                    val rawDeltaY = currentRootY - startRootY
+                                                    val orderNow = latestRowOrder
+                                                    val activeHeight = heightPxOf(module)
+                                                    val totalHeight = orderNow.sumOf { heightPxOf(it).toDouble() }.toFloat() +
+                                                        rowSpacingPx * (orderNow.size - 1).coerceAtLeast(0)
+                                                    val maxTop = (totalHeight - activeHeight).coerceAtLeast(0f)
+                                                    val desiredTop = (dragStartSlotTopPx + rawDeltaY).coerceIn(0f, maxTop)
+                                                    dragDesiredTopPx = desiredTop
+
+                                                    val mutableOrder = orderNow.toMutableList()
+                                                    var curIdx = mutableOrder.indexOf(module)
+                                                    var swapped = false
+                                                    if (curIdx >= 0) {
+                                                        while (curIdx > 0) {
+                                                            val prevModule = mutableOrder[curIdx - 1]
+                                                            val prevTop = slotTopPxOf(mutableOrder, prevModule)
+                                                            val prevMid = prevTop + heightPxOf(prevModule) * 0.5f
+                                                            if (desiredTop < prevMid) {
+                                                                mutableOrder[curIdx] = prevModule
+                                                                mutableOrder[curIdx - 1] = module
+                                                                curIdx -= 1
+                                                                swapped = true
+                                                            } else {
+                                                                break
+                                                            }
+                                                        }
+                                                        while (curIdx < mutableOrder.lastIndex) {
+                                                            val nextModule = mutableOrder[curIdx + 1]
+                                                            val nextTop = slotTopPxOf(mutableOrder, nextModule)
+                                                            val nextMid = nextTop + heightPxOf(nextModule) * 0.5f
+                                                            if (desiredTop + activeHeight > nextMid) {
+                                                                mutableOrder[curIdx] = nextModule
+                                                                mutableOrder[curIdx + 1] = module
+                                                                curIdx += 1
+                                                                swapped = true
+                                                            } else {
+                                                                break
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if (swapped) {
+                                                        rowOrder = mutableOrder
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        val previewOrder = mutableOrder.filter { it in latestEnabledSet }
+                                                        if (previewOrder.isNotEmpty()) {
+                                                            latestOnPreviewOrderChanged(previewOrder)
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                val finalOrder = latestRowOrder
+                                                settleStartTopPx[module] = dragDesiredTopPx
+                                                draggingModule = null
+                                                val nextEnabled = finalOrder.filter { it in latestEnabledSet }
+                                                if (nextEnabled.isNotEmpty() && nextEnabled != latestEnabledDistinct) {
+                                                    latestOnModulesChanged(nextEnabled)
+                                                } else {
+                                                    latestOnPreviewOrderChanged(null)
+                                                }
+                                            }
+                                        }
+                                    },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = null,
+                                    tint = handleTint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (checked) accentColor else mutedColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = contentColor,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Checkbox(
+                                checked = checked,
+                                enabled = !isLastEnabled,
+                                onCheckedChange = { toggleModule() },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = accentColor,
+                                    uncheckedColor = mutedColor,
+                                    checkmarkColor = contentColor,
+                                    disabledCheckedColor = accentColor.copy(alpha = 0.55f),
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
-        if (enabledModules.size <= 1) {
+        if (enabledDistinct.size <= 1) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.obsidian_settings_modules_min_hint),

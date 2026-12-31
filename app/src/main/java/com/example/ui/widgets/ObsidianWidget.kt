@@ -149,7 +149,7 @@ import kotlin.math.roundToInt
 
 private const val OBSIDIAN_NATURAL_WIDTH_DP = 320f
 private const val OBSIDIAN_CLOCK_HEIGHT_DP = 96f
-private const val OBSIDIAN_WEATHER_HEIGHT_DP = 174f
+private const val OBSIDIAN_WEATHER_HEIGHT_DP = 148f
 private const val OBSIDIAN_CALENDAR_WEEK_HEIGHT_DP = 166f
 private const val OBSIDIAN_CALENDAR_MONTH_HEIGHT_DP = 320f
 private const val OBSIDIAN_MODULE_DIVIDER_GAP_DP = 28f
@@ -173,7 +173,6 @@ private data class ObsidianResolvedPalette(
     val primaryInk: Color,
     val secondaryInk: Color,
     val mutedInk: Color,
-    val dividerColor: Color,
     val highlightShadow: Color,
     val ambientShadow: Color,
     val borderHighlight: Color,
@@ -188,6 +187,7 @@ private data class ObsidianResolvedPalette(
 private data class ObsidianTypographyContext(
     val fontFamily: FontFamily,
     val fontWeight: FontWeight,
+    val heroFontWeight: FontWeight,
     val fontScale: Float,
 ) {
     fun style(
@@ -199,6 +199,23 @@ private data class ObsidianTypographyContext(
     ): TextStyle = TextStyle(
         fontFamily = fontFamily,
         fontWeight = fontWeight,
+        fontSynthesis = FontSynthesis.All,
+        fontSize = (sizeSp * fontScale).coerceAtLeast(8f).sp,
+        lineHeight = (lineHeightSp * fontScale).coerceAtLeast(10f).sp,
+        letterSpacing = (letterSpacingSp * fontScale).sp,
+        color = color,
+        fontFeatureSettings = if (tabular) "tnum" else null,
+    )
+
+    fun heroStyle(
+        sizeSp: Float,
+        color: Color,
+        lineHeightSp: Float = sizeSp * 1.08f,
+        letterSpacingSp: Float = 0f,
+        tabular: Boolean = true,
+    ): TextStyle = TextStyle(
+        fontFamily = fontFamily,
+        fontWeight = heroFontWeight,
         fontSynthesis = FontSynthesis.All,
         fontSize = (sizeSp * fontScale).coerceAtLeast(8f).sp,
         lineHeight = (lineHeightSp * fontScale).coerceAtLeast(10f).sp,
@@ -293,6 +310,11 @@ fun ObsidianWidget(
         ObsidianFontMode.THEME -> themeWeight
         ObsidianFontMode.EXTRA_LIGHT -> ObsidianTokens.DisplayWeight
     }
+    val heroFontWeight = when (globalStyle.fontMode) {
+        ObsidianFontMode.THEME ->
+            if (resolvedFontWeight.weight >= FontWeight.Bold.weight) FontWeight.Medium else resolvedFontWeight
+        ObsidianFontMode.EXTRA_LIGHT -> ObsidianTokens.DisplayWeight
+    }
 
     val requestedScale = instanceConfig.scaleFactor
         .takeIf { it.isFinite() && it > 0f }
@@ -338,15 +360,17 @@ fun ObsidianWidget(
         val cardRadius = ObsidianTokens.CardRadius * effectiveScale
         val troughRadius = ObsidianTokens.TroughRadius * effectiveScale
         val cardPadding = ObsidianTokens.CardPadding * effectiveScale
-        val moduleGap = (14f * effectiveScale).dp
-        val dividerThickness = 0.75.dp
+        val moduleGap = (13f * effectiveScale).dp
+        val dividerThickness = 2.dp
+        val moduleGapPx = with(density) { moduleGap.toPx() }
+        val grooveBandPx = with(density) { 1.dp.toPx() }
         val totalGapPx = with(density) { (moduleGap * 2f + dividerThickness).toPx() }
-        val dividerStrokePx = with(density) { dividerThickness.toPx() }
 
-        val typography = remember(globalFontFamily, resolvedFontWeight, globalFontScale, effectiveScale) {
+        val typography = remember(globalFontFamily, resolvedFontWeight, heroFontWeight, globalFontScale, effectiveScale) {
             ObsidianTypographyContext(
                 fontFamily = globalFontFamily,
                 fontWeight = resolvedFontWeight,
+                heroFontWeight = heroFontWeight,
                 fontScale = globalFontScale * effectiveScale,
             )
         }
@@ -428,19 +452,28 @@ fun ObsidianWidget(
                     .drawBehind {
                         if (orderedModules.size > 1 && dividerAlpha > 0.01f) {
                             var cursorY = 0f
-                            val divColor = palette.dividerColor.copy(
-                                alpha = (palette.dividerColor.alpha * dividerAlpha).coerceIn(0f, 1f),
+                            val topEdgeColor = ObsidianTokens.GrooveDarkEdge.copy(
+                                alpha = (ObsidianTokens.GrooveDarkEdge.alpha * dividerAlpha).coerceIn(0f, 1f),
+                            )
+                            val bottomRimColor = ObsidianTokens.GrooveLightRim.copy(
+                                alpha = (ObsidianTokens.GrooveLightRim.alpha * dividerAlpha).coerceIn(0f, 1f),
                             )
                             for (i in 0 until orderedModules.lastIndex) {
                                 val h = (moduleHeightsPx[orderedModules[i]] ?: 0).toFloat()
                                 if (h > 0f) {
                                     cursorY += h
-                                    val lineY = cursorY + totalGapPx * 0.5f
-                                    drawLine(
-                                        color = divColor,
-                                        start = Offset(0f, lineY),
-                                        end = Offset(size.width, lineY),
-                                        strokeWidth = dividerStrokePx,
+                                    // Recessed 2dp groove: 1dp dark top edge + 1dp subtle light bottom rim.
+                                    // Inset horizontally by cardPadding (20dp * effectiveScale, ~16-20dp from card edges).
+                                    val grooveTopY = cursorY + moduleGapPx
+                                    drawRect(
+                                        color = topEdgeColor,
+                                        topLeft = Offset(0f, grooveTopY),
+                                        size = Size(size.width, grooveBandPx),
+                                    )
+                                    drawRect(
+                                        color = bottomRimColor,
+                                        topLeft = Offset(0f, grooveTopY + grooveBandPx),
+                                        size = Size(size.width, grooveBandPx),
                                     )
                                     cursorY += totalGapPx
                                 }
@@ -854,7 +887,6 @@ private fun rememberObsidianPalette(globalStyle: ObsidianGlobalStyle): ObsidianR
                     primaryInk = primaryInk,
                     secondaryInk = primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
                     mutedInk = primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
-                    dividerColor = primaryInk.copy(alpha = 0.08f),
                     highlightShadow = Color.White.copy(alpha = 0.055f * darknessAlpha.coerceAtLeast(0.30f)),
                     ambientShadow = Color.Black.copy(alpha = 0.78f * darknessAlpha.coerceAtLeast(0.35f)),
                     borderHighlight = Color.White.copy(alpha = 0.075f),
@@ -910,7 +942,6 @@ private fun rememberObsidianPalette(globalStyle: ObsidianGlobalStyle): ObsidianR
                     primaryInk = primaryInk,
                     secondaryInk = primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
                     mutedInk = primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
-                    dividerColor = primaryInk.copy(alpha = 0.10f),
                     highlightShadow = if (isLightAmbient) {
                         Color.White.copy(alpha = 0.56f)
                     } else {
@@ -1277,7 +1308,7 @@ private fun ObsidianClockModule(
             ) {
                 Text(
                     text = timeText.ifBlank { "--:--" },
-                    style = type.style(
+                    style = type.heroStyle(
                         sizeSp = 46f,
                         lineHeightSp = 48f,
                         letterSpacingSp = -1.2f,
@@ -1341,8 +1372,10 @@ private fun ObsidianClockModule(
                         text = "$clampedBattery%",
                         iconTint = if (isCharging) palette.accentColor else palette.secondaryInk,
                         textColor = palette.secondaryInk,
-                        iconSize = statusIconSize,
+                        iconSize = (14.5f * scale).dp,
                         type = type,
+                        textSizeSp = 13f,
+                        lineHeightSp = 15.5f,
                     )
                 }
 
@@ -1394,6 +1427,8 @@ private fun CompactMetaToken(
     textColor: Color,
     iconSize: Dp,
     type: ObsidianTypographyContext,
+    textSizeSp: Float = 11.5f,
+    lineHeightSp: Float = 14f,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1408,8 +1443,8 @@ private fun CompactMetaToken(
         Text(
             text = text,
             style = type.style(
-                sizeSp = 11.5f,
-                lineHeightSp = 14f,
+                sizeSp = textSizeSp,
+                lineHeightSp = lineHeightSp,
                 color = textColor,
                 tabular = true,
             ),
@@ -1431,7 +1466,7 @@ private fun ObsidianWeatherModule(
 ) {
     val loaded = weatherState as? WeatherState.Loaded
     val todayForecast = loaded?.dailyForecasts?.firstOrNull()
-    val heroIconSize = (54f * scale).dp
+    val heroIconSize = (38f * scale).dp
     val upcomingFour = remember(loaded?.dailyForecasts) {
         loaded?.dailyForecasts?.drop(1)?.take(4).orEmpty()
     }
@@ -1450,7 +1485,7 @@ private fun ObsidianWeatherModule(
                     Modifier
                 },
             ),
-        verticalArrangement = Arrangement.spacedBy((12f * scale).dp),
+        verticalArrangement = Arrangement.spacedBy((8f * scale).dp),
     ) {
         Row(
             modifier = Modifier
@@ -1459,47 +1494,73 @@ private fun ObsidianWeatherModule(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (loaded != null) {
-                ObsidianMinimalWeatherIcon(
-                    weatherCode = loaded.weatherCode,
-                    isDay = loaded.isDay,
-                    contentDescription = stringResource(R.string.cd_weather_icon),
-                    modifier = Modifier.size(heroIconSize),
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(heroIconSize),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = when (weatherState) {
-                            WeatherState.Unavailable -> Icons.Outlined.CloudOff
-                            else -> Icons.Rounded.WbSunny
-                        },
-                        contentDescription = stringResource(R.string.cd_weather_icon),
-                        tint = palette.mutedInk,
-                        modifier = Modifier.size((30f * scale).dp),
+            Row(
+                modifier = Modifier
+                    .obsidianRecessedTrough(
+                        cornerRadius = troughRadius,
+                        shadowDepth = ObsidianTokens.ShadowDepth,
+                        palette = palette,
                     )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy((2f * scale).dp),
+                    .padding(horizontal = (12f * scale).dp, vertical = (6f * scale).dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((8f * scale).dp),
             ) {
                 if (loaded != null) {
                     Text(
                         text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
-                        style = type.style(
-                            sizeSp = 38f,
-                            lineHeightSp = 40f,
+                        style = type.heroStyle(
+                            sizeSp = 32f,
+                            lineHeightSp = 34f,
                             letterSpacingSp = -1.0f,
                             color = palette.primaryInk,
                             tabular = true,
                         ),
                         maxLines = 1,
                     )
+                    ObsidianMinimalWeatherIcon(
+                        weatherCode = loaded.weatherCode,
+                        isDay = loaded.isDay,
+                        contentDescription = stringResource(R.string.cd_weather_icon),
+                        modifier = Modifier.size(heroIconSize),
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.obsidian_weather_placeholder_temp),
+                        style = type.heroStyle(
+                            sizeSp = 28f,
+                            lineHeightSp = 30f,
+                            color = palette.mutedInk,
+                            tabular = true,
+                        ),
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier.size(heroIconSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = when (weatherState) {
+                                WeatherState.Unavailable -> Icons.Outlined.CloudOff
+                                else -> Icons.Rounded.WbSunny
+                            },
+                            contentDescription = stringResource(R.string.cd_weather_icon),
+                            tint = when (weatherState) {
+                                WeatherState.Unavailable -> palette.mutedInk
+                                else -> ObsidianTokens.SunAmber
+                            },
+                            modifier = Modifier.size((26f * scale).dp),
+                        )
+                    }
+                }
+            }
 
+            Spacer(modifier = Modifier.width((8f * scale).dp))
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy((3f * scale).dp),
+            ) {
+                if (loaded != null) {
                     val highTemp = todayForecast?.temperatureMaxC?.let {
                         formatCompactDegree(it, useFahrenheit, includeUnit = false)
                     }
@@ -1518,14 +1579,14 @@ private fun ObsidianWeatherModule(
                             if (highTemp != null) {
                                 Text(
                                     text = stringResource(R.string.weather_high_badge, highTemp),
-                                    style = type.style(sizeSp = 12f, color = palette.secondaryInk, tabular = true),
+                                    style = type.style(sizeSp = 13.5f, color = palette.secondaryInk, tabular = true),
                                     maxLines = 1,
                                 )
                             }
                             if (lowTemp != null) {
                                 Text(
                                     text = stringResource(R.string.weather_low_badge, lowTemp),
-                                    style = type.style(sizeSp = 12f, color = palette.mutedInk, tabular = true),
+                                    style = type.style(sizeSp = 13.5f, color = palette.mutedInk, tabular = true),
                                     maxLines = 1,
                                 )
                             }
@@ -1540,7 +1601,7 @@ private fun ObsidianWeatherModule(
                             if (uvValue != null) {
                                 Text(
                                     text = stringResource(R.string.weather_focus_uv_label, uvValue.roundToInt().toString()),
-                                    style = type.style(sizeSp = 11f, color = palette.mutedInk, tabular = true),
+                                    style = type.style(sizeSp = 12.5f, color = palette.mutedInk, tabular = true),
                                     maxLines = 1,
                                 )
                             }
@@ -1553,11 +1614,11 @@ private fun ObsidianWeatherModule(
                                         imageVector = Icons.Outlined.WaterDrop,
                                         contentDescription = stringResource(R.string.cd_precip_probability),
                                         tint = palette.accentColor,
-                                        modifier = Modifier.size((11f * scale).dp),
+                                        modifier = Modifier.size((12.5f * scale).dp),
                                     )
                                     Text(
                                         text = stringResource(R.string.obsidian_precip_format, precipValue.coerceIn(0, 100)),
-                                        style = type.style(sizeSp = 11f, color = palette.accentColor, tabular = true),
+                                        style = type.style(sizeSp = 12.5f, color = palette.accentColor, tabular = true),
                                         maxLines = 1,
                                     )
                                 }
@@ -1566,18 +1627,15 @@ private fun ObsidianWeatherModule(
                     }
                 } else {
                     Text(
-                        text = stringResource(R.string.obsidian_weather_placeholder_temp),
-                        style = type.style(sizeSp = 32f, lineHeightSp = 34f, color = palette.mutedInk, tabular = true),
-                    )
-                    Text(
                         text = when (weatherState) {
                             WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
                             WeatherState.Loading -> stringResource(R.string.weather_loading)
                             WeatherState.Unavailable -> stringResource(R.string.weather_unavailable)
                             is WeatherState.Loaded -> ""
                         },
-                        style = type.style(sizeSp = 12f, color = palette.secondaryInk),
+                        style = type.style(sizeSp = 12.5f, color = palette.secondaryInk),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1592,7 +1650,7 @@ private fun ObsidianWeatherModule(
                         shadowDepth = ObsidianTokens.ShadowDepth,
                         palette = palette,
                     )
-                    .padding(horizontal = (12f * scale).dp, vertical = (12f * scale).dp),
+                    .padding(horizontal = (10f * scale).dp, vertical = (8f * scale).dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1625,7 +1683,7 @@ private fun ForecastTroughColumn(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy((4f * scale).dp),
+        verticalArrangement = Arrangement.spacedBy((2.5f * scale).dp),
     ) {
         Text(
             text = dayLabel,
@@ -1645,13 +1703,13 @@ private fun ForecastTroughColumn(
         )
         Text(
             text = formatCompactDegree(forecast.temperatureMaxC, useFahrenheit, includeUnit = false),
-            style = type.style(sizeSp = 12.5f, color = palette.primaryInk, tabular = true),
+            style = type.style(sizeSp = 13.5f, color = palette.primaryInk, tabular = true),
             maxLines = 1,
         )
         forecast.temperatureMinC?.let { minTemp ->
             Text(
                 text = formatCompactDegree(minTemp, useFahrenheit, includeUnit = false),
-                style = type.style(sizeSp = 11f, color = palette.mutedInk, tabular = true),
+                style = type.style(sizeSp = 12.5f, color = palette.mutedInk, tabular = true),
                 maxLines = 1,
             )
         }

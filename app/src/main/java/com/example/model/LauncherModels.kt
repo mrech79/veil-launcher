@@ -513,7 +513,7 @@ object ObsidianWidgetDefaults {
         val moduleSum = unique.sumOf { module ->
             when (module) {
                 ObsidianModuleType.CLOCK -> 96
-                ObsidianModuleType.WEATHER -> 174
+                ObsidianModuleType.WEATHER -> 148
                 ObsidianModuleType.CALENDAR -> 132
             }
         }
