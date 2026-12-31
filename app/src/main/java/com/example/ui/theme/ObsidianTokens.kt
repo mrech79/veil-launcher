@@ -18,11 +18,10 @@ object ObsidianTokens {
     val GrooveDarkEdge: Color = Color(0x99000000)
     val GrooveLightRim: Color = Color(0x14FFFFFF)
     val AccentCyan: Color = Color(0xFF5EA8B8)
-    val SunAmber: Color = Color(0xFFE2BE78)
     val CardRadius: Dp = 30.dp
     val TroughRadius: Dp = 20.dp
     val BottomPillH: Dp = 56.dp
-    val CardPadding: Dp = 20.dp
+    val CardPadding: Dp = 16.dp
     const val ShadowDepth: Float = 1.00f
     val DisplayWeight: FontWeight = FontWeight.ExtraLight
 }

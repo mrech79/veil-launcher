@@ -518,7 +518,7 @@ object ObsidianWidgetDefaults {
             }
         }
         val gaps = (unique.size - 1).coerceAtLeast(0) * 28
-        return (moduleSum + gaps + 40).coerceIn(136, MAX_HEIGHT_DP)
+        return (moduleSum + gaps + 32).coerceIn(136, MAX_HEIGHT_DP)
     }
 }
 

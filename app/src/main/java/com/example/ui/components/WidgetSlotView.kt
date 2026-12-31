@@ -1850,7 +1850,7 @@ private fun BuiltInMinimalWidgetCard(
                     },
                 )
                 .then(
-                    if (compact) {
+                    if (compact && builtInId != BuiltInWidgetId.OBSIDIAN) {
                         Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     } else {
                         Modifier

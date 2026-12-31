@@ -72,13 +72,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -325,7 +331,11 @@ fun VeilWidgetsGalleryDialog(
     var dismissNotified by remember { mutableStateOf(false) }
     var pendingExitCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
         if (!isDismissing) {
             visibleState.targetState = true
         }
@@ -383,6 +393,11 @@ fun VeilWidgetsGalleryDialog(
             val win = findDialogWindow(dialogView)
             if (win != null) {
                 configureVeilDialogWindow(win = win, fullScreen = true, disableSystemDim = true)
+                val stateBits = win.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE
+                if (stateBits != WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN) {
+                    val adjustBits = win.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+                    win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or adjustBits)
+                }
             }
         }
 
@@ -440,7 +455,7 @@ fun VeilWidgetsGalleryDialog(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
-                    .veilImeContainerPadding()
+                    .veilImeContainerPadding(enableImeNestedScroll = false)
                     .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp)
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)
@@ -534,6 +549,20 @@ fun VeilWidgetsGalleryDialog(
                         CompositionLocalProvider(
                             LocalIsLightWallpaper provides false,
                         ) {
+                            val consumeVerticalOverscroll = remember {
+                                object : NestedScrollConnection {
+                                    override fun onPostScroll(
+                                        consumed: Offset,
+                                        available: Offset,
+                                        source: NestedScrollSource,
+                                    ): Offset = Offset(x = 0f, y = available.y)
+
+                                    override suspend fun onPostFling(
+                                        consumed: Velocity,
+                                        available: Velocity,
+                                    ): Velocity = Velocity(x = 0f, y = available.y)
+                                }
+                            }
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -543,6 +572,7 @@ fun VeilWidgetsGalleryDialog(
                                     .fillMaxWidth()
                                     .weight(1f, fill = false)
                                     .heightIn(max = 620.dp)
+                                    .nestedScroll(consumeVerticalOverscroll)
                                     .testTag("veil_widgets_gallery_grid"),
                             ) {
                                 item(

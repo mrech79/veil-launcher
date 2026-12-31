@@ -845,6 +845,7 @@ fun VeilDialog(
         decorFitsSystemWindows = false,
     ),
     contentPadding: PaddingValues = PaddingValues(24.dp),
+    enableImeNestedScroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val theme = LocalVeilTheme.current
@@ -978,7 +979,7 @@ fun VeilDialog(
                                 .union(WindowInsets.displayCutout)
                                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )
-                        .veilImeContainerPadding()
+                        .veilImeContainerPadding(enableImeNestedScroll = enableImeNestedScroll)
                         .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp)
                         .animateEnterExit(
                             enter = scaleIn(

@@ -3,19 +3,6 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Subtle cool silver crescent peeking from upper right -->
-    <path
-        android:pathData="M19.8,9.8 A3.8,3.8 0 0,1 14.9,4.9 A4.1,4.1 0 0,0 13.0,9.4"
-        android:strokeColor="#9AA8B8"
-        android:strokeWidth="1.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M15.8,11.6 A4.1,4.1 0 0,0 19.8,9.8"
-        android:strokeColor="#9AA8B8"
-        android:strokeWidth="1.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
     <!-- Foreground soft cool gray cloud outline -->
     <path
         android:pathData="M6.4,18.9 A2.9,2.9 0 0,1 6.4,13.1 A4.35,4.35 0 0,1 14.95,12.0 A3.45,3.45 0 0,1 16.1,18.9 Z"

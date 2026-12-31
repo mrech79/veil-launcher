@@ -1155,6 +1155,9 @@ fun HomeScreen(
                 val longPressGuardMs = minOf((viewConfiguration.longPressTimeoutMillis - 20L).coerceAtLeast(220L), 260L)
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (dismissController.hasActiveOverlays() || dismissController.isDismissInFlight()) {
+                        return@awaitEachGesture
+                    }
                     val rootPos = latestHomeCoords?.localToRoot(down.position) ?: down.position
                     if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
                         return@awaitEachGesture
@@ -1201,7 +1204,12 @@ fun HomeScreen(
 
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (latestIsDraggingWidget) break
+                        if (latestIsDraggingWidget ||
+                            dismissController.hasActiveOverlays() ||
+                            dismissController.isDismissInFlight()
+                        ) {
+                            break
+                        }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (gestureDecidedVertical && !triggered && !latestIsDraggingWidget) {
@@ -1573,10 +1581,10 @@ fun HomeScreen(
                             Modifier
                         },
                     )
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 24.dp)
-                    .onGloballyPositioned { coords -> canvasBoundsInRoot = coords.boundsInRoot() },
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
+                val homeHorizontalMarginDp = 24f
+                val obsidianHorizontalMarginDp = 6f
                 val safeMaxWidthDp = if (constraints.hasBoundedWidth && maxWidth.value.isFinite()) {
                     maxWidth.value.coerceAtLeast(1f)
                 } else {
@@ -1587,7 +1595,8 @@ fun HomeScreen(
                 } else {
                     720f
                 }
-                val canvasMaxWidthDp = safeMaxWidthDp
+                val canvasMaxWidthDp = (safeMaxWidthDp - homeHorizontalMarginDp * 2f).coerceAtLeast(1f)
+                val obsidianCanvasMaxWidthDp = (safeMaxWidthDp - obsidianHorizontalMarginDp * 2f).coerceAtLeast(1f)
                 val canvasMaxHeightDp = (safeMaxHeightDp - 8f).coerceAtLeast(1f)
                 val defaultSafeBottomDp = (safeMaxHeightDp - 96f).coerceAtLeast(1f)
 
@@ -1882,70 +1891,15 @@ fun HomeScreen(
                     }
                 }
 
-                // 1) Built-in Clock / Weather Header (freely draggable across full canvas)
-                BuiltInHeaderCard(
-                    timeText = state.timeText,
-                    dateText = state.dateText,
-                    weekdayShortText = state.weekdayShortText,
-                    weekdayFullText = state.weekdayFullText,
-                    shortDateText = state.shortDateText,
-                    ordinalDateText = state.ordinalDateText,
-                    nextAlarmText = state.nextAlarmText,
-                    clockStyleId = state.preferences.clockStyleId,
-                    clockTimeColorMode = state.preferences.clockTimeColorMode,
-                    clockOverlapLayout = state.preferences.clockOverlapLayout,
-                    clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
-                    clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
-                    clockTextAlignment = state.preferences.clockTextAlignment,
-                    clockDarkTranslucent = state.preferences.clockDarkTranslucent,
-                    widgetAppearanceMode = state.preferences.widgetAppearanceMode,
-                    clockGlassOpacity = state.preferences.clockGlassOpacity,
-                    builtInHeaderBackgroundMode = state.preferences.builtInHeaderBackgroundMode,
-                    weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
-                    clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
-                    labelFontColorArgb = state.preferences.labelFontColorArgb,
-                    showClockAlarm = state.preferences.showClockAlarm,
-                    showClockBattery = state.preferences.showClockBattery,
-                    batteryPercent = state.batteryPercent,
-                    isCharging = state.isCharging,
-                    weatherState = state.weatherState,
-                    useFahrenheit = state.preferences.useFahrenheit,
-                    showWeatherCityName = state.preferences.showWeatherCityName,
-                    fontScale = state.preferences.headerFontScale,
-                    clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
-                    clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
-                    topOffsetDp = state.preferences.headerTopOffsetDp,
-                    builtInOffsetXDp = state.preferences.builtInHeaderOffsetXDp,
-                    builtInWidthFraction = state.preferences.builtInHeaderWidthFraction,
-                    builtInStackable = state.preferences.builtInHeaderStackable,
-                    builtInStackedPages = state.preferences.builtInHeaderStackedPages,
-                    showBuiltInClock = state.preferences.showBuiltInClock,
-                    showBuiltInWeather = state.preferences.showBuiltInWeather,
-                    canvasMaxWidthDp = canvasMaxWidthDp,
-                    canvasMaxHeightDp = canvasMaxHeightDp,
-                    canvasMinYDp = canvasMinYDp,
-                    editingWidgetKey = state.editingWidgetKey,
-                    widgetHost = widgetHost,
-                    onSnapDragPosition = snapDragPosition,
-                    onItemDragFinished = onItemDragFinished,
-                    onWidgetDragStart = onWidgetDragStart,
-                    onWidgetDragEnd = onWidgetDragEnd,
-                    onReportRestingBounds = onReportRestingBounds,
-                    onEnterWidgetEditMode = onEnterWidgetEditMode,
-                    onExitWidgetEditMode = onExitWidgetEditMode,
-                    onCommitBuiltInHeaderTransform = onCommitBuiltInHeaderTransform,
-                    onSetBuiltInStackable = onSetBuiltInStackable,
-                    onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
-                    onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
-                    onOpenClockSettings = { onOpenClockSettings(null) },
-                    onOpenWidgetSettings = onOpenWidgetSettings,
-                    onRequestWeatherPermission = onRequestWeatherPermission,
-                    onOpenWeatherApp = onOpenWeatherApp,
-                    onObsidianModulesChange = onUpdateBuiltInHeaderStackObsidianModules,
-                )
+                val (obsidianHeaderWidgets, standardHeaderWidgets) = remember(state.preferences.headerWidgets) {
+                    state.preferences.headerWidgets.partition { it.isObsidianSlot() }
+                }
+                val hasActiveObsidian = obsidianHeaderWidgets.any { slot ->
+                    state.editingWidgetKey == "header_${slot.id}" || draggingWidgetId == slot.id
+                }
 
-                // 2) Independently placed widgets
-                state.preferences.headerWidgets.forEach { slot ->
+                @Composable
+                fun RenderHeaderWidgetSlot(slot: WidgetSlotConfig, slotCanvasMaxWidthDp: Float) {
                     val slotKey = "header_${slot.id}"
                     WidgetSlotView(
                         slot = slot,
@@ -1985,7 +1939,7 @@ fun HomeScreen(
                         isEditing = state.editingWidgetKey == slotKey,
                         isDropTargetHighlighted = hoveredMergeTargetId == slot.id,
                         maxStackSize = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
-                        canvasMaxWidthDp = canvasMaxWidthDp,
+                        canvasMaxWidthDp = slotCanvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
                         onSnapDragPosition = snapDragPosition,
@@ -2051,6 +2005,99 @@ fun HomeScreen(
                         onObsidianModulesChange = onUpdateHeaderObsidianModules?.let { cb ->
                             { pageId, modules -> cb(slot.id, pageId, modules) }
                         },
+                    )
+                }
+
+                if (obsidianHeaderWidgets.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = obsidianHorizontalMarginDp.dp)
+                            .zIndex(if (hasActiveObsidian) 2f else 0f),
+                    ) {
+                        obsidianHeaderWidgets.forEach { slot ->
+                            RenderHeaderWidgetSlot(
+                                slot = slot,
+                                slotCanvasMaxWidthDp = obsidianCanvasMaxWidthDp,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = homeHorizontalMarginDp.dp)
+                        .zIndex(if (hasActiveObsidian) 0f else 1f)
+                        .onGloballyPositioned { coords -> canvasBoundsInRoot = coords.boundsInRoot() },
+                ) {
+                // 1) Built-in Clock / Weather Header (freely draggable across full canvas)
+                BuiltInHeaderCard(
+                    timeText = state.timeText,
+                    dateText = state.dateText,
+                    weekdayShortText = state.weekdayShortText,
+                    weekdayFullText = state.weekdayFullText,
+                    shortDateText = state.shortDateText,
+                    ordinalDateText = state.ordinalDateText,
+                    nextAlarmText = state.nextAlarmText,
+                    clockStyleId = state.preferences.clockStyleId,
+                    clockTimeColorMode = state.preferences.clockTimeColorMode,
+                    clockOverlapLayout = state.preferences.clockOverlapLayout,
+                    clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                    clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                    clockTextAlignment = state.preferences.clockTextAlignment,
+                    clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                    widgetAppearanceMode = state.preferences.widgetAppearanceMode,
+                    clockGlassOpacity = state.preferences.clockGlassOpacity,
+                    builtInHeaderBackgroundMode = state.preferences.builtInHeaderBackgroundMode,
+                    weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
+                    clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
+                    labelFontColorArgb = state.preferences.labelFontColorArgb,
+                    showClockAlarm = state.preferences.showClockAlarm,
+                    showClockBattery = state.preferences.showClockBattery,
+                    batteryPercent = state.batteryPercent,
+                    isCharging = state.isCharging,
+                    weatherState = state.weatherState,
+                    useFahrenheit = state.preferences.useFahrenheit,
+                    showWeatherCityName = state.preferences.showWeatherCityName,
+                    fontScale = state.preferences.headerFontScale,
+                    clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
+                    clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                    topOffsetDp = state.preferences.headerTopOffsetDp,
+                    builtInOffsetXDp = state.preferences.builtInHeaderOffsetXDp,
+                    builtInWidthFraction = state.preferences.builtInHeaderWidthFraction,
+                    builtInStackable = state.preferences.builtInHeaderStackable,
+                    builtInStackedPages = state.preferences.builtInHeaderStackedPages,
+                    showBuiltInClock = state.preferences.showBuiltInClock,
+                    showBuiltInWeather = state.preferences.showBuiltInWeather,
+                    canvasMaxWidthDp = canvasMaxWidthDp,
+                    canvasMaxHeightDp = canvasMaxHeightDp,
+                    canvasMinYDp = canvasMinYDp,
+                    editingWidgetKey = state.editingWidgetKey,
+                    widgetHost = widgetHost,
+                    onSnapDragPosition = snapDragPosition,
+                    onItemDragFinished = onItemDragFinished,
+                    onWidgetDragStart = onWidgetDragStart,
+                    onWidgetDragEnd = onWidgetDragEnd,
+                    onReportRestingBounds = onReportRestingBounds,
+                    onEnterWidgetEditMode = onEnterWidgetEditMode,
+                    onExitWidgetEditMode = onExitWidgetEditMode,
+                    onCommitBuiltInHeaderTransform = onCommitBuiltInHeaderTransform,
+                    onSetBuiltInStackable = onSetBuiltInStackable,
+                    onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
+                    onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
+                    onOpenClockSettings = { onOpenClockSettings(null) },
+                    onOpenWidgetSettings = onOpenWidgetSettings,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    onObsidianModulesChange = onUpdateBuiltInHeaderStackObsidianModules,
+                )
+
+                // 2) Independently placed widgets (non-Obsidian)
+                standardHeaderWidgets.forEach { slot ->
+                    RenderHeaderWidgetSlot(
+                        slot = slot,
+                        slotCanvasMaxWidthDp = canvasMaxWidthDp,
                     )
                 }
 
@@ -2331,6 +2378,7 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
                 }
             }
 

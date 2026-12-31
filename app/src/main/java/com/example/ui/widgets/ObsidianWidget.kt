@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -77,6 +78,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -463,7 +465,7 @@ fun ObsidianWidget(
                                 if (h > 0f) {
                                     cursorY += h
                                     // Recessed 2dp groove: 1dp dark top edge + 1dp subtle light bottom rim.
-                                    // Inset horizontally by cardPadding (20dp * effectiveScale, ~16-20dp from card edges).
+                                    // Inset horizontally by cardPadding (16dp * effectiveScale).
                                     val grooveTopY = cursorY + moduleGapPx
                                     drawRect(
                                         color = topEdgeColor,
@@ -616,6 +618,7 @@ fun ObsidianWidget(
                                         batteryPercent = batteryPercent,
                                         isCharging = isCharging,
                                         nextAlarmText = nextAlarmText,
+                                        troughRadius = troughRadius,
                                         palette = palette,
                                         type = typography,
                                         scale = effectiveScale,
@@ -1269,6 +1272,7 @@ private fun ObsidianClockModule(
     batteryPercent: Int,
     isCharging: Boolean,
     nextAlarmText: String?,
+    troughRadius: Dp,
     palette: ObsidianResolvedPalette,
     type: ObsidianTypographyContext,
     scale: Float,
@@ -1281,140 +1285,154 @@ private fun ObsidianClockModule(
     val hasAlarm = !nextAlarmText.isNullOrBlank()
     val clampedBattery = batteryPercent.coerceIn(0, 100)
     val batteryIcon = resolveBatteryIcon(clampedBattery, isCharging)
-    val statusIconSize = (13f * scale).dp
+    val fullAccent = palette.accentColor.copy(alpha = 1f)
+    val sunMoonIconSize = (15f * scale).dp
+    val metaSpacing = if (hasAlarm) (5f * scale).dp else (7f * scale).dp
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy((6f * scale).dp),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((10f * scale).dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .testTag("obsidian_clock_hero")
+                .obsidianRecessedTrough(
+                    cornerRadius = troughRadius,
+                    shadowDepth = ObsidianTokens.ShadowDepth,
+                    palette = palette,
+                    maxShadowDepthDp = 9.dp,
+                )
+                .then(
+                    if (onOpenClock != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(troughRadius))
+                            .clickable(onClick = onOpenClock)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = (14f * scale).dp, vertical = (10f * scale).dp),
+            verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("obsidian_clock_hero")
-                    .then(
-                        if (onOpenClock != null) {
-                            Modifier
-                                .clip(RoundedCornerShape((12f * scale).dp))
-                                .clickable(onClick = onOpenClock)
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                Text(
-                    text = timeText.ifBlank { "--:--" },
-                    style = type.heroStyle(
-                        sizeSp = 46f,
-                        lineHeightSp = 48f,
-                        letterSpacingSp = -1.2f,
-                        color = palette.primaryInk,
-                        tabular = true,
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
+            Text(
+                text = timeText.ifBlank { "--:--" },
+                style = type.heroStyle(
+                    sizeSp = 44f,
+                    lineHeightSp = 46f,
+                    letterSpacingSp = -1.2f,
+                    color = palette.primaryInk,
+                    tabular = true,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
+
+            Text(
+                text = fullDateText,
+                style = type.style(
+                    sizeSp = 13.5f,
+                    lineHeightSp = 17f,
+                    letterSpacingSp = 0.25f,
+                    color = palette.secondaryInk,
+                ),
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .obsidianRecessedTrough(
+                    cornerRadius = troughRadius,
+                    shadowDepth = ObsidianTokens.ShadowDepth,
+                    palette = palette,
+                    maxShadowDepthDp = 9.dp,
+                )
+                .padding(horizontal = (12f * scale).dp, vertical = (10f * scale).dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(metaSpacing, Alignment.CenterVertically),
+        ) {
+            if (sunriseLabel != null) {
+                CompactMetaToken(
+                    icon = Icons.Rounded.WbTwilight,
+                    contentDescription = stringResource(R.string.obsidian_cd_sunrise),
+                    text = sunriseLabel,
+                    iconTint = fullAccent,
+                    textColor = palette.secondaryInk,
+                    iconSize = sunMoonIconSize,
+                    type = type,
+                    textSizeSp = 13.5f,
+                    lineHeightSp = 16.5f,
                 )
             }
 
-            Spacer(modifier = Modifier.width((10f * scale).dp))
+            if (sunsetLabel != null) {
+                CompactMetaToken(
+                    icon = Icons.Rounded.NightsStay,
+                    contentDescription = stringResource(R.string.obsidian_cd_sunset),
+                    text = sunsetLabel,
+                    iconTint = fullAccent,
+                    textColor = palette.secondaryInk,
+                    iconSize = sunMoonIconSize,
+                    type = type,
+                    textSizeSp = 13.5f,
+                    lineHeightSp = 16.5f,
+                )
+            }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy((3f * scale).dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape((8f * scale).dp))
+                    .then(if (onOpenBattery != null) Modifier.clickable(onClick = onOpenBattery) else Modifier),
             ) {
-                if (sunriseLabel != null || sunsetLabel != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
-                    ) {
-                        if (sunriseLabel != null) {
-                            CompactMetaToken(
-                                icon = Icons.Rounded.WbTwilight,
-                                contentDescription = stringResource(R.string.obsidian_cd_sunrise),
-                                text = sunriseLabel,
-                                iconTint = palette.accentColor,
-                                textColor = palette.secondaryInk,
-                                iconSize = statusIconSize,
-                                type = type,
-                            )
-                        }
-                        if (sunsetLabel != null) {
-                            CompactMetaToken(
-                                icon = Icons.Rounded.NightsStay,
-                                contentDescription = stringResource(R.string.obsidian_cd_sunset),
-                                text = sunsetLabel,
-                                iconTint = palette.mutedInk,
-                                textColor = palette.secondaryInk,
-                                iconSize = statusIconSize,
-                                type = type,
-                            )
-                        }
-                    }
-                }
+                CompactMetaToken(
+                    icon = batteryIcon,
+                    contentDescription = stringResource(
+                        if (isCharging) R.string.cd_battery_charging else R.string.cd_battery_level,
+                    ),
+                    text = "$clampedBattery%",
+                    iconTint = if (isCharging) fullAccent else palette.secondaryInk,
+                    textColor = palette.secondaryInk,
+                    iconSize = (16f * scale).dp,
+                    type = type,
+                    textSizeSp = 14f,
+                    lineHeightSp = 17f,
+                )
+            }
 
+            if (hasAlarm) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((3f * scale).dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape((8f * scale).dp))
-                        .then(if (onOpenBattery != null) Modifier.clickable(onClick = onOpenBattery) else Modifier),
+                        .then(if (onOpenAlarm != null) Modifier.clickable(onClick = onOpenAlarm) else Modifier),
                 ) {
                     CompactMetaToken(
-                        icon = batteryIcon,
-                        contentDescription = stringResource(
-                            if (isCharging) R.string.cd_battery_charging else R.string.cd_battery_level,
-                        ),
-                        text = "$clampedBattery%",
-                        iconTint = if (isCharging) palette.accentColor else palette.secondaryInk,
-                        textColor = palette.secondaryInk,
+                        icon = Icons.Outlined.Alarm,
+                        contentDescription = stringResource(R.string.cd_active_alarm),
+                        text = nextAlarmText.orEmpty(),
+                        iconTint = fullAccent,
+                        textColor = palette.primaryInk,
                         iconSize = (14.5f * scale).dp,
                         type = type,
                         textSizeSp = 13f,
-                        lineHeightSp = 15.5f,
+                        lineHeightSp = 16f,
                     )
-                }
-
-                if (hasAlarm) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((3f * scale).dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape((8f * scale).dp))
-                            .then(if (onOpenAlarm != null) Modifier.clickable(onClick = onOpenAlarm) else Modifier),
-                    ) {
-                        CompactMetaToken(
-                            icon = Icons.Outlined.Alarm,
-                            contentDescription = stringResource(R.string.cd_active_alarm),
-                            text = nextAlarmText.orEmpty(),
-                            iconTint = palette.accentColor,
-                            textColor = palette.primaryInk,
-                            iconSize = statusIconSize,
-                            type = type,
-                        )
-                    }
                 }
             }
         }
-
-        Text(
-            text = fullDateText,
-            style = type.style(
-                sizeSp = 14f,
-                lineHeightSp = 18f,
-                letterSpacingSp = 0.2f,
-                color = palette.secondaryInk,
-            ),
-            textAlign = TextAlign.Start,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -1427,12 +1445,12 @@ private fun CompactMetaToken(
     textColor: Color,
     iconSize: Dp,
     type: ObsidianTypographyContext,
-    textSizeSp: Float = 11.5f,
-    lineHeightSp: Float = 14f,
+    textSizeSp: Float = 13.5f,
+    lineHeightSp: Float = 16.5f,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
             imageVector = icon,
@@ -1520,6 +1538,7 @@ private fun ObsidianWeatherModule(
                     ObsidianMinimalWeatherIcon(
                         weatherCode = loaded.weatherCode,
                         isDay = loaded.isDay,
+                        accentColor = palette.accentColor,
                         contentDescription = stringResource(R.string.cd_weather_icon),
                         modifier = Modifier.size(heroIconSize),
                     )
@@ -1546,7 +1565,7 @@ private fun ObsidianWeatherModule(
                             contentDescription = stringResource(R.string.cd_weather_icon),
                             tint = when (weatherState) {
                                 WeatherState.Unavailable -> palette.mutedInk
-                                else -> ObsidianTokens.SunAmber
+                                else -> palette.accentColor.copy(alpha = 1f)
                             },
                             modifier = Modifier.size((26f * scale).dp),
                         )
@@ -1698,6 +1717,7 @@ private fun ForecastTroughColumn(
         ObsidianMinimalWeatherIcon(
             weatherCode = forecast.weatherCode,
             isDay = true,
+            accentColor = palette.accentColor,
             contentDescription = null,
             modifier = Modifier.size((24f * scale).dp),
         )
@@ -1716,43 +1736,84 @@ private fun ForecastTroughColumn(
     }
 }
 
+@Immutable
+private data class MinimalWeatherIconSpec(
+    @DrawableRes val baseRes: Int,
+    @DrawableRes val accentOverlayRes: Int? = null,
+    val tintBaseWithAccent: Boolean = false,
+)
+
 @Composable
 private fun ObsidianMinimalWeatherIcon(
     weatherCode: Int,
     isDay: Boolean,
+    accentColor: Color,
     contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
-    val iconRes = remember(weatherCode, isDay) {
-        resolveMinimalWeatherIconRes(weatherCode = weatherCode, isDay = isDay)
+    val iconSpec = remember(weatherCode, isDay) {
+        resolveMinimalWeatherIconSpec(weatherCode = weatherCode, isDay = isDay)
     }
-    Image(
-        painter = painterResource(id = iconRes),
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Fit,
-        modifier = modifier,
-    )
+    val fullAccent = accentColor.copy(alpha = 1f)
+    val accentFilter = remember(fullAccent) { ColorFilter.tint(fullAccent) }
+
+    if (iconSpec.accentOverlayRes != null) {
+        Box(modifier = modifier) {
+            Image(
+                painter = painterResource(id = iconSpec.accentOverlayRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = accentFilter,
+                modifier = Modifier.matchParentSize(),
+            )
+            Image(
+                painter = painterResource(id = iconSpec.baseRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    } else {
+        Image(
+            painter = painterResource(id = iconSpec.baseRes),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            colorFilter = if (iconSpec.tintBaseWithAccent) accentFilter else null,
+            modifier = modifier,
+        )
+    }
 }
 
-@DrawableRes
-private fun resolveMinimalWeatherIconRes(weatherCode: Int, isDay: Boolean): Int = when (weatherCode) {
-    0 -> if (isDay) R.drawable.ic_weather_min_sun else R.drawable.ic_weather_min_moon
-    1, 2 -> if (isDay) {
-        R.drawable.ic_weather_min_partly_cloudy_day
-    } else {
-        R.drawable.ic_weather_min_partly_cloudy_night
+private fun resolveMinimalWeatherIconSpec(weatherCode: Int, isDay: Boolean): MinimalWeatherIconSpec =
+    when (weatherCode) {
+        0 -> MinimalWeatherIconSpec(
+            baseRes = if (isDay) R.drawable.ic_weather_min_sun else R.drawable.ic_weather_min_moon,
+            tintBaseWithAccent = true,
+        )
+        1, 2 -> MinimalWeatherIconSpec(
+            baseRes = R.drawable.ic_weather_min_partly_cloudy_cloud,
+            accentOverlayRes = if (isDay) {
+                R.drawable.ic_weather_min_partly_cloudy_sun
+            } else {
+                R.drawable.ic_weather_min_partly_cloudy_moon
+            },
+        )
+        3 -> MinimalWeatherIconSpec(baseRes = R.drawable.ic_weather_min_cloudy)
+        45, 48 -> MinimalWeatherIconSpec(baseRes = R.drawable.ic_weather_min_fog)
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> MinimalWeatherIconSpec(
+            baseRes = R.drawable.ic_weather_min_rain,
+        )
+        71, 73, 75, 77, 85, 86 -> MinimalWeatherIconSpec(baseRes = R.drawable.ic_weather_min_snow)
+        95, 96, 99 -> MinimalWeatherIconSpec(baseRes = R.drawable.ic_weather_min_storm)
+        else -> MinimalWeatherIconSpec(
+            baseRes = R.drawable.ic_weather_min_partly_cloudy_cloud,
+            accentOverlayRes = if (isDay) {
+                R.drawable.ic_weather_min_partly_cloudy_sun
+            } else {
+                R.drawable.ic_weather_min_partly_cloudy_moon
+            },
+        )
     }
-    3 -> R.drawable.ic_weather_min_cloudy
-    45, 48 -> R.drawable.ic_weather_min_fog
-    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.ic_weather_min_rain
-    71, 73, 75, 77, 85, 86 -> R.drawable.ic_weather_min_snow
-    95, 96, 99 -> R.drawable.ic_weather_min_storm
-    else -> if (isDay) {
-        R.drawable.ic_weather_min_partly_cloudy_day
-    } else {
-        R.drawable.ic_weather_min_partly_cloudy_night
-    }
-}
 
 @Composable
 private fun ObsidianCalendarModule(
