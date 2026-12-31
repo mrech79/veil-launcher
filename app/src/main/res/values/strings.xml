@@ -938,4 +938,13 @@
     <string name="picker_extra_games_auto_detected">Auto-detected</string>
     <string name="picker_extra_games_save">Save</string>
     <string name="picker_extra_games_cancel">Cancel</string>
+
+    <string name="obsidian_calendar_week">Week</string>
+    <string name="obsidian_calendar_month">Month</string>
+    <string name="obsidian_cd_calendar_prev">Previous period</string>
+    <string name="obsidian_cd_calendar_next">Next period</string>
+    <string name="obsidian_cd_sunrise">Sunrise</string>
+    <string name="obsidian_cd_sunset">Sunset</string>
+    <string name="obsidian_precip_format">%1$d%%</string>
+    <string name="obsidian_weather_placeholder_temp">--°</string>
 </resources>
