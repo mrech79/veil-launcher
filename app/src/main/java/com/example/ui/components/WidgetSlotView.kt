@@ -94,6 +94,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -111,6 +112,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.CalendarEventsRepository
 import com.example.data.LauncherWidgetHost
 import com.example.data.model.ObsidianGlobalStyle
 import com.example.data.model.ObsidianModuleType
@@ -346,6 +348,7 @@ fun WidgetSlotView(
     onOpenPageSettings: (pageId: String?) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    onObsidianModulesChange: ((pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val pages = remember(slot) { slot.resolvedPages() }
@@ -385,6 +388,8 @@ fun WidgetSlotView(
     var showHoldMenu by remember(slot.id) { mutableStateOf(false) }
     var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
     var suppressChildClicks by remember(slot.id) { mutableStateOf(false) }
+    var isChildReorderActive by remember(slot.id) { mutableStateOf(false) }
+    val latestChildReorderActive by rememberUpdatedState(isChildReorderActive)
 
     LaunchedEffect(slot.widthFraction, minWidthFraction, slot.customHeightDp, slot.minHeightDp, maxSlotHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
@@ -508,7 +513,7 @@ fun WidgetSlotView(
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (latestIsEditing) return@awaitEachGesture
+                        if (latestIsEditing || latestChildReorderActive) return@awaitEachGesture
                         suppressChildClicks = false
 
                         val touchSlop = viewConfiguration.touchSlop
@@ -526,6 +531,11 @@ fun WidgetSlotView(
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (latestChildReorderActive) {
+                                    consumedByOther = true
+                                    movedTooFar = true
+                                    break
+                                }
                                 if (!change.pressed) {
                                     releasedBeforeTimeout = true
                                     heldDurationMs = change.uptimeMillis - downUptimeMs
@@ -551,6 +561,10 @@ fun WidgetSlotView(
                             true
                         }
 
+                        if (latestChildReorderActive) {
+                            return@awaitEachGesture
+                        }
+
                         if (movedTooFar && !consumedByOther && !latestHasMultiPageStack) {
                             suppressChildClicks = true
                             while (true) {
@@ -565,8 +579,10 @@ fun WidgetSlotView(
                             return@awaitEachGesture
                         }
 
-                        val timedOutOnHold = earlyExit == null && !movedTooFar
-                        val releasedRightAtLongPress = releasedBeforeTimeout && heldDurationMs >= longPressMs
+                        val timedOutOnHold = earlyExit == null && !movedTooFar && !latestChildReorderActive
+                        val releasedRightAtLongPress = releasedBeforeTimeout &&
+                            heldDurationMs >= longPressMs &&
+                            !latestChildReorderActive
 
                         if (timedOutOnHold || releasedRightAtLongPress) {
                             suppressChildClicks = true
@@ -725,7 +741,7 @@ fun WidgetSlotView(
                     if (showAsStack) {
                         HorizontalPager(
                             state = pagerState,
-                            userScrollEnabled = !isEditing && !isActivelyDragging,
+                            userScrollEnabled = !isEditing && !isActivelyDragging && !isChildReorderActive,
                             modifier = Modifier.fillMaxWidth(),
                         ) { pageIndex ->
                             val page = pages[pageIndex]
@@ -775,6 +791,10 @@ fun WidgetSlotView(
                                 },
                                 onRequestWeatherPermission = guardedRequestWeatherPermission,
                                 onOpenWeatherApp = guardedOpenWeatherApp,
+                                onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
+                                    { modules -> cb(page.id, modules) }
+                                },
+                                onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                             )
                         }
                     } else {
@@ -823,6 +843,10 @@ fun WidgetSlotView(
                             },
                             onRequestWeatherPermission = guardedRequestWeatherPermission,
                             onOpenWeatherApp = guardedOpenWeatherApp,
+                            onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
+                                { modules -> cb(singlePage.id, modules) }
+                            },
+                            onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                         )
                     }
 
@@ -1459,6 +1483,8 @@ fun SingleWidgetPageContent(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     suppressChildTouches: Boolean = false,
+    onObsidianModulesChange: ((List<ObsidianModuleType>) -> Unit)? = null,
+    onModuleReorderActiveChange: ((Boolean) -> Unit)? = null,
 ) {
     if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
         SystemAppWidgetContainer(
@@ -1541,6 +1567,8 @@ fun SingleWidgetPageContent(
             onOpenClockSettings = onOpenClockSettings,
             onRequestWeatherPermission = onRequestWeatherPermission,
             onOpenWeatherApp = onOpenWeatherApp,
+            onObsidianModulesChange = onObsidianModulesChange,
+            onModuleReorderActiveChange = onModuleReorderActiveChange,
         )
     }
 }
@@ -1724,6 +1752,8 @@ private fun BuiltInMinimalWidgetCard(
     onOpenClockSettings: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    onObsidianModulesChange: ((List<ObsidianModuleType>) -> Unit)? = null,
+    onModuleReorderActiveChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1829,6 +1859,7 @@ private fun BuiltInMinimalWidgetCard(
         ) {
             when (builtInId) {
                 BuiltInWidgetId.OBSIDIAN -> {
+                    val context = LocalContext.current
                     var selectedDateMillis by remember(builtInId) {
                         mutableLongStateOf(System.currentTimeMillis())
                     }
@@ -1845,9 +1876,13 @@ private fun BuiltInMinimalWidgetCard(
                         isCharging = isCharging,
                         nextAlarmText = nextAlarmText,
                         useFahrenheit = useFahrenheit,
+                        enableCalendarProviderSync = !suppressChildTouches,
                         selectedDateMillis = selectedDateMillis,
                         onDateSelected = if (suppressChildTouches) null else { millis ->
                             selectedDateMillis = millis
+                        },
+                        onOpenCalendar = if (suppressChildTouches) null else { epochMillis ->
+                            CalendarEventsRepository.openCalendarAt(context, epochMillis)
                         },
                         onOpenClock = if (suppressChildTouches) null else onOpenClockSettings,
                         onOpenWeather = if (suppressChildTouches) null else {
@@ -1859,6 +1894,8 @@ private fun BuiltInMinimalWidgetCard(
                                 }
                             }
                         },
+                        onModulesReordered = if (suppressChildTouches) null else onObsidianModulesChange,
+                        onModuleReorderActiveChange = onModuleReorderActiveChange,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

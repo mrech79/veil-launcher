@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Compact soft cool gray cloud outline -->
+    <path
+        android:pathData="M7.0,14.4 A2.65,2.65 0 0,1 7.0,9.1 A3.95,3.95 0 0,1 14.8,8.1 A3.15,3.15 0 0,1 15.9,14.4 Z"
+        android:fillColor="#129EA7B3"
+        android:strokeColor="#9EA7B3"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Soft ice-slate minimalist snow dots -->
+    <path
+        android:pathData="M7.6,17.7 a0.85,0.85 0 1,0 1.7,0 a0.85,0.85 0 1,0 -1.7,0 M11.4,19.9 a0.85,0.85 0 1,0 1.7,0 a0.85,0.85 0 1,0 -1.7,0 M15.2,17.7 a0.85,0.85 0 1,0 1.7,0 a0.85,0.85 0 1,0 -1.7,0"
+        android:fillColor="#8EB0BF" />
+</vector>

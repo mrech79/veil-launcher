@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Compact soft cool gray cloud outline -->
+    <path
+        android:pathData="M7.0,14.0 A2.65,2.65 0 0,1 7.0,8.7 A3.95,3.95 0 0,1 14.8,7.7 A3.15,3.15 0 0,1 15.9,14.0 Z"
+        android:fillColor="#129EA7B3"
+        android:strokeColor="#9EA7B3"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Crisp muted amber lightning bolt -->
+    <path
+        android:pathData="M13.1,13.6 L10.3,17.5 H13.0 L11.0,21.2"
+        android:strokeColor="#C9A461"
+        android:strokeWidth="1.55"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

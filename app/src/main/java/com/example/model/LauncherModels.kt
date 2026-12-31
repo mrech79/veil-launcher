@@ -499,7 +499,9 @@ object ObsidianWidgetDefaults {
 
     fun normalizeModules(raw: List<String>?): List<ObsidianModuleType> {
         if (raw.isNullOrEmpty()) return ObsidianModuleType.entries
-        val valid = ObsidianModuleType.entries.filter { module -> raw.contains(module.name) }
+        val valid = raw
+            .mapNotNull { name -> ObsidianModuleType.entries.firstOrNull { it.name == name } }
+            .distinct()
         return valid.ifEmpty { ObsidianModuleType.entries }
     }
 

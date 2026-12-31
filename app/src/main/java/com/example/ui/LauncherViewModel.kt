@@ -34,6 +34,7 @@ import com.example.R
 import com.example.data.ContactsRepository
 import com.example.data.HealthConnectRepository
 import com.example.data.IconPackRepository
+import com.example.data.model.ObsidianModuleType
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherBadgeObserver
 import com.example.data.LauncherPreferencesRepository
@@ -1521,6 +1522,16 @@ class LauncherViewModel(
     }
 
     fun openWeatherApp() {
+        val categoryOpened = runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_APP_WEATHER)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (categoryOpened) return
+
         val apps = installedAppsFlow.value
         val personalFirst = apps.sortedBy { it.isWorkProfile }
         val knownMatch = KNOWN_WEATHER_PACKAGES.firstNotNullOfOrNull { pkg ->
@@ -1541,16 +1552,6 @@ class LauncherViewModel(
         if (weatherApp != null && appsRepository.launchApp(weatherApp)) {
             return
         }
-
-        val categoryOpened = runCatching {
-            val intent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_APP_WEATHER)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            appContext.startActivity(intent)
-            true
-        }.getOrDefault(false)
-        if (categoryOpened) return
 
         val webOpened = runCatching {
             val intent = Intent(
@@ -3720,6 +3721,49 @@ class LauncherViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun updateHeaderObsidianModules(
+        widgetId: String,
+        pageId: String?,
+        modules: List<ObsidianModuleType>,
+    ) {
+        if (modules.isEmpty()) return
+        viewModelScope.launch {
+            prefsRepository.updateHeaderWidgetStyle(
+                slotId = widgetId,
+                pageId = pageId,
+                obsidianEnabledModules = modules.map { it.name },
+            )
+        }
+    }
+
+    fun updateBuiltInHeaderStackObsidianModules(
+        pageId: String,
+        modules: List<ObsidianModuleType>,
+    ) {
+        if (modules.isEmpty()) return
+        viewModelScope.launch {
+            prefsRepository.updateBuiltInHeaderStackPageStyle(
+                pageId = pageId,
+                obsidianEnabledModules = modules.map { it.name },
+            )
+        }
+    }
+
+    fun updateFolderObsidianModules(
+        folderId: String,
+        pageId: String?,
+        modules: List<ObsidianModuleType>,
+    ) {
+        if (modules.isEmpty()) return
+        viewModelScope.launch {
+            prefsRepository.updateFolderWidgetStyle(
+                folderId = folderId,
+                pageId = pageId,
+                obsidianEnabledModules = modules.map { it.name },
+            )
         }
     }
 

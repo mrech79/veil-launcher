@@ -971,4 +971,5 @@
     <string name="obsidian_module_weather">Weather</string>
     <string name="obsidian_module_clock">Clock</string>
     <string name="obsidian_preview_full_date">Wednesday, May 14</string>
+    <string name="obsidian_cd_reorder_module">Drag vertically to reorder %1$s</string>
 </resources>

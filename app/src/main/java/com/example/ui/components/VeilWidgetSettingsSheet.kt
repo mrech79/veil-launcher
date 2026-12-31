@@ -1595,7 +1595,7 @@ private fun ObsidianModuleSelector(
                         val next = if (checked) {
                             enabledModules.filterNot { it == module }
                         } else {
-                            ObsidianModuleType.entries.filter { it in enabledModules || it == module }
+                            (enabledModules + module).distinct()
                         }
                         if (next.isNotEmpty()) {
                             onModulesChanged(next)

@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Compact upper cloud outline -->
+    <path
+        android:pathData="M7.0,14.2 A2.65,2.65 0 0,1 7.0,8.9 A3.95,3.95 0 0,1 14.8,7.9 A3.15,3.15 0 0,1 15.9,14.2 Z"
+        android:fillColor="#129EA7B3"
+        android:strokeColor="#9EA7B3"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Minimalist mist lines -->
+    <path
+        android:pathData="M5.5,17.1 H16.5 M7.8,19.8 H18.5"
+        android:strokeColor="#7B8592"
+        android:strokeWidth="1.45"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

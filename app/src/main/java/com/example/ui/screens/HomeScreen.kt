@@ -140,6 +140,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianModuleType
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
@@ -345,6 +346,9 @@ fun HomeScreen(
     onRequestAddFolderStackPage: (folderId: String) -> Unit,
     onRemoveFolderStackPage: (folderId: String, page: StackedWidgetPage) -> Unit,
     onClearFolderWidget: (folderId: String) -> Unit,
+    onUpdateHeaderObsidianModules: ((widgetId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
+    onUpdateBuiltInHeaderStackObsidianModules: ((pageId: String, List<ObsidianModuleType>) -> Unit)? = null,
+    onUpdateFolderObsidianModules: ((folderId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
     onDismissAlert: (String) -> Unit,
     onClearFolderAlerts: (folderId: String) -> Unit,
     onClearRadialFanNotifications: () -> Unit = {},
@@ -1937,6 +1941,7 @@ fun HomeScreen(
                     onOpenWidgetSettings = onOpenWidgetSettings,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
+                    onObsidianModulesChange = onUpdateBuiltInHeaderStackObsidianModules,
                 )
 
                 // 2) Independently placed widgets
@@ -2043,6 +2048,9 @@ fun HomeScreen(
                         },
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
+                        onObsidianModulesChange = onUpdateHeaderObsidianModules?.let { cb ->
+                            { pageId, modules -> cb(slot.id, pageId, modules) }
+                        },
                     )
                 }
 
@@ -3880,6 +3888,9 @@ fun HomeScreen(
                 },
                 onRequestWeatherPermission = onRequestWeatherPermission,
                 onOpenWeatherApp = onOpenWeatherApp,
+                onUpdateFolderObsidianModules = onUpdateFolderObsidianModules?.let { cb ->
+                    { pageId, modules -> cb(activePopupFolder.folder.id, pageId, modules) }
+                },
             )
         }
 

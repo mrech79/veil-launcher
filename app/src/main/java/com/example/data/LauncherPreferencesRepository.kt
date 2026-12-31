@@ -1582,6 +1582,9 @@ class LauncherPreferencesRepository(
             }
         }
         val head = updatedPages.first()
+        val obsidianModuleSetChanged = obsidianEnabledModules != null &&
+            ObsidianWidgetDefaults.normalizeModuleNames(obsidianEnabledModules).toSet() !=
+            ObsidianWidgetDefaults.normalizeModuleNames(migratedSlot.obsidianEnabledModules).toSet()
         val updatedSlot = migratedSlot.copy(
             builtInId = head.builtInId,
             clockStyleId = head.clockStyleId,
@@ -1604,7 +1607,7 @@ class LauncherPreferencesRepository(
                 weatherFocusForecastMode != null ||
                 weatherFocusShowFooter != null ||
                 weatherFocusShowUvPrecip != null ||
-                obsidianEnabledModules != null
+                obsidianModuleSetChanged
             ) {
                 null
             } else {

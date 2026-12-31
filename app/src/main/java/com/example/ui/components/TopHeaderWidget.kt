@@ -127,6 +127,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianModuleType
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -432,6 +433,7 @@ fun BuiltInHeaderCard(
     onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    onObsidianModulesChange: ((pageId: String, List<ObsidianModuleType>) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (!showBuiltInClock && !showBuiltInWeather && builtInStackedPages.isEmpty()) return
@@ -508,6 +510,8 @@ fun BuiltInHeaderCard(
     var showHoldMenu by remember { mutableStateOf(false) }
     var holdMenuFocusable by remember { mutableStateOf(false) }
     var suppressChildClicks by remember { mutableStateOf(false) }
+    var isChildReorderActive by remember { mutableStateOf(false) }
+    val latestChildReorderActive by rememberUpdatedState(isChildReorderActive)
 
     LaunchedEffect(
         topOffsetDp,
@@ -628,7 +632,7 @@ fun BuiltInHeaderCard(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (latestBuiltInEditing) return@awaitEachGesture
+                    if (latestBuiltInEditing || latestChildReorderActive) return@awaitEachGesture
                     suppressChildClicks = false
 
                     val touchSlop = viewConfiguration.touchSlop
@@ -646,6 +650,11 @@ fun BuiltInHeaderCard(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (latestChildReorderActive) {
+                                consumedByOther = true
+                                movedBeforeTimeout = true
+                                break
+                            }
                             if (!change.pressed) {
                                 releasedBeforeTimeout = true
                                 heldDurationMs = change.uptimeMillis - downUptimeMs
@@ -671,6 +680,10 @@ fun BuiltInHeaderCard(
                         true
                     }
 
+                    if (latestChildReorderActive) {
+                        return@awaitEachGesture
+                    }
+
                     if (movedBeforeTimeout && !consumedByOther && !latestHasMultiPageStack) {
                         suppressChildClicks = true
                         while (true) {
@@ -685,8 +698,10 @@ fun BuiltInHeaderCard(
                         return@awaitEachGesture
                     }
 
-                    val timedOutOnHold = earlyExit == null && !movedBeforeTimeout
-                    val releasedRightAtLongPress = releasedBeforeTimeout && heldDurationMs >= longPressMs
+                    val timedOutOnHold = earlyExit == null && !movedBeforeTimeout && !latestChildReorderActive
+                    val releasedRightAtLongPress = releasedBeforeTimeout &&
+                        heldDurationMs >= longPressMs &&
+                        !latestChildReorderActive
 
                     if (timedOutOnHold || releasedRightAtLongPress) {
                         suppressChildClicks = true
@@ -978,7 +993,7 @@ fun BuiltInHeaderCard(
             if (showAsStack && builtInStackedPages.isNotEmpty()) {
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = !isBuiltInEditing && !isBuiltInDragging,
+                    userScrollEnabled = !isBuiltInEditing && !isBuiltInDragging && !isChildReorderActive,
                     modifier = Modifier.fillMaxWidth(),
                 ) { pageIndex ->
                     if (pageIndex == 0) {
@@ -1034,6 +1049,10 @@ fun BuiltInHeaderCard(
                             onOpenWeatherApp = {
                                 if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenWeatherApp()
                             },
+                            onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
+                                { modules -> cb(extraPage.id, modules) }
+                            },
+                            onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                         )
                     }
                 }

@@ -1336,6 +1336,9 @@ class MainActivity : ComponentActivity() {
             onClearFolderWidget = { folderId ->
                 viewModel.setFolderTopWidget(folderId, null)
             },
+            onUpdateHeaderObsidianModules = viewModel::updateHeaderObsidianModules,
+            onUpdateBuiltInHeaderStackObsidianModules = viewModel::updateBuiltInHeaderStackObsidianModules,
+            onUpdateFolderObsidianModules = viewModel::updateFolderObsidianModules,
             onDismissAlert = viewModel::dismissAppAlert,
             onClearFolderAlerts = viewModel::clearAlertsForFolder,
             onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,

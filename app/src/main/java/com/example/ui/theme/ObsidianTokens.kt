@@ -11,8 +11,10 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 object ObsidianTokens {
-    val CardBase: Color = Color(0xFF151619)
-    val RecessedTrough: Color = Color(0xFF0E0E10)
+    val CardBase: Color = Color(0xFF1A1B1E)
+    val RecessedTrough: Color = Color(0xFF101113)
+    val RaisedControl: Color = Color(0xFF1E1F22)
+    val RecessedRimHighlight: Color = Color(0x14FFFFFF)
     val AccentCyan: Color = Color(0xFF5EA8B8)
     val CardRadius: Dp = 30.dp
     val TroughRadius: Dp = 20.dp
