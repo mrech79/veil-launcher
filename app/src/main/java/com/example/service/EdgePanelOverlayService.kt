@@ -289,8 +289,12 @@ class EdgePanelOverlayService :
                 stopForegroundAndSelf()
                 return@launch
             }
-            if (!isStopping && rootContainer == null) {
-                attachOverlayWindow()
+            if (!isStopping) {
+                syncOverlayWindows(
+                    prefs = prefs,
+                    expanded = isExpandedFlow.value,
+                    blurRadiusDp = expandedBlurDpFlow.value,
+                )
             }
         }
     }
@@ -307,32 +311,20 @@ class EdgePanelOverlayService :
     private fun applyGameModeOverlayState(active: Boolean) {
         if (isStopping) return
         isGameModeSuppressed = active
-        val container = rootContainer
         if (active) {
-            if (isExpandedFlow.value) {
-                collapseToHandle()
-            }
-            if (container != null) {
-                container.visibility = View.GONE
-                syncSystemGestureExclusion(container, expanded = false)
-            }
+            isExpandedFlow.value = false
+            detachOverlayWindow()
             stopInteractiveWork()
             transitionLifecycleToPaused()
-        } else {
-            if (container != null) {
-                container.visibility = View.VISIBLE
-                syncSystemGestureExclusion(container, expanded = isExpandedFlow.value)
-            }
-            if (isScreenInteractive) {
-                transitionLifecycleToResumed()
-                startInteractiveWork()
-                if (hasLoadedPreferences) {
-                    syncOverlayWindows(
-                        prefs = latestPreferencesFlow.value,
-                        expanded = isExpandedFlow.value,
-                        blurRadiusDp = expandedBlurDpFlow.value,
-                    )
-                }
+        } else if (isScreenInteractive) {
+            transitionLifecycleToResumed()
+            startInteractiveWork()
+            if (hasLoadedPreferences) {
+                syncOverlayWindows(
+                    prefs = latestPreferencesFlow.value,
+                    expanded = isExpandedFlow.value,
+                    blurRadiusDp = expandedBlurDpFlow.value,
+                )
             }
         }
     }
@@ -355,9 +347,8 @@ class EdgePanelOverlayService :
     private fun pauseForScreenOff() {
         isScreenInteractive = false
         isScreenOnFlow.value = false
-        if (isExpandedFlow.value) {
-            collapseToHandle()
-        }
+        isExpandedFlow.value = false
+        detachOverlayWindow()
         stopInteractiveWork()
         transitionLifecycleToPaused()
     }
@@ -371,10 +362,8 @@ class EdgePanelOverlayService :
         isScreenInteractive = true
         isScreenOnFlow.value = true
         if (isGameModeSuppressed) {
-            rootContainer?.let { container ->
-                container.visibility = View.GONE
-                syncSystemGestureExclusion(container, expanded = false)
-            }
+            isExpandedFlow.value = false
+            detachOverlayWindow()
             return
         }
         transitionLifecycleToResumed()
@@ -571,15 +560,24 @@ class EdgePanelOverlayService :
             .build()
     }
 
+    private fun shouldAttachOverlayWindow(
+        prefs: LauncherPreferences = latestPreferencesFlow.value,
+    ): Boolean = !isStopping &&
+        hasLoadedPreferences &&
+        prefs.edgePanelEnabled &&
+        Settings.canDrawOverlays(this) &&
+        isScreenInteractive &&
+        !isGameModeSuppressed
+
     private fun attachOverlayWindow() {
-        if (rootContainer != null || isStopping) return
+        if (rootContainer != null || !shouldAttachOverlayWindow()) return
         val initialParams = buildCollapsedLayoutParams(latestPreferencesFlow.value)
         val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val container = OverlayRootContainer(themedContext).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isForceDarkAllowed = false
             }
-            visibility = if (isGameModeSuppressed) View.GONE else View.VISIBLE
+            visibility = View.VISIBLE
             setViewTreeLifecycleOwner(this@EdgePanelOverlayService)
             setViewTreeViewModelStoreOwner(this@EdgePanelOverlayService)
             setViewTreeSavedStateRegistryOwner(this@EdgePanelOverlayService)
@@ -821,12 +819,13 @@ class EdgePanelOverlayService :
         rootContainer = null
         rootComposeView = null
         currentLayoutParams = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            container.systemGestureExclusionRects = emptyList()
+        }
         composeView?.disposeComposition()
         container.removeAllViews()
         runCatching {
-            if (container.isAttachedToWindow) {
-                windowManager.removeViewImmediate(container)
-            }
+            windowManager.removeViewImmediate(container)
         }
     }
 
@@ -842,33 +841,9 @@ class EdgePanelOverlayService :
             return
         }
 
-        if (isStopping) {
+        if (isStopping || !isScreenInteractive || isGameModeSuppressed) {
             isExpandedFlow.value = false
             detachOverlayWindow()
-            return
-        }
-
-        if (!isScreenInteractive) {
-            if (isExpandedFlow.value) {
-                collapseToHandle()
-            }
-            if (rootContainer == null) {
-                attachOverlayWindow()
-            }
-            return
-        }
-
-        if (isGameModeSuppressed) {
-            if (isExpandedFlow.value) {
-                collapseToHandle()
-            }
-            if (rootContainer == null) {
-                attachOverlayWindow()
-            }
-            rootContainer?.let { container ->
-                container.visibility = View.GONE
-                syncSystemGestureExclusion(container, expanded = false)
-            }
             return
         }
 
