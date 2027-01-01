@@ -83,12 +83,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -275,6 +277,23 @@ internal fun rememberWidgetEditToolbarPositionProvider(
     }
 }
 
+data class WidgetCrossPageDragStart(
+    val slot: WidgetSlotConfig,
+    val widgetKey: String,
+    val pointerId: PointerId,
+    val initialPointerRootPx: Offset,
+    val grabOffsetInWidgetPx: Offset,
+    val widgetWidthPx: Float,
+    val widgetHeightPx: Float,
+    val widthFraction: Float,
+    val heightDp: Int,
+    val customHeightDp: Int?,
+    val startOffsetXDp: Float,
+    val startOffsetYDp: Float,
+    val visiblePageIndex: Int,
+    val snapshot: ImageBitmap?,
+)
+
 @Composable
 fun WidgetSlotView(
     slot: WidgetSlotConfig,
@@ -313,6 +332,7 @@ fun WidgetSlotView(
     widgetKey: String = slot.id,
     isEditing: Boolean = false,
     isDropTargetHighlighted: Boolean = false,
+    isLiftedForCrossPageDrag: Boolean = false,
     maxStackSize: Int = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
     canvasMaxWidthDp: Float? = null,
     canvasMaxHeightDp: Float? = null,
@@ -321,6 +341,7 @@ fun WidgetSlotView(
     onItemDragFinished: (() -> Unit)? = null,
     onWidgetDragStart: (String) -> Unit = {},
     onWidgetDragEnd: (String) -> Unit = {},
+    onCrossPageDragStart: ((WidgetCrossPageDragStart) -> Boolean)? = null,
     onReportRestingBounds: ((String, Rect) -> Unit)? = null,
     onEnterEditMode: () -> Unit = {},
     onExitEditMode: () -> Unit = {},
@@ -426,6 +447,8 @@ fun WidgetSlotView(
     val latestOnDragFinished by rememberUpdatedState(onItemDragFinished)
     val latestOnWidgetDragStart by rememberUpdatedState(onWidgetDragStart)
     val latestOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
+    val latestIsLiftedForCrossPageDrag by rememberUpdatedState(isLiftedForCrossPageDrag)
+    val latestOnCrossPageDragStart by rememberUpdatedState(onCrossPageDragStart)
     val latestHasMultiPageStack by rememberUpdatedState(showAsStack && pages.size > 1)
     val latestSafeCanvasMaxWidthDp by rememberUpdatedState(safeCanvasMaxWidthDp)
     val latestSafeCanvasMaxHeightDp by rememberUpdatedState(safeCanvasMaxHeightDp)
@@ -435,7 +458,9 @@ fun WidgetSlotView(
 
     DisposableEffect(widgetKey) {
         onDispose {
-            latestOnWidgetDragEnd(widgetKey)
+            if (!latestIsLiftedForCrossPageDrag) {
+                latestOnWidgetDragEnd(widgetKey)
+            }
         }
     }
 
@@ -447,6 +472,8 @@ fun WidgetSlotView(
 
     val currentPageIndex = pagerState.currentPage.safeCoerceIn(0, pages.lastIndex.coerceAtLeast(0))
     val currentVisiblePage = pages.getOrNull(currentPageIndex)
+    val latestCurrentPageIndex by rememberUpdatedState(currentPageIndex)
+    val latestCurrentVisiblePage by rememberUpdatedState(currentVisiblePage)
     val hasCustomLayout = slot.customHeightDp != null ||
         kotlin.math.abs(slot.widthFraction - defaultWidthFraction) > 0.01f ||
         kotlin.math.abs(slot.offsetXdp) > 1f ||
@@ -495,6 +522,7 @@ fun WidgetSlotView(
                 .graphicsLayer {
                     scaleX = editScale
                     scaleY = editScale
+                    alpha = if (isLiftedForCrossPageDrag) 0f else 1f
                 }
                 .onSizeChanged { sz ->
                     val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -646,6 +674,67 @@ fun WidgetSlotView(
                                     val currentRootPos = toRoot(change.position)
                                     if (!hasStartedDrag) {
                                         if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                            val crossPageCallback = latestOnCrossPageDragStart
+                                            if (crossPageCallback != null) {
+                                                val safeDensity = density.density.coerceAtLeast(0.5f)
+                                                val visiblePage = latestCurrentVisiblePage
+                                                val snapshot = if (
+                                                    visiblePage != null &&
+                                                    visiblePage.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                                                    visiblePage.appWidgetId > 0
+                                                ) {
+                                                    widgetHost.captureHostViewSnapshot(visiblePage.appWidgetId)
+                                                } else {
+                                                    null
+                                                }
+                                                val widthPx = if (currentRootBounds != Rect.Zero && currentRootBounds.width > 1f) {
+                                                    currentRootBounds.width
+                                                } else {
+                                                    (measuredWidthDp * safeDensity).coerceAtLeast(1f)
+                                                }
+                                                val heightPx = if (currentRootBounds != Rect.Zero && currentRootBounds.height > 1f) {
+                                                    currentRootBounds.height
+                                                } else {
+                                                    (measuredHeightDp * safeDensity).coerceAtLeast(1f)
+                                                }
+                                                val grabOffset = if (currentRootBounds != Rect.Zero && !currentRootBounds.isEmpty) {
+                                                    Offset(
+                                                        x = (currentRootPos.x - currentRootBounds.left).coerceIn(0f, widthPx),
+                                                        y = (currentRootPos.y - currentRootBounds.top).coerceIn(0f, heightPx),
+                                                    )
+                                                } else {
+                                                    Offset(widthPx * 0.5f, heightPx * 0.5f)
+                                                }
+                                                val committedHeight = if (liveHeightDp != slot.effectiveHeightDp()) {
+                                                    liveHeightDp
+                                                } else {
+                                                    slot.customHeightDp
+                                                }
+                                                val handedOff = crossPageCallback(
+                                                    WidgetCrossPageDragStart(
+                                                        slot = slot,
+                                                        widgetKey = widgetKey,
+                                                        pointerId = down.id,
+                                                        initialPointerRootPx = currentRootPos,
+                                                        grabOffsetInWidgetPx = grabOffset,
+                                                        widgetWidthPx = widthPx,
+                                                        widgetHeightPx = heightPx,
+                                                        widthFraction = liveWidthFraction,
+                                                        heightDp = liveHeightDp,
+                                                        customHeightDp = committedHeight,
+                                                        startOffsetXDp = liveOffsetXDp,
+                                                        startOffsetYDp = liveOffsetYDp,
+                                                        visiblePageIndex = latestCurrentPageIndex,
+                                                        snapshot = snapshot,
+                                                    ),
+                                                )
+                                                if (handedOff) {
+                                                    showHoldMenu = false
+                                                    holdMenuFocusable = false
+                                                    isActivelyDragging = false
+                                                    break
+                                                }
+                                            }
                                             hasStartedDrag = true
                                             showHoldMenu = false
                                             holdMenuFocusable = false

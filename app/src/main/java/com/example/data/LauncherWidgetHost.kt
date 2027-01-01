@@ -149,6 +149,22 @@ class LauncherWidgetHost(
         runCatching { hostView.updateAppWidgetOptions(options) }
     }
 
+    fun captureHostViewSnapshot(appWidgetId: Int): ImageBitmap? {
+        val hostView = hostViewCache[appWidgetId] ?: return null
+        if (!hostView.isLaidOut || hostView.width <= 0 || hostView.height <= 0) {
+            return null
+        }
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(
+                hostView.width,
+                hostView.height,
+                Bitmap.Config.ARGB_8888,
+            )
+            hostView.draw(Canvas(bitmap))
+            bitmap.asImageBitmap()
+        }.getOrNull()
+    }
+
     fun loadInstalledProviders(): List<SystemWidgetProviderUi> {
         val myHandle = Process.myUserHandle()
         val profiles = runCatching { userManager.userProfiles }.getOrDefault(listOf(myHandle))

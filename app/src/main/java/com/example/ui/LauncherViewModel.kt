@@ -547,6 +547,21 @@ class LauncherViewModel(
         wallpaperLuminanceSampler.sampleTopCenterLuminance(),
     )
     private val adaptiveSystemTickFlow = MutableStateFlow(0)
+    private val activeHomePageIdFlow = MutableStateFlow(HomePageDefaults.DEFAULT_PAGE_ID)
+
+    fun setActiveHomePageId(pageId: String) {
+        activeHomePageIdFlow.value = HomePageDefaults.resolvedPageId(
+            pageId,
+            uiState.value.preferences.pages,
+        )
+    }
+
+    private fun resolveTargetHomePageId(targetPageId: String): String {
+        return HomePageDefaults.resolvedPageId(
+            targetPageId,
+            uiState.value.preferences.pages,
+        )
+    }
 
     private val adaptiveSystemContrastFlow: Flow<AdaptiveContrastState> = callbackFlow {
         val handler = Handler(Looper.getMainLooper())
@@ -2136,11 +2151,14 @@ class LauncherViewModel(
         label: String,
         offsetXdp: Float = 0f,
         offsetYdp: Float = 0f,
+        targetPageId: String = activeHomePageIdFlow.value,
     ) {
         val currentPrefs = uiState.value.preferences
+        val resolvedPageId = resolveTargetHomePageId(targetPageId)
         val pending = PendingClockWidgetInsert(
             builtInId = builtInId,
             label = label,
+            pageId = resolvedPageId,
             offsetXdp = offsetXdp,
             offsetYdp = offsetYdp,
             snapshotClockStyleId = currentPrefs.clockStyleId,
@@ -2181,6 +2199,7 @@ class LauncherViewModel(
             offsetXdp = pending.offsetXdp,
             offsetYdp = pending.offsetYdp,
             clockStyleId = selectedStyle,
+            targetPageId = pending.pageId,
         )
     }
 
@@ -3784,6 +3803,10 @@ class LauncherViewModel(
             result.removedAppWidgetIds.forEach { appWidgetId ->
                 widgetHost.deleteAppWidgetId(appWidgetId)
             }
+            if (activeHomePageIdFlow.value == pageId) {
+                val remainingPages = uiState.value.preferences.pages.filterNot { it.id == pageId }
+                activeHomePageIdFlow.value = HomePageDefaults.resolvedPageId(null, remainingPages)
+            }
             interactionStateFlow.update { state ->
                 val nextEditingKey = state.editingWidgetKey?.takeUnless { key ->
                     (key.startsWith("header_") && key.removePrefix("header_") in result.removedHeaderWidgetIds) ||
@@ -3876,18 +3899,24 @@ class LauncherViewModel(
         offsetXdp: Float = 0f,
         offsetYdp: Float = 0f,
         clockStyleId: String? = null,
+        targetPageId: String = activeHomePageIdFlow.value,
     ) {
         viewModelScope.launch {
+            val prefs = uiState.value.preferences
+            val resolvedPageId = resolveTargetHomePageId(targetPageId)
+            val pageWidgetCount = prefs.headerWidgets.count {
+                HomePageDefaults.resolvedPageId(it.pageId, prefs.pages) == resolvedPageId
+            }
             val defaultY = if (offsetYdp > 0f) {
                 offsetYdp
             } else {
-                220f + uiState.value.preferences.headerWidgets.size * 116f
+                220f + pageWidgetCount * 116f
             }
             val resolvedStyleId = clockStyleId ?: if (
                 builtInId == BuiltInWidgetId.CLOCK_WEATHER ||
                 builtInId == BuiltInWidgetId.CLOCK
             ) {
-                uiState.value.preferences.clockStyleId
+                prefs.clockStyleId
             } else {
                 null
             }
@@ -3896,6 +3925,7 @@ class LauncherViewModel(
             val baseSlot = WidgetSlotConfig(
                 id = "w_${UUID.randomUUID()}",
                 type = WidgetSlotConfig.TYPE_BUILTIN,
+                pageId = resolvedPageId,
                 builtInId = builtInId,
                 label = label,
                 minHeightDp = when {
@@ -3912,11 +3942,12 @@ class LauncherViewModel(
                 offsetYdp = defaultY,
             )
             val defaultWidthFraction = baseSlot.defaultWidthFraction(
-                fallbackClockStyleId = uiState.value.preferences.clockStyleId,
-                fallbackOverlapLayout = uiState.value.preferences.clockOverlapLayout,
+                fallbackClockStyleId = prefs.clockStyleId,
+                fallbackOverlapLayout = prefs.clockOverlapLayout,
             )
             prefsRepository.addHeaderWidget(
-                baseSlot.copy(widthFraction = defaultWidthFraction),
+                widget = baseSlot.copy(widthFraction = defaultWidthFraction),
+                targetPageId = resolvedPageId,
             )
         }
     }
@@ -3927,23 +3958,31 @@ class LauncherViewModel(
         minHeightDp: Int,
         offsetXdp: Float = 0f,
         offsetYdp: Float = 0f,
+        targetPageId: String = activeHomePageIdFlow.value,
     ) {
         viewModelScope.launch {
+            val prefs = uiState.value.preferences
+            val resolvedPageId = resolveTargetHomePageId(targetPageId)
+            val pageWidgetCount = prefs.headerWidgets.count {
+                HomePageDefaults.resolvedPageId(it.pageId, prefs.pages) == resolvedPageId
+            }
             val defaultY = if (offsetYdp > 0f) {
                 offsetYdp
             } else {
-                220f + uiState.value.preferences.headerWidgets.size * 116f
+                220f + pageWidgetCount * 116f
             }
             prefsRepository.addHeaderWidget(
-                WidgetSlotConfig(
+                widget = WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
                     type = WidgetSlotConfig.TYPE_APPWIDGET,
+                    pageId = resolvedPageId,
                     appWidgetId = appWidgetId,
                     label = label,
                     minHeightDp = minHeightDp,
                     offsetXdp = offsetXdp,
                     offsetYdp = defaultY,
                 ),
+                targetPageId = resolvedPageId,
             )
         }
     }
@@ -3985,6 +4024,26 @@ class LauncherViewModel(
                 customHeightDp = customHeightDp,
                 offsetXdp = offsetXdp,
                 offsetYdp = offsetYdp,
+            )
+        }
+    }
+
+    fun moveWidgetToPage(
+        widgetId: String,
+        targetPageId: String,
+        newX: Float,
+        newY: Float,
+        widthFraction: Float? = null,
+        customHeightDp: Int? = null,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.moveWidgetToPage(
+                widgetId = widgetId,
+                targetPageId = targetPageId,
+                offsetXdp = newX,
+                offsetYdp = newY,
+                widthFraction = widthFraction,
+                customHeightDp = customHeightDp,
             )
         }
     }

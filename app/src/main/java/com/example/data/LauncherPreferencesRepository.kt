@@ -1820,12 +1820,21 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun addHeaderWidget(widget: WidgetSlotConfig) {
+    suspend fun addHeaderWidget(
+        widget: WidgetSlotConfig,
+        targetPageId: String = widget.pageId,
+    ) {
         context.launcherDataStore.edit { prefs ->
+            val validPages = readNormalizedPages(prefs)
+            val resolvedPageId = HomePageDefaults.resolvedPageId(targetPageId, validPages)
+            val alignedWidget = widget.copy(
+                pageId = resolvedPageId,
+                stackedItems = widget.stackedItems.map { it.copy(pageId = resolvedPageId) },
+            )
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
                 runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
             }.orEmpty().toMutableList()
-            current.add(widget)
+            current.add(alignedWidget)
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
         }
     }
@@ -1881,6 +1890,39 @@ class LauncherPreferencesRepository(
                     slot.copy(
                         widthFraction = widthFraction.coerceIn(slot.minWidthFraction(), 1.0f),
                         customHeightDp = customHeightDp?.coerceIn(64, slot.maxHeightDp()),
+                        offsetXdp = offsetXdp.coerceIn(-400f, 520f),
+                        offsetYdp = offsetYdp.coerceIn(-200f, 1100f),
+                    )
+                } else {
+                    slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun moveWidgetToPage(
+        widgetId: String,
+        targetPageId: String,
+        offsetXdp: Float,
+        offsetYdp: Float,
+        widthFraction: Float? = null,
+        customHeightDp: Int? = null,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val validPages = readNormalizedPages(prefs)
+            val resolvedPageId = HomePageDefaults.resolvedPageId(targetPageId, validPages)
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == widgetId) {
+                    slot.copy(
+                        pageId = resolvedPageId,
+                        stackedItems = slot.stackedItems.map { it.copy(pageId = resolvedPageId) },
+                        widthFraction = (widthFraction ?: slot.widthFraction)
+                            .coerceIn(slot.minWidthFraction(), 1.0f),
+                        customHeightDp = (customHeightDp ?: slot.customHeightDp)
+                            ?.coerceIn(64, slot.maxHeightDp()),
                         offsetXdp = offsetXdp.coerceIn(-400f, 520f),
                         offsetYdp = offsetYdp.coerceIn(-200f, 1100f),
                     )
@@ -2174,10 +2216,20 @@ class LauncherPreferencesRepository(
             val normalizedId = folder.id.ifBlank { "folder_${UUID.randomUUID()}" }
             val existingIndex = current.indexOfFirst { it.id == normalizedId }
             val existing = current.getOrNull(existingIndex)
+            val validPages = readNormalizedPages(prefs)
+            val resolvedFolderPageId = HomePageDefaults.resolvedPageId(folder.pageId, validPages)
+            val alignedTopWidget = folder.topWidget?.let { slot ->
+                slot.copy(
+                    pageId = resolvedFolderPageId,
+                    stackedItems = slot.stackedItems.map { it.copy(pageId = resolvedFolderPageId) },
+                )
+            }
             val updatedFolder = folder.copy(
                 id = normalizedId,
+                pageId = resolvedFolderPageId,
                 appKeys = folder.appKeys.distinct(),
                 quickSlots = folder.quickSlots.normalizeQuickSlots(),
+                topWidget = alignedTopWidget,
                 offsetXdp = folder.offsetXdp ?: existing?.offsetXdp,
                 offsetYdp = folder.offsetYdp ?: existing?.offsetYdp,
             )
@@ -2230,10 +2282,22 @@ class LauncherPreferencesRepository(
 
     suspend fun updateFolderTopWidget(folderId: String, widget: WidgetSlotConfig?) {
         context.launcherDataStore.edit { prefs ->
+            val validPages = readNormalizedPages(prefs)
             val current = prefs[Keys.FOLDERS_JSON]?.let {
                 runCatching { folderListAdapter.fromJson(it) }.getOrNull()
             }.orEmpty().map { folder ->
-                if (folder.id == folderId) folder.copy(topWidget = widget) else folder
+                if (folder.id == folderId) {
+                    val resolvedFolderPageId = HomePageDefaults.resolvedPageId(folder.pageId, validPages)
+                    val alignedWidget = widget?.let { slot ->
+                        slot.copy(
+                            pageId = resolvedFolderPageId,
+                            stackedItems = slot.stackedItems.map { it.copy(pageId = resolvedFolderPageId) },
+                        )
+                    }
+                    folder.copy(topWidget = alignedWidget)
+                } else {
+                    folder
+                }
             }
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
         }

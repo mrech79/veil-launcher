@@ -6,8 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -31,15 +35,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -116,6 +124,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -215,8 +224,10 @@ import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
 import com.example.ui.components.RadialFanTier
 import com.example.ui.components.RadialFolderMenuOverlay
+import com.example.ui.components.SingleWidgetPageContent
 import com.example.ui.components.SubArcSlot
 import com.example.ui.components.VeilAdaptivePageIndicatorRow
+import com.example.ui.components.WidgetCrossPageDragStart
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.canCommitClearNotifications
 import com.example.ui.components.computeRadialArcLayout
@@ -266,6 +277,8 @@ import com.example.ui.theme.resolveSafeBlurRadiusDp
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -277,6 +290,37 @@ private sealed interface ActiveDragTarget {
     data object None : ActiveDragTarget
     data class Widget(val widgetKey: String) : ActiveDragTarget
 }
+
+private enum class WidgetDragEdgeDirection {
+    LEFT,
+    RIGHT,
+}
+
+private data class ActiveCrossPageWidgetDrag(
+    val slot: WidgetSlotConfig,
+    val widgetKey: String,
+    val sourcePageId: String,
+    val pointerId: PointerId,
+    val grabOffsetInWidgetPx: Offset,
+    val pointerRootPx: Offset,
+    val widgetWidthPx: Float,
+    val widgetHeightPx: Float,
+    val widthFraction: Float,
+    val heightDp: Int,
+    val customHeightDp: Int?,
+    val currentOffsetXDp: Float,
+    val currentOffsetYDp: Float,
+    val canvasMinYDp: Float,
+    val canvasMaxWidthDp: Float,
+    val canvasMaxHeightDp: Float,
+    val canvasLeftInRootPx: Float,
+    val canvasTopInRootPx: Float,
+    val visiblePageIndex: Int,
+    val snapshot: ImageBitmap?,
+)
+
+private val WIDGET_EDGE_DWELL_ZONE_DP = 42.dp
+private const val WIDGET_EDGE_DWELL_DELAY_MS = 500L
 
 internal fun computeShortestCircularPageTarget(
     currentVirtualPage: Int,
@@ -312,7 +356,7 @@ fun HomeScreen(
     onOpenButtonSettings: () -> Unit = onOpenSettings,
     onOpenClockSettings: (String?) -> Unit,
     onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings(null) },
-    onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
+    onOpenAddWidgetAtPosition: (Float, Float, String) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
     onOpenAddFolderAtPosition: (Float, Float) -> Unit,
     onOpenWallpaperAndStyle: () -> Unit,
@@ -355,6 +399,23 @@ fun HomeScreen(
         offsetXdp: Float,
         offsetYdp: Float,
     ) -> Unit,
+    onMoveWidgetToPage: (
+        widgetId: String,
+        targetPageId: String,
+        newX: Float,
+        newY: Float,
+        widthFraction: Float?,
+        customHeightDp: Int?,
+    ) -> Unit = { widgetId, _, newX, newY, widthFraction, customHeightDp ->
+        val fallbackSlot = state.preferences.headerWidgets.firstOrNull { it.id == widgetId }
+        onUpdateHeaderWidgetLayout(
+            widgetId,
+            widthFraction ?: fallbackSlot?.widthFraction ?: 1f,
+            customHeightDp ?: fallbackSlot?.customHeightDp,
+            newX,
+            newY,
+        )
+    },
     onSetHeaderWidgetStackable: (widgetId: String, stackable: Boolean) -> Unit,
     onRequestAddHeaderStackPage: (widgetId: String) -> Unit,
     onRemoveHeaderStackPage: (widgetId: String, page: StackedWidgetPage) -> Unit,
@@ -648,7 +709,19 @@ fun HomeScreen(
     var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
     var isFolderDropHoveringButton by remember { mutableStateOf(false) }
     var activeDragTarget by remember { mutableStateOf<ActiveDragTarget>(ActiveDragTarget.None) }
-    val isDraggingWidget = activeDragTarget is ActiveDragTarget.Widget
+    var activeCrossPageDrag by remember { mutableStateOf<ActiveCrossPageWidgetDrag?>(null) }
+    var activeCrossPageDragEdge by remember { mutableStateOf<WidgetDragEdgeDirection?>(null) }
+    var rootBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestActiveCrossPageDrag by rememberUpdatedState(activeCrossPageDrag)
+    val latestActiveCrossPageDragEdge by rememberUpdatedState(activeCrossPageDragEdge)
+    val latestRootBoxCoords by rememberUpdatedState(rootBoxCoords)
+    val latestHomePages by rememberUpdatedState(homePages)
+    val latestHomePageCount by rememberUpdatedState(homePageCount)
+    val latestOnMoveWidgetToPage by rememberUpdatedState(onMoveWidgetToPage)
+    val latestOnUpdateHeaderWidgetLayout by rememberUpdatedState(onUpdateHeaderWidgetLayout)
+    val latestOnMergeHeaderWidgets by rememberUpdatedState(onMergeHeaderWidgets)
+    val latestHeaderWidgets by rememberUpdatedState(state.preferences.headerWidgets)
+    val isDraggingWidget = activeDragTarget is ActiveDragTarget.Widget || activeCrossPageDrag != null
     val latestIsDraggingWidget by rememberUpdatedState(isDraggingWidget)
     val onWidgetDragStart: (String) -> Unit = remember {
         { widgetKey ->
@@ -1844,8 +1917,148 @@ fun HomeScreen(
                 }
             }
 
+            val edgeDwellZonePx = with(density) { WIDGET_EDGE_DWELL_ZONE_DP.toPx() }
+            val latestEdgeDwellZonePx by rememberUpdatedState(edgeDwellZonePx)
+            val safeTopPx = with(density) { WindowInsets.safeDrawing.getTop(density).toFloat() }
+            val safeBottomPx = with(density) { WindowInsets.safeDrawing.getBottom(density).toFloat() }
+
+            LaunchedEffect(activeCrossPageDragEdge, homePageCount, activeCrossPageDrag?.widgetKey) {
+                val edge = activeCrossPageDragEdge ?: return@LaunchedEffect
+                if (homePageCount <= 1 || latestActiveCrossPageDrag == null) return@LaunchedEffect
+                val delta = if (edge == WidgetDragEdgeDirection.LEFT) -1 else 1
+                while (isActive) {
+                    delay(WIDGET_EDGE_DWELL_DELAY_MS)
+                    if (latestActiveCrossPageDrag == null || latestActiveCrossPageDragEdge != edge) break
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val nextVirtualPage = (homePagerState.currentPage + delta)
+                        .coerceIn(0, virtualHomePageCount - 1)
+                    if (nextVirtualPage != homePagerState.currentPage) {
+                        homePagerState.animateScrollToPage(
+                            page = nextVirtualPage,
+                            animationSpec = tween(
+                                durationMillis = 320,
+                                easing = FastOutSlowInEasing,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            fun resolveCrossPageEdge(pointerRootX: Float, containerWidthPx: Float): WidgetDragEdgeDirection? {
+                if (latestHomePageCount <= 1 || containerWidthPx <= 0f) return null
+                val rootLeft = latestRootBoxCoords?.takeIf { it.isAttached }?.localToRoot(Offset.Zero)?.x ?: 0f
+                val localX = pointerRootX - rootLeft
+                return when {
+                    localX <= latestEdgeDwellZonePx -> WidgetDragEdgeDirection.LEFT
+                    localX >= containerWidthPx - latestEdgeDwellZonePx -> WidgetDragEdgeDirection.RIGHT
+                    else -> null
+                }
+            }
+
+            fun updateCrossPageDrag(drag: ActiveCrossPageWidgetDrag, pointerRootPos: Offset) {
+                val safeDensity = density.density.coerceAtLeast(0.5f)
+                val widgetWidthDp = (drag.widgetWidthPx / safeDensity).coerceAtLeast(1f)
+                val widgetHeightDp = (drag.widgetHeightPx / safeDensity).coerceAtLeast(1f)
+                val maxX = (drag.canvasMaxWidthDp - widgetWidthDp).coerceAtLeast(0f)
+                val maxY = (drag.canvasMaxHeightDp - widgetHeightDp).coerceAtLeast(drag.canvasMinYDp)
+                val rawXdp = ((pointerRootPos.x - drag.grabOffsetInWidgetPx.x - drag.canvasLeftInRootPx) / safeDensity)
+                    .coerceIn(0f, maxX)
+                val rawYdp = ((pointerRootPos.y - drag.grabOffsetInWidgetPx.y - drag.canvasTopInRootPx) / safeDensity)
+                    .coerceIn(drag.canvasMinYDp, maxY)
+                val snapped = snapToHomeGrid5x8(
+                    candidateXdp = rawXdp,
+                    candidateYdp = rawYdp,
+                    itemWidthDp = widgetWidthDp,
+                    itemHeightDp = widgetHeightDp,
+                    canvasMaxWidthDp = drag.canvasMaxWidthDp,
+                    canvasMinYDp = drag.canvasMinYDp,
+                    canvasMaxHeightDp = drag.canvasMaxHeightDp,
+                    isWidget = true,
+                )
+                activeCrossPageDrag = drag.copy(
+                    pointerRootPx = pointerRootPos,
+                    currentOffsetXDp = snapped.snappedXdp.coerceIn(0f, maxX),
+                    currentOffsetYDp = snapped.snappedYdp.coerceIn(drag.canvasMinYDp, maxY),
+                )
+                val rootWidth = latestRootBoxCoords?.takeIf { it.isAttached }?.size?.width?.toFloat()
+                    ?: homeScreenSizePx.width.toFloat()
+                activeCrossPageDragEdge = resolveCrossPageEdge(pointerRootPos.x, rootWidth)
+            }
+
+            fun finishCrossPageDrag(drag: ActiveCrossPageWidgetDrag) {
+                val pages = latestHomePages
+                val pageCount = pages.size
+                val targetRealIndex = if (pageCount <= 1) 0
+                else ((homePagerState.currentPage % pageCount) + pageCount) % pageCount
+                val targetPageId = pages.getOrElse(targetRealIndex) { HomePageDefaults.defaultPage() }.id
+                val dropCenter = Offset(
+                    x = drag.pointerRootPx.x - drag.grabOffsetInWidgetPx.x + drag.widgetWidthPx * 0.5f,
+                    y = drag.pointerRootPx.y - drag.grabOffsetInWidgetPx.y + drag.widgetHeightPx * 0.5f,
+                )
+                val targetPageWidgets = latestHeaderWidgets.filter {
+                    HomePageDefaults.resolvedPageId(it.pageId, pages) == targetPageId
+                }
+                val mergeTargetId = targetPageWidgets
+                    .firstOrNull { candidate ->
+                        candidate.id != drag.slot.id &&
+                            candidate.resolvedPages().size < WidgetSlotConfig.MAX_HEADER_STACK_SIZE &&
+                            (widgetBoundsInRoot[candidate.id]?.contains(dropCenter) == true)
+                    }
+                    ?.id
+                activeCrossPageDragEdge = null
+                activeCrossPageDrag = null
+                val currentTarget = activeDragTarget
+                if (currentTarget is ActiveDragTarget.Widget && currentTarget.widgetKey == drag.widgetKey) {
+                    activeDragTarget = ActiveDragTarget.None
+                }
+                if (mergeTargetId != null) {
+                    latestOnMergeHeaderWidgets(mergeTargetId, drag.slot.id)
+                } else if (targetPageId != drag.sourcePageId) {
+                    latestOnMoveWidgetToPage(
+                        drag.slot.id,
+                        targetPageId,
+                        drag.currentOffsetXDp,
+                        drag.currentOffsetYDp,
+                        drag.widthFraction,
+                        drag.customHeightDp,
+                    )
+                } else {
+                    latestOnUpdateHeaderWidgetLayout(
+                        drag.slot.id,
+                        drag.widthFraction,
+                        drag.customHeightDp,
+                        drag.currentOffsetXDp,
+                        drag.currentOffsetYDp,
+                    )
+                }
+            }
+
             BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        rootBoxCoords = coords
+                    }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val drag = latestActiveCrossPageDrag ?: continue
+                                val change = event.changes.firstOrNull { it.id == drag.pointerId }
+                                if (change == null || !change.pressed) {
+                                    event.changes.forEach { it.consume() }
+                                    finishCrossPageDrag(drag)
+                                    continue
+                                }
+                                event.changes.forEach { it.consume() }
+                                val rootPos = latestRootBoxCoords
+                                    ?.takeIf { it.isAttached }
+                                    ?.localToRoot(change.position)
+                                    ?: change.position
+                                updateCrossPageDrag(drag, rootPos)
+                            }
+                        }
+                    },
             ) {
                 val containerWidthPx = constraints.maxWidth.toFloat()
                 val containerHeightPx = constraints.maxHeight.toFloat()
@@ -1978,6 +2191,8 @@ fun HomeScreen(
 
                 HorizontalPager(
                     state = homePagerState,
+                    contentPadding = PaddingValues(0.dp),
+                    pageSpacing = 0.dp,
                     beyondViewportPageCount = 1,
                     userScrollEnabled = isPagerUserScrollEnabled,
                     modifier = Modifier
@@ -2036,16 +2251,8 @@ fun HomeScreen(
                             Modifier
                         },
                     )
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
             ) {
-                val extraEdgeGesturePadDp = with(density) {
-                    maxOf(
-                        sysLeftPx - radialSafeInsets.leftPx,
-                        sysRightPx - radialSafeInsets.rightPx,
-                    ).coerceAtLeast(0f).toDp().value
-                }
-                val homeHorizontalMarginDp = maxOf(24f, extraEdgeGesturePadDp)
-                val obsidianHorizontalMarginDp = maxOf(6f, extraEdgeGesturePadDp)
                 val safeMaxWidthDp = if (constraints.hasBoundedWidth && maxWidth.value.isFinite()) {
                     maxWidth.value.coerceAtLeast(1f)
                 } else {
@@ -2056,8 +2263,7 @@ fun HomeScreen(
                 } else {
                     720f
                 }
-                val canvasMaxWidthDp = (safeMaxWidthDp - homeHorizontalMarginDp * 2f).coerceAtLeast(1f)
-                val obsidianCanvasMaxWidthDp = (safeMaxWidthDp - obsidianHorizontalMarginDp * 2f).coerceAtLeast(1f)
+                val canvasMaxWidthDp = safeMaxWidthDp
                 val canvasMaxHeightDp = (safeMaxHeightDp - 8f).coerceAtLeast(1f)
                 val defaultSafeBottomDp = (safeMaxHeightDp - 96f).coerceAtLeast(1f)
 
@@ -2083,10 +2289,21 @@ fun HomeScreen(
                 val hoveredMergeTargetId = remember(
                     draggingWidgetId,
                     draggingWidgetCenterInRoot,
+                    activeCrossPageDrag,
+                    page.id,
+                    currentHomePage.id,
                     pageHeaderWidgets,
                 ) {
-                    val srcId = draggingWidgetId
-                    val center = draggingWidgetCenterInRoot
+                    val crossDrag = activeCrossPageDrag
+                    val srcId = crossDrag?.slot?.id ?: draggingWidgetId
+                    val center = if (crossDrag != null && page.id == currentHomePage.id) {
+                        Offset(
+                            x = crossDrag.pointerRootPx.x - crossDrag.grabOffsetInWidgetPx.x + crossDrag.widgetWidthPx * 0.5f,
+                            y = crossDrag.pointerRootPx.y - crossDrag.grabOffsetInWidgetPx.y + crossDrag.widgetHeightPx * 0.5f,
+                        )
+                    } else {
+                        draggingWidgetCenterInRoot
+                    }
                     if (srcId == null || center == null) {
                         null
                     } else {
@@ -2368,6 +2585,7 @@ fun HomeScreen(
                         widgetKey = slotKey,
                         isEditing = state.editingWidgetKey == slotKey,
                         isDropTargetHighlighted = hoveredMergeTargetId == slot.id,
+                        isLiftedForCrossPageDrag = activeCrossPageDrag?.slot?.id == slot.id,
                         maxStackSize = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
                         canvasMaxWidthDp = slotCanvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
@@ -2376,6 +2594,47 @@ fun HomeScreen(
                         onItemDragFinished = onItemDragFinished,
                         onWidgetDragStart = onWidgetDragStart,
                         onWidgetDragEnd = onWidgetDragEnd,
+                        onCrossPageDragStart = { payload ->
+                            val rootOrigin = latestRootBoxCoords
+                                ?.takeIf { it.isAttached }
+                                ?.localToRoot(Offset.Zero)
+                                ?: Offset.Zero
+                            val safeDensity = density.density.coerceAtLeast(0.5f)
+                            val cMaxWidthDp = (containerWidthPx / safeDensity).coerceAtLeast(1f)
+                            val cMaxHeightDp = ((containerHeightPx - safeTopPx - safeBottomPx) / safeDensity - 8f)
+                                .coerceAtLeast(1f)
+                            val resolvedSourcePageId = HomePageDefaults.resolvedPageId(payload.slot.pageId, latestHomePages)
+                            activeDragTarget = ActiveDragTarget.Widget(payload.widgetKey)
+                            onItemDragFinished()
+                            val startDrag = ActiveCrossPageWidgetDrag(
+                                slot = payload.slot,
+                                widgetKey = payload.widgetKey,
+                                sourcePageId = resolvedSourcePageId,
+                                pointerId = payload.pointerId,
+                                grabOffsetInWidgetPx = payload.grabOffsetInWidgetPx,
+                                pointerRootPx = payload.initialPointerRootPx,
+                                widgetWidthPx = payload.widgetWidthPx,
+                                widgetHeightPx = payload.widgetHeightPx,
+                                widthFraction = payload.widthFraction,
+                                heightDp = payload.heightDp,
+                                customHeightDp = payload.customHeightDp,
+                                currentOffsetXDp = payload.startOffsetXDp,
+                                currentOffsetYDp = payload.startOffsetYDp,
+                                canvasMinYDp = canvasMinYDp,
+                                canvasMaxWidthDp = cMaxWidthDp,
+                                canvasMaxHeightDp = cMaxHeightDp,
+                                canvasLeftInRootPx = rootOrigin.x,
+                                canvasTopInRootPx = rootOrigin.y + safeTopPx,
+                                visiblePageIndex = payload.visiblePageIndex,
+                                snapshot = payload.snapshot,
+                            )
+                            activeCrossPageDrag = startDrag
+                            activeCrossPageDragEdge = resolveCrossPageEdge(
+                                pointerRootX = payload.initialPointerRootPx.x,
+                                containerWidthPx = containerWidthPx,
+                            )
+                            true
+                        },
                         onReportRestingBounds = onReportRestingBounds,
                         onEnterEditMode = { onEnterWidgetEditMode(slotKey) },
                         onExitEditMode = onExitWidgetEditMode,
@@ -2442,13 +2701,12 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = obsidianHorizontalMarginDp.dp)
                             .zIndex(if (hasActiveObsidian) 2f else 0f),
                     ) {
                         obsidianHeaderWidgets.forEach { slot ->
                             RenderHeaderWidgetSlot(
                                 slot = slot,
-                                slotCanvasMaxWidthDp = obsidianCanvasMaxWidthDp,
+                                slotCanvasMaxWidthDp = canvasMaxWidthDp,
                             )
                         }
                     }
@@ -2457,7 +2715,6 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = homeHorizontalMarginDp.dp)
                         .zIndex(if (hasActiveObsidian) 0f else 1f)
                         .onGloballyPositioned { coords ->
                             if (isCurrentPage) {
@@ -3907,6 +4164,256 @@ fun HomeScreen(
                 )
             }
 
+            // Edge-dwell glow indicators for cross-page widget drag
+            val isEdgeGlowActive = homePageCount > 1 && activeCrossPageDrag != null
+            val edgePulseTransition = rememberInfiniteTransition(label = "widget_edge_dwell_pulse")
+            val edgePulseAlpha by edgePulseTransition.animateFloat(
+                initialValue = 0.65f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "widget_edge_dwell_alpha",
+            )
+            AnimatedVisibility(
+                visible = isEdgeGlowActive && activeCrossPageDragEdge == WidgetDragEdgeDirection.LEFT,
+                enter = fadeIn(animationSpec = tween(140)),
+                exit = fadeOut(animationSpec = tween(140)),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .zIndex(38f)
+                    .width(WIDGET_EDGE_DWELL_ZONE_DP + 10.dp)
+                    .fillMaxHeight()
+                    .testTag("widget_drag_edge_glow_left"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            brush = Brush.horizontalGradient(
+                                0f to accentColor.copy(alpha = 0.34f * edgePulseAlpha),
+                                0.55f to accentColor.copy(alpha = 0.14f * edgePulseAlpha),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(start = 6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(72.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.9f * edgePulseAlpha)),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = null,
+                            tint = accentColor.copy(alpha = 0.95f * edgePulseAlpha),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = isEdgeGlowActive && activeCrossPageDragEdge == WidgetDragEdgeDirection.RIGHT,
+                enter = fadeIn(animationSpec = tween(140)),
+                exit = fadeOut(animationSpec = tween(140)),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .zIndex(38f)
+                    .width(WIDGET_EDGE_DWELL_ZONE_DP + 10.dp)
+                    .fillMaxHeight()
+                    .testTag("widget_drag_edge_glow_right"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                0.45f to accentColor.copy(alpha = 0.14f * edgePulseAlpha),
+                                1f to accentColor.copy(alpha = 0.34f * edgePulseAlpha),
+                            ),
+                        ),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(end = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = accentColor.copy(alpha = 0.95f * edgePulseAlpha),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(72.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.9f * edgePulseAlpha)),
+                        )
+                    }
+                }
+            }
+
+            // Top-level lifted widget drag preview rendered outside HorizontalPager fade transitions
+            val liftedDrag = activeCrossPageDrag
+            if (liftedDrag != null) {
+                val safeDensity = density.density.coerceAtLeast(0.5f)
+                val rootOrigin = rootBoxCoords?.takeIf { it.isAttached }?.localToRoot(Offset.Zero) ?: Offset.Zero
+                val previewWidthDp = (liftedDrag.widgetWidthPx / safeDensity).coerceAtLeast(1f)
+                val previewHeightDp = (liftedDrag.widgetHeightPx / safeDensity).coerceAtLeast(1f)
+                val rawLocalLeftPx = liftedDrag.pointerRootPx.x - liftedDrag.grabOffsetInWidgetPx.x - rootOrigin.x
+                val rawLocalTopPx = liftedDrag.pointerRootPx.y - liftedDrag.grabOffsetInWidgetPx.y - rootOrigin.y
+                val maxLocalTopPx = (containerHeightPx - liftedDrag.widgetHeightPx).coerceAtLeast(0f)
+                val previewLocalLeftPx = rawLocalLeftPx.coerceIn(
+                    -(liftedDrag.widgetWidthPx * 0.25f),
+                    containerWidthPx - (liftedDrag.widgetWidthPx * 0.75f),
+                )
+                val previewLocalTopPx = rawLocalTopPx.coerceIn(0f, maxLocalTopPx)
+                val previewPages = liftedDrag.slot.resolvedPages()
+                val previewPage = previewPages.getOrNull(
+                    liftedDrag.visiblePageIndex.coerceIn(0, previewPages.lastIndex.coerceAtLeast(0)),
+                ) ?: previewPages.firstOrNull()
+                val previewShape = RoundedCornerShape(18.dp)
+
+                Surface(
+                    shape = previewShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .zIndex(40f)
+                        .offset {
+                            IntOffset(
+                                x = previewLocalLeftPx.roundToInt(),
+                                y = previewLocalTopPx.roundToInt(),
+                            )
+                        }
+                        .size(width = previewWidthDp.dp, height = previewHeightDp.dp)
+                        .graphicsLayer {
+                            scaleX = 1.03f
+                            scaleY = 1.03f
+                            alpha = 0.94f
+                        }
+                        .testTag("widget_cross_page_drag_preview"),
+                ) {
+                    when {
+                        liftedDrag.snapshot != null -> {
+                            Image(
+                                bitmap = liftedDrag.snapshot,
+                                contentDescription = liftedDrag.slot.label,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(previewShape),
+                            )
+                        }
+                        previewPage != null && previewPage.type != WidgetSlotConfig.TYPE_APPWIDGET -> {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                SingleWidgetPageContent(
+                                    page = previewPage,
+                                    targetHeightDp = if (liftedDrag.slot.customHeightDp != null) {
+                                        liftedDrag.heightDp
+                                    } else {
+                                        previewPage.minHeightDp.coerceAtLeast(
+                                            if (liftedDrag.heightDp != liftedDrag.slot.effectiveHeightDp()) {
+                                                liftedDrag.heightDp
+                                            } else {
+                                                previewPage.minHeightDp
+                                            },
+                                        )
+                                    },
+                                    useExplicitHeight = liftedDrag.slot.customHeightDp != null ||
+                                        liftedDrag.heightDp != liftedDrag.slot.effectiveHeightDp(),
+                                    explicitHeightDp = liftedDrag.heightDp,
+                                    isEditing = false,
+                                    suppressChildTouches = true,
+                                    widgetHost = widgetHost,
+                                    timeText = state.timeText,
+                                    dateText = state.dateText,
+                                    weekdayShortText = state.weekdayShortText,
+                                    weekdayFullText = state.weekdayFullText,
+                                    shortDateText = state.shortDateText,
+                                    ordinalDateText = state.ordinalDateText,
+                                    nextAlarmText = state.nextAlarmText,
+                                    clockStyleId = state.preferences.clockStyleId,
+                                    clockTimeColorMode = liftedDrag.slot.clockTimeColorMode ?: state.preferences.clockTimeColorMode,
+                                    clockOverlapLayout = liftedDrag.slot.clockOverlapLayout ?: state.preferences.clockOverlapLayout,
+                                    clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                                    clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                                    clockTextAlignment = state.preferences.clockTextAlignment,
+                                    clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                                    widgetAppearanceMode = state.preferences.widgetAppearanceMode,
+                                    clockGlassOpacity = state.preferences.clockGlassOpacity,
+                                    weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
+                                    clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
+                                    labelFontColorArgb = state.preferences.labelFontColorArgb,
+                                    showClockAlarm = state.preferences.showClockAlarm,
+                                    showClockBattery = state.preferences.showClockBattery,
+                                    batteryPercent = state.batteryPercent,
+                                    isCharging = state.isCharging,
+                                    weatherState = state.weatherState,
+                                    useFahrenheit = state.preferences.useFahrenheit,
+                                    showWeatherCityName = state.preferences.showWeatherCityName,
+                                    fontScale = state.preferences.headerFontScale,
+                                    clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
+                                    clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                                    obsidianGlobalStyle = state.preferences.toObsidianGlobalStyle(),
+                                    compact = false,
+                                    onRequestWeatherPermission = {},
+                                    onOpenWeatherApp = {},
+                                )
+                            }
+                        }
+                        else -> {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .veilSurface(
+                                        tier = VeilSurfaceTier.OVERLAY,
+                                        componentKey = VeilComponentKeys.RADIAL_FAN,
+                                        shape = previewShape,
+                                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                    )
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Widgets,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = liftedDrag.slot.label.ifBlank {
+                                            stringResource(R.string.widget_unavailable_placeholder)
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = VeilSilver,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = isFolderDropHoveringButton && draggingFolderIdForFan != null,
                 enter = fadeIn(veilTheme.motion.snappy.toAnimationSpec()) +
@@ -4087,7 +4594,7 @@ fun HomeScreen(
                     testTag = "home_empty_menu_add_widget",
                     onClick = {
                         val (cx, cy) = menuTouchCanvasDp()
-                        onOpenAddWidgetAtPosition(cx, cy)
+                        onOpenAddWidgetAtPosition(cx, cy, latestCurrentHomePageId)
                     },
                 ),
                 FloatingMenuAction(

@@ -84,6 +84,7 @@ import com.example.model.ContactBubbleThread
 import com.example.model.EdgePanelDefaults
 import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
+import com.example.model.HomePageDefaults
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.ObsidianWidgetDefaults
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
     private var homeResumeTick by mutableIntStateOf(0)
     private var homeReturnToDefaultPageTick by mutableIntStateOf(0)
     private var isOnDefaultHomePage: Boolean = true
+    private var activeHomePageId: String = HomePageDefaults.DEFAULT_PAGE_ID
     private var adaptiveContrastRefreshTick by mutableIntStateOf(0)
     private var hasOverlayPermission by mutableStateOf(false)
     private var pendingOverlayPermissionReturn: Boolean = false
@@ -628,6 +630,7 @@ class MainActivity : ComponentActivity() {
             var pendingHomeFolderReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
             var showEdgePanelAppPicker by remember { mutableStateOf(false) }
             var pendingHomeInsertPosDp by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+            var pendingHomeInsertPageId by remember { mutableStateOf<String?>(null) }
             var showAddWidgetToHomePicker by remember { mutableStateOf(false) }
             var showAddAppToHomePicker by remember { mutableStateOf(false) }
             var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
@@ -660,6 +663,7 @@ class MainActivity : ComponentActivity() {
                     changeAppIconTarget = null
                     pendingHomeFolderReplace = null
                     showEdgePanelAppPicker = false
+                    pendingHomeInsertPageId = null
                     showAddWidgetToHomePicker = false
                     showAddAppToHomePicker = false
                     showAddFolderOnHomeDialog = false
@@ -1033,8 +1037,9 @@ class MainActivity : ComponentActivity() {
                                     Manifest.permission.ACCESS_COARSE_LOCATION,
                                 )
                             },
-                            onOpenAddWidgetAtPosition = { x, y ->
+                            onOpenAddWidgetAtPosition = { x, y, pageId ->
                                 pendingHomeInsertPosDp = x to y
+                                pendingHomeInsertPageId = pageId
                                 showAddWidgetToHomePicker = true
                             },
                             onOpenAddAppAtPosition = { x, y ->
@@ -1184,6 +1189,7 @@ class MainActivity : ComponentActivity() {
                             pendingHomeFolderReplace = pendingHomeFolderReplace,
                             onPendingHomeFolderReplaceChange = { pendingHomeFolderReplace = it },
                             pendingHomeInsertPosDp = pendingHomeInsertPosDp,
+                            pendingHomeInsertPageId = pendingHomeInsertPageId,
                             showAddWidgetToHomePicker = showAddWidgetToHomePicker,
                             onShowAddWidgetToHomePickerChange = { showAddWidgetToHomePicker = it },
                             onRequestWeatherPermission = {
@@ -1254,7 +1260,7 @@ class MainActivity : ComponentActivity() {
         state: LauncherUiState,
         homeScreenAlpha: Float,
         onRequestWeatherPermission: () -> Unit,
-        onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
+        onOpenAddWidgetAtPosition: (Float, Float, String) -> Unit,
         onOpenAddAppAtPosition: (Float, Float) -> Unit,
         onOpenAddFolderAtPosition: (Float, Float) -> Unit,
         onHomeStackPickerTargetChange: (HomeStackPickerTarget?) -> Unit,
@@ -1327,6 +1333,7 @@ class MainActivity : ComponentActivity() {
             },
             onRemoveDisplayedBuiltInHeaderPage = viewModel::removeDisplayedBuiltInHeaderPage,
             onUpdateHeaderWidgetLayout = viewModel::updateHeaderWidgetLayout,
+            onMoveWidgetToPage = viewModel::moveWidgetToPage,
             onSetHeaderWidgetStackable = viewModel::setHeaderWidgetStackable,
             onRequestAddHeaderStackPage = { widgetId ->
                 onHomeStackPickerTargetChange(HomeStackPickerTarget.HeaderWidget(widgetId))
@@ -1391,7 +1398,11 @@ class MainActivity : ComponentActivity() {
             onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
             homeResumeSignal = homeResumeTick,
             homePageResetSignal = homeReturnToDefaultPageTick,
-            onActivePageChanged = { _, isDefault -> isOnDefaultHomePage = isDefault },
+            onActivePageChanged = { pageId, isDefault ->
+                activeHomePageId = pageId
+                isOnDefaultHomePage = isDefault
+                viewModel.setActiveHomePageId(pageId)
+            },
             onAddPage = { viewModel.addPage() },
             onRemovePage = viewModel::removePage,
             onSetDefaultPage = viewModel::setDefaultPage,
@@ -1680,6 +1691,7 @@ class MainActivity : ComponentActivity() {
         pendingHomeFolderReplace: PendingFolderWidgetReplace?,
         onPendingHomeFolderReplaceChange: (PendingFolderWidgetReplace?) -> Unit,
         pendingHomeInsertPosDp: Pair<Float, Float>?,
+        pendingHomeInsertPageId: String?,
         showAddWidgetToHomePicker: Boolean,
         onShowAddWidgetToHomePickerChange: (Boolean) -> Unit,
         onRequestWeatherPermission: () -> Unit,
@@ -1872,6 +1884,7 @@ class MainActivity : ComponentActivity() {
                                     builtInId = builtInId,
                                     label = label,
                                     clockStyleId = clockStyleId,
+                                    pageId = existingFolder?.pageId ?: activeHomePageId,
                                 ),
                             )
                         }
@@ -1923,6 +1936,7 @@ class MainActivity : ComponentActivity() {
                                     builtInId = builtInId,
                                     label = label,
                                     clockStyleId = clockStyleId,
+                                    pageId = existingFolder?.pageId ?: activeHomePageId,
                                 ),
                             )
                         }
@@ -1966,6 +1980,7 @@ class MainActivity : ComponentActivity() {
                                 builtInId = builtInId,
                                 label = label,
                                 clockStyleId = clockStyleId,
+                                pageId = existingFolder?.pageId ?: activeHomePageId,
                             ),
                             builtInId = builtInId,
                             providerComponent = null,
@@ -2011,6 +2026,7 @@ class MainActivity : ComponentActivity() {
         if (showAddWidgetToHomePicker) {
             val providers = remember { viewModel.loadSystemWidgetProviders() }
             val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 220f)
+            val targetPageId = pendingHomeInsertPageId ?: activeHomePageId
             WidgetPickerDialog(
                 systemProviders = providers,
                 allowClear = false,
@@ -2024,6 +2040,7 @@ class MainActivity : ComponentActivity() {
                         offsetXdp = ox,
                         offsetYdp = oy,
                         clockStyleId = clockStyleId,
+                        targetPageId = targetPageId,
                     )
                 },
                 onSelectSystemProvider = { provider ->
@@ -2035,6 +2052,7 @@ class MainActivity : ComponentActivity() {
                             minHeightDp = slot.minHeightDp,
                             offsetXdp = ox,
                             offsetYdp = oy,
+                            targetPageId = targetPageId,
                         )
                     }
                 },
@@ -2045,6 +2063,10 @@ class MainActivity : ComponentActivity() {
 
         val pendingReplace = pendingHomeFolderReplace
         if (pendingReplace != null) {
+            val targetFolderPageId = state.preferences.folders
+                .firstOrNull { it.id == pendingReplace.folderId }
+                ?.pageId
+                ?: activeHomePageId
             ReplaceFolderWidgetDialog(
                 onConfirmReplace = {
                     onPendingHomeFolderReplaceChange(null)
@@ -2056,6 +2078,7 @@ class MainActivity : ComponentActivity() {
                                 builtInId = pendingReplace.builtInId,
                                 label = pendingReplace.builtInLabel.orEmpty(),
                                 clockStyleId = pendingReplace.clockStyleId,
+                                pageId = targetFolderPageId,
                             ),
                             builtInId = pendingReplace.builtInId,
                             providerComponent = null,
@@ -2628,12 +2651,14 @@ private fun createBuiltInSlot(
     builtInId: String,
     label: String,
     clockStyleId: String?,
+    pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
 ): WidgetSlotConfig {
     val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
     val isObsidian = builtInId == BuiltInWidgetId.OBSIDIAN
     val baseSlot = WidgetSlotConfig(
         id = id,
         type = WidgetSlotConfig.TYPE_BUILTIN,
+        pageId = pageId,
         builtInId = builtInId,
         label = label,
         minHeightDp = when {
