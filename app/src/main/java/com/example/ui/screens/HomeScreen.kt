@@ -40,18 +40,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -358,17 +362,18 @@ fun HomeScreen(
     val sysRightPx = systemGestures.getRight(density, layoutDirection).toFloat()
     val sysBottomPx = systemGestures.getBottom(density).toFloat()
     val navBottomPx = navInsets.getBottom(density).toFloat()
-    val safeDrawingInsets = WindowInsets.safeDrawing
+    val imeInsets = WindowInsets.ime
+    val safeNonImeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val radialSafeInsets = RadialArcSafeInsets(
-        leftPx = safeDrawingInsets.getLeft(density, layoutDirection).toFloat(),
-        topPx = safeDrawingInsets.getTop(density).toFloat(),
-        rightPx = safeDrawingInsets.getRight(density, layoutDirection).toFloat(),
+        leftPx = safeNonImeInsets.getLeft(density, layoutDirection).toFloat(),
+        topPx = safeNonImeInsets.getTop(density).toFloat(),
+        rightPx = safeNonImeInsets.getRight(density, layoutDirection).toFloat(),
         bottomPx = maxOf(
             navBottomPx,
-            safeDrawingInsets.getBottom(density).toFloat(),
+            safeNonImeInsets.getBottom(density).toFloat(),
         ),
     )
-    val safeTopDp = with(density) { safeDrawingInsets.getTop(this).toDp().value }
+    val safeTopDp = with(density) { safeNonImeInsets.getTop(this).toDp().value }
     val canvasMinYDp = -(safeTopDp - 4f).coerceAtLeast(0f)
     val sideExclusionPx = maxOf(sysLeftPx, sysRightPx, with(density) { 24.dp.toPx() })
     val bottomExclusionPx = maxOf(navBottomPx, sysBottomPx, with(density) { 56.dp.toPx() })
@@ -721,7 +726,10 @@ fun HomeScreen(
     }
 
     // Unified visibility state shared by the main orb, mini blue Quick Search orb, and green Spotify orb.
-    val areOrbsVisible = !state.isQuickSearchOpen
+    val isImeVisible by remember(imeInsets, density) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
+    val areOrbsVisible = !state.isQuickSearchOpen && !isImeVisible
 
     val isBedtimeSpotifyVisible = shouldShowBedtimeSpotifyButton(
         isBedtimeOrNightActive = state.adaptiveContrastStatus.isBedtimeOrNightActive,
@@ -3953,6 +3961,7 @@ fun HomeScreen(
                         isButtonMoveMode = false
                     },
                     modifier = Modifier
+                        .zIndex(if (isMessageBubbleBoxVisible || isQuickReplyCardExiting) -1f else 0f)
                         .offset {
                             IntOffset(
                                 x = buttonXPx.roundToInt(),
