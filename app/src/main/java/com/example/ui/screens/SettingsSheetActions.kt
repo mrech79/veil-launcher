@@ -73,6 +73,7 @@ data class SettingsButtonFolderActions(
     val onMoveActionButtonOnHome: () -> Unit = {},
     val onResetActionButtonPosition: () -> Unit = {},
     val onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
+    val onSetOrbNotificationsOnSingleTap: (Boolean) -> Unit = {},
     val onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
     val onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
 )

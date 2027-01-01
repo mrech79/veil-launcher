@@ -1701,6 +1701,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.setActionButtonPosition(1.0f, 1.0f)
                     },
                     onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
+                    onSetOrbNotificationsOnSingleTap = viewModel::setOrbNotificationsOnSingleTap,
                     onSetMiniSearchOrbEnabled = { enabled ->
                         viewModel.setMiniSearchOrbEnabled(enabled)
                         requestOverlayPermissionIfNeeded(enabled)

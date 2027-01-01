@@ -1621,6 +1621,7 @@ fun SettingsBottomSheet(
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
+                                orbNotificationsOnSingleTap = state.preferences.orbNotificationsOnSingleTap,
                                 miniSearchOrbEnabled = state.preferences.miniSearchOrbEnabled,
                                 bedtimeSpotifyEnabled = state.preferences.bedtimeSpotifyEnabled,
                                 bedtimeSpotifyManualOverrideEnabled = state.preferences.isBedtimeSpotifyManualOverrideEnabled,
@@ -1645,6 +1646,7 @@ fun SettingsBottomSheet(
                                 onResetActionButtonPosition = actions.buttonFolder.onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = actions.buttonFolder.onMoveActionButtonOnHome,
                                 onSetActionButtonHapticEnabled = actions.buttonFolder.onSetActionButtonHapticEnabled,
+                                onSetOrbNotificationsOnSingleTap = actions.buttonFolder.onSetOrbNotificationsOnSingleTap,
                                 onSetMiniSearchOrbEnabled = actions.buttonFolder.onSetMiniSearchOrbEnabled,
                                 onSetBedtimeSpotifyEnabled = actions.spotifyAlarm.onSetBedtimeSpotifyEnabled,
                                 onSetBedtimeSpotifyManualOverrideEnabled = actions.spotifyAlarm.onSetBedtimeSpotifyManualOverrideEnabled,
@@ -4396,8 +4398,6 @@ fun SingleAppPickerDialog(
     var search by remember { mutableStateOf("") }
     val quickSearchTitle = stringResource(R.string.orb_action_quick_search)
     val quickSearchSubtitle = stringResource(R.string.orb_action_quick_search_subtitle)
-    val openNotificationBoxTitle = stringResource(R.string.orb_action_open_notification_box)
-    val openNotificationBoxSubtitle = stringResource(R.string.orb_action_open_notification_box_subtitle)
     val showQuickSearchOption = remember(includeQuickSearchAction, search, quickSearchTitle, quickSearchSubtitle) {
         if (!includeQuickSearchAction) {
             false
@@ -4408,24 +4408,6 @@ fun SingleAppPickerDialog(
                 quickSearchSubtitle.lowercase().contains(q) ||
                 "all apps".contains(q) ||
                 "search".contains(q)
-        }
-    }
-    val showOpenNotificationBoxOption = remember(
-        includeQuickSearchAction,
-        search,
-        openNotificationBoxTitle,
-        openNotificationBoxSubtitle,
-    ) {
-        if (!includeQuickSearchAction) {
-            false
-        } else {
-            val q = search.trim().lowercase()
-            q.isEmpty() ||
-                openNotificationBoxTitle.lowercase().contains(q) ||
-                openNotificationBoxSubtitle.lowercase().contains(q) ||
-                "notification".contains(q) ||
-                "orb".contains(q) ||
-                "box".contains(q)
         }
     }
     val filtered = remember(allApps, search) {
@@ -4517,80 +4499,6 @@ fun SingleAppPickerDialog(
                                         )
                                     }
                                     if (isQuickSearchSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                if (!showOpenNotificationBoxOption && filtered.isNotEmpty()) {
-                                    HorizontalDivider(
-                                        color = contentColor.copy(alpha = 0.12f),
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (showOpenNotificationBoxOption) {
-                        item(key = VeilOrbSpecialActions.OPEN_ORB_NOTIFICATION_BOX_KEY) {
-                            val isSelected =
-                                VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(selectedKey)
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 52.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isSelected) {
-                                                accentColor.copy(alpha = 0.16f)
-                                            } else {
-                                                accentColor.copy(alpha = 0.07f)
-                                            },
-                                        )
-                                        .clickable {
-                                            onSelect(VeilOrbSpecialActions.OPEN_ORB_NOTIFICATION_BOX_KEY)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                        .testTag("picker_action_open_orb_notification_box"),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(accentColor.copy(alpha = 0.16f)),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Notifications,
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = openNotificationBoxTitle,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = if (isSelected) accentColor else contentColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = openNotificationBoxSubtitle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = mutedColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,

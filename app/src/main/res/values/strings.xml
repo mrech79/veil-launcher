@@ -60,8 +60,6 @@
     <string name="picker_swipe_right_app_title">Assign Swipe Right Action</string>
     <string name="orb_action_quick_search">Quick Search</string>
     <string name="orb_action_quick_search_subtitle">All Apps Search</string>
-    <string name="orb_action_open_notification_box">Open Orb Notification Box</string>
-    <string name="orb_action_open_notification_box_subtitle">Enables Orb notifications while assigned</string>
     <string name="cd_close_quick_search">Dismiss Quick Search</string>
     <string name="picker_folder_title_create">New Folder</string>
     <string name="picker_folder_title_edit">Edit Folder</string>
@@ -645,8 +643,8 @@
     <string name="settings_action_button_reset_pos_btn">Reset</string>
     <string name="settings_action_button_haptic_title">Haptic Feedback</string>
     <string name="settings_action_button_haptic_desc">Crisp tactile feedback for Veil Orb Activation, vertical scrolling, and Level 2+ ticks</string>
-    <string name="settings_orb_notifications_status_on">Orb notifications: On (shortcut assigned)</string>
-    <string name="settings_orb_notifications_status_off">Orb notifications: Off (assign Open Orb Notification Box to enable)</string>
+    <string name="settings_orb_notifications_single_tap_title">Open notifications on single tap when active</string>
+    <string name="settings_orb_notifications_single_tap_desc">Opens the orb notification box while notifications are glowing; otherwise runs the 1-tap action</string>
     <string name="settings_mini_search_orb_title">Mini Quick Search Orb</string>
     <string name="settings_mini_search_orb_desc">Show the blue mini glass orb overlay to launch Quick Search</string>
     <string name="cd_mini_search_orb">Open Quick Search</string>

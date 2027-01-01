@@ -87,6 +87,7 @@ class LauncherPreferencesRepository(
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 19
+        private const val LEGACY_OPEN_ORB_NOTIFICATION_BOX_KEY = "veil_action://open_orb_notification_box"
     }
 
     private val moshi: Moshi by lazy { Moshi.Builder().build() }
@@ -200,6 +201,7 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
         val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
         val ACTION_BUTTON_HAPTIC_ENABLED = booleanPreferencesKey("action_button_haptic_enabled")
+        val ORB_NOTIFICATIONS_ON_SINGLE_TAP = booleanPreferencesKey("orb_notifications_on_single_tap")
         val MINI_SEARCH_ORB_ENABLED = booleanPreferencesKey("mini_search_orb_enabled")
         val MINI_SEARCH_ORB_HORIZONTAL_BIAS = floatPreferencesKey("mini_search_orb_horizontal_bias")
         val MINI_SEARCH_ORB_VERTICAL_BIAS = floatPreferencesKey("mini_search_orb_vertical_bias")
@@ -451,16 +453,17 @@ class LauncherPreferencesRepository(
             showSystemBars = prefs[Keys.SHOW_SYSTEM_BARS] ?: false,
             headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
-            primaryButtonAppKey = prefs[Keys.PRIMARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
-            doubleTapButtonAppKey = prefs[Keys.DOUBLE_TAP_BUTTON_KEY]?.takeIf { it.isNotBlank() },
-            secondaryButtonAppKey = prefs[Keys.SECONDARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
-            buttonSwipeLeftAppKey = prefs[Keys.BUTTON_SWIPE_LEFT_KEY]?.takeIf { it.isNotBlank() },
-            buttonSwipeDownAppKey = prefs[Keys.BUTTON_SWIPE_DOWN_KEY]?.takeIf { it.isNotBlank() },
-            buttonSwipeRightAppKey = prefs[Keys.BUTTON_SWIPE_RIGHT_KEY]?.takeIf { it.isNotBlank() },
+            primaryButtonAppKey = sanitizeOrbActionKey(prefs[Keys.PRIMARY_BUTTON_KEY]),
+            doubleTapButtonAppKey = sanitizeOrbActionKey(prefs[Keys.DOUBLE_TAP_BUTTON_KEY]),
+            secondaryButtonAppKey = sanitizeOrbActionKey(prefs[Keys.SECONDARY_BUTTON_KEY]),
+            buttonSwipeLeftAppKey = sanitizeOrbActionKey(prefs[Keys.BUTTON_SWIPE_LEFT_KEY]),
+            buttonSwipeDownAppKey = sanitizeOrbActionKey(prefs[Keys.BUTTON_SWIPE_DOWN_KEY]),
+            buttonSwipeRightAppKey = sanitizeOrbActionKey(prefs[Keys.BUTTON_SWIPE_RIGHT_KEY]),
             dualButtonIconKey = prefs[Keys.DUAL_BUTTON_ICON_KEY] ?: DualButtonIconKey.AUTO,
             actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonVerticalBias = (prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonHapticEnabled = prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] ?: true,
+            orbNotificationsOnSingleTap = prefs[Keys.ORB_NOTIFICATIONS_ON_SINGLE_TAP] ?: true,
             miniSearchOrbEnabled = prefs[Keys.MINI_SEARCH_ORB_ENABLED] ?: true,
             miniSearchOrbHorizontalBias = prefs[Keys.MINI_SEARCH_ORB_HORIZONTAL_BIAS]?.coerceIn(0f, 1f),
             miniSearchOrbVerticalBias = prefs[Keys.MINI_SEARCH_ORB_VERTICAL_BIAS]?.coerceIn(0f, 1f),
@@ -879,6 +882,7 @@ class LauncherPreferencesRepository(
             actionButtonHorizontalBias = current.actionButtonHorizontalBias,
             actionButtonVerticalBias = current.actionButtonVerticalBias,
             actionButtonHapticEnabled = current.actionButtonHapticEnabled,
+            orbNotificationsOnSingleTap = current.orbNotificationsOnSingleTap,
             miniSearchOrbEnabled = current.miniSearchOrbEnabled,
             miniSearchOrbHorizontalBias = current.miniSearchOrbHorizontalBias,
             miniSearchOrbVerticalBias = current.miniSearchOrbVerticalBias,
@@ -1034,22 +1038,29 @@ class LauncherPreferencesRepository(
                 ClockWidgetDefaults.MIN_FONT_SCALE,
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             )
-            if (parsed.primaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.PRIMARY_BUTTON_KEY)
-            else prefs[Keys.PRIMARY_BUTTON_KEY] = parsed.primaryButtonAppKey
-            if (parsed.doubleTapButtonAppKey.isNullOrBlank()) prefs.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
-            else prefs[Keys.DOUBLE_TAP_BUTTON_KEY] = parsed.doubleTapButtonAppKey
-            if (parsed.secondaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.SECONDARY_BUTTON_KEY)
-            else prefs[Keys.SECONDARY_BUTTON_KEY] = parsed.secondaryButtonAppKey
-            if (parsed.buttonSwipeLeftAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
-            else prefs[Keys.BUTTON_SWIPE_LEFT_KEY] = parsed.buttonSwipeLeftAppKey
-            if (parsed.buttonSwipeDownAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
-            else prefs[Keys.BUTTON_SWIPE_DOWN_KEY] = parsed.buttonSwipeDownAppKey
-            if (parsed.buttonSwipeRightAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
-            else prefs[Keys.BUTTON_SWIPE_RIGHT_KEY] = parsed.buttonSwipeRightAppKey
+            val importedPrimaryKey = sanitizeOrbActionKey(parsed.primaryButtonAppKey)
+            if (importedPrimaryKey == null) prefs.remove(Keys.PRIMARY_BUTTON_KEY)
+            else prefs[Keys.PRIMARY_BUTTON_KEY] = importedPrimaryKey
+            val importedDoubleTapKey = sanitizeOrbActionKey(parsed.doubleTapButtonAppKey)
+            if (importedDoubleTapKey == null) prefs.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
+            else prefs[Keys.DOUBLE_TAP_BUTTON_KEY] = importedDoubleTapKey
+            val importedSecondaryKey = sanitizeOrbActionKey(parsed.secondaryButtonAppKey)
+            if (importedSecondaryKey == null) prefs.remove(Keys.SECONDARY_BUTTON_KEY)
+            else prefs[Keys.SECONDARY_BUTTON_KEY] = importedSecondaryKey
+            val importedSwipeLeftKey = sanitizeOrbActionKey(parsed.buttonSwipeLeftAppKey)
+            if (importedSwipeLeftKey == null) prefs.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
+            else prefs[Keys.BUTTON_SWIPE_LEFT_KEY] = importedSwipeLeftKey
+            val importedSwipeDownKey = sanitizeOrbActionKey(parsed.buttonSwipeDownAppKey)
+            if (importedSwipeDownKey == null) prefs.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
+            else prefs[Keys.BUTTON_SWIPE_DOWN_KEY] = importedSwipeDownKey
+            val importedSwipeRightKey = sanitizeOrbActionKey(parsed.buttonSwipeRightAppKey)
+            if (importedSwipeRightKey == null) prefs.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
+            else prefs[Keys.BUTTON_SWIPE_RIGHT_KEY] = importedSwipeRightKey
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = parsed.dualButtonIconKey
             prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] = parsed.actionButtonVerticalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = parsed.actionButtonHapticEnabled
+            prefs[Keys.ORB_NOTIFICATIONS_ON_SINGLE_TAP] = parsed.orbNotificationsOnSingleTap
             prefs[Keys.MINI_SEARCH_ORB_ENABLED] = parsed.miniSearchOrbEnabled
             if (parsed.miniSearchOrbHorizontalBias == null) prefs.remove(Keys.MINI_SEARCH_ORB_HORIZONTAL_BIAS)
             else prefs[Keys.MINI_SEARCH_ORB_HORIZONTAL_BIAS] = parsed.miniSearchOrbHorizontalBias.coerceIn(0f, 1f)
@@ -2518,44 +2529,50 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setPrimaryButtonApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.PRIMARY_BUTTON_KEY)
-            else it[Keys.PRIMARY_BUTTON_KEY] = key
+            if (sanitized == null) it.remove(Keys.PRIMARY_BUTTON_KEY)
+            else it[Keys.PRIMARY_BUTTON_KEY] = sanitized
         }
     }
 
     suspend fun setDoubleTapButtonApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
-            else it[Keys.DOUBLE_TAP_BUTTON_KEY] = key
+            if (sanitized == null) it.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
+            else it[Keys.DOUBLE_TAP_BUTTON_KEY] = sanitized
         }
     }
 
     suspend fun setSecondaryButtonApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.SECONDARY_BUTTON_KEY)
-            else it[Keys.SECONDARY_BUTTON_KEY] = key
+            if (sanitized == null) it.remove(Keys.SECONDARY_BUTTON_KEY)
+            else it[Keys.SECONDARY_BUTTON_KEY] = sanitized
         }
     }
 
     suspend fun setButtonSwipeLeftApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
-            else it[Keys.BUTTON_SWIPE_LEFT_KEY] = key
+            if (sanitized == null) it.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
+            else it[Keys.BUTTON_SWIPE_LEFT_KEY] = sanitized
         }
     }
 
     suspend fun setButtonSwipeDownApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
-            else it[Keys.BUTTON_SWIPE_DOWN_KEY] = key
+            if (sanitized == null) it.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
+            else it[Keys.BUTTON_SWIPE_DOWN_KEY] = sanitized
         }
     }
 
     suspend fun setButtonSwipeRightApp(key: String?) {
+        val sanitized = sanitizeOrbActionKey(key)
         context.launcherDataStore.edit {
-            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
-            else it[Keys.BUTTON_SWIPE_RIGHT_KEY] = key
+            if (sanitized == null) it.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
+            else it[Keys.BUTTON_SWIPE_RIGHT_KEY] = sanitized
         }
     }
 
@@ -2569,6 +2586,36 @@ class LauncherPreferencesRepository(
     suspend fun setActionButtonHapticEnabled(enabled: Boolean) {
         context.launcherDataStore.edit {
             it[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setOrbNotificationsOnSingleTap(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.ORB_NOTIFICATIONS_ON_SINGLE_TAP] = enabled
+        }
+    }
+
+    private fun sanitizeOrbActionKey(raw: String?): String? =
+        raw?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals(LEGACY_OPEN_ORB_NOTIFICATION_BOX_KEY, ignoreCase = true)
+        }
+
+    private fun scrubLegacyOrbActionKeysInPlace(prefs: MutablePreferences) {
+        listOf(
+            Keys.PRIMARY_BUTTON_KEY,
+            Keys.DOUBLE_TAP_BUTTON_KEY,
+            Keys.SECONDARY_BUTTON_KEY,
+            Keys.BUTTON_SWIPE_LEFT_KEY,
+            Keys.BUTTON_SWIPE_DOWN_KEY,
+            Keys.BUTTON_SWIPE_RIGHT_KEY,
+        ).forEach { prefKey ->
+            val current = prefs[prefKey] ?: return@forEach
+            val sanitized = sanitizeOrbActionKey(current)
+            if (sanitized == null) {
+                prefs.remove(prefKey)
+            } else if (sanitized != current) {
+                prefs[prefKey] = sanitized
+            }
         }
     }
 
@@ -3516,6 +3563,8 @@ class LauncherPreferencesRepository(
                 if (encoded != rawJson) prefs[Keys.FAVORITE_POSITIONS_JSON] = encoded
             }
         }
+
+        scrubLegacyOrbActionKeysInPlace(prefs)
     }
 
     suspend fun migrateLegacyMultiPageStateIfNeeded(): Boolean {

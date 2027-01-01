@@ -868,7 +868,7 @@ class LauncherViewModel(
         )
 
         val isOrbNotificationsActive =
-            prefs.notificationsEnabled && VeilOrbSpecialActions.isOrbNotificationShortcutAssigned(prefs)
+            prefs.notificationsEnabled && prefs.orbNotificationsOnSingleTap
         val orbNotifications = if (isOrbNotificationsActive) {
             buildOrbNotifications(
                 entries = notificationSnapshot.notifications,
@@ -1754,11 +1754,6 @@ class LauncherViewModel(
                 label = appContext.getString(R.string.orb_action_quick_search),
             )
         }
-        if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(key)) {
-            return VeilOrbSpecialActions.openOrbNotificationBoxAppItem(
-                label = appContext.getString(R.string.orb_action_open_notification_box),
-            )
-        }
         return appByKey[key]
     }
 
@@ -1774,14 +1769,24 @@ class LauncherViewModel(
             }
         } else if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
             openQuickSearchOverlay()
-        } else if (VeilOrbSpecialActions.isOpenOrbNotificationBoxKey(app.componentKey)) {
-            openOrbNotificationBox()
         } else {
             launchApp(app)
         }
     }
 
-    fun launchPrimaryOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.primaryButtonApp)
+    fun launchPrimaryOrOpenSettings() {
+        val currentState = uiState.value
+        val shouldToggleClose = currentState.isOrbNotificationBoxOpen
+        val shouldOpenNotifications =
+            currentState.preferences.notificationsEnabled &&
+                currentState.preferences.orbNotificationsOnSingleTap &&
+                currentState.hasAnyActiveNotification
+        if (shouldToggleClose || shouldOpenNotifications) {
+            openOrbNotificationBox()
+        } else {
+            launchButtonAppOrOpenSettings(currentState.primaryButtonApp)
+        }
+    }
 
     fun launchDoubleTapOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.doubleTapButtonApp)
 
@@ -4613,7 +4618,7 @@ class LauncherViewModel(
             return
         }
         if (!currentState.preferences.notificationsEnabled ||
-            !VeilOrbSpecialActions.isOrbNotificationShortcutAssigned(currentState.preferences)
+            !currentState.preferences.orbNotificationsOnSingleTap
         ) {
             return
         }
@@ -4866,6 +4871,12 @@ class LauncherViewModel(
     fun setActionButtonHapticEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepository.setActionButtonHapticEnabled(enabled)
+        }
+    }
+
+    fun setOrbNotificationsOnSingleTap(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setOrbNotificationsOnSingleTap(enabled)
         }
     }
 
