@@ -3656,6 +3656,7 @@ class LauncherViewModel(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        analogForecastStyle: String? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3692,6 +3693,9 @@ class LauncherViewModel(
                     if (clockOverlapLayout != null) {
                         prefsRepository.setClockOverlapLayout(clockOverlapLayout)
                     }
+                    if (analogForecastStyle != null) {
+                        prefsRepository.setAnalogForecastStyle(analogForecastStyle)
+                    }
                 }
 
                 is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -3712,6 +3716,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        analogForecastStyle = analogForecastStyle,
                         obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }
@@ -3735,6 +3740,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        analogForecastStyle = analogForecastStyle,
                         obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }
@@ -3758,6 +3764,7 @@ class LauncherViewModel(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        analogForecastStyle = analogForecastStyle,
                         obsidianEnabledModules = obsidianEnabledModules,
                     )
                 }

@@ -123,6 +123,7 @@ import com.example.data.model.ObsidianModuleType
 import com.example.data.model.ObsidianWidgetInstanceConfig
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
+import com.example.model.AnalogForecastStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -311,6 +312,7 @@ fun WidgetSlotView(
     clockStyleId: String = ClockStyleId.MINIMAL,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -858,6 +860,7 @@ fun WidgetSlotView(
                                 clockStyleId = clockStyleId,
                                 clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
                                 clockOverlapLayout = slot.clockOverlapLayout ?: clockOverlapLayout,
+                                analogForecastStyle = page.analogForecastStyle ?: slot.analogForecastStyle ?: analogForecastStyle,
                                 clockPrimaryFontFamily = clockPrimaryFontFamily,
                                 clockSecondaryFontFamily = clockSecondaryFontFamily,
                                 clockTextAlignment = clockTextAlignment,
@@ -913,6 +916,7 @@ fun WidgetSlotView(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
                             clockOverlapLayout = slot.clockOverlapLayout ?: clockOverlapLayout,
+                            analogForecastStyle = singlePage.analogForecastStyle ?: slot.analogForecastStyle ?: analogForecastStyle,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1683,6 +1687,7 @@ fun SingleWidgetPageContent(
     clockStyleId: String = ClockStyleId.MINIMAL,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1752,6 +1757,7 @@ fun SingleWidgetPageContent(
             clockStyleId = page.clockStyleId ?: clockStyleId,
             clockTimeColorMode = page.clockTimeColorMode ?: clockTimeColorMode,
             clockOverlapLayout = page.clockOverlapLayout ?: clockOverlapLayout,
+            analogForecastStyle = page.analogForecastStyle ?: analogForecastStyle,
             clockPrimaryFontFamily = page.primaryFontFamily ?: clockPrimaryFontFamily,
             clockSecondaryFontFamily = page.secondaryFontFamily ?: clockSecondaryFontFamily,
             clockTextAlignment = page.textAlignment ?: clockTextAlignment,
@@ -1975,6 +1981,7 @@ private fun BuiltInMinimalWidgetCard(
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -2183,6 +2190,7 @@ private fun BuiltInMinimalWidgetCard(
                         clockStyleId = clockStyleId,
                         clockTimeColorMode = clockTimeColorMode,
                         clockOverlapLayout = clockOverlapLayout,
+                        analogForecastStyle = analogForecastStyle,
                         timeText = timeText,
                         dateText = dateText,
                         weekdayShortText = weekdayShortText,
@@ -2475,6 +2483,7 @@ private fun BuiltInMinimalWidgetCard(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
                             clockOverlapLayout = clockOverlapLayout,
+                            analogForecastStyle = analogForecastStyle,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,

@@ -98,6 +98,7 @@ import com.example.data.model.ObsidianModuleType
 import com.example.data.model.ObsidianWidgetInstanceConfig
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
+import com.example.model.AnalogForecastStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -774,6 +775,7 @@ internal fun VeilWidgetLivePreviewContent(
     analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
     analogClockColorMode: String = AnalogClockColorMode.AUTO,
     analogClockShowSecondHand: Boolean = false,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     allowAnalogLiveTick: Boolean = false,
     obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     obsidianEnabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
@@ -1097,6 +1099,7 @@ internal fun VeilWidgetLivePreviewContent(
                     clockStyleId = clockStyleId,
                     clockTimeColorMode = clockTimeColorMode,
                     clockOverlapLayout = clockOverlapLayout,
+                    analogForecastStyle = analogForecastStyle,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,
@@ -1135,6 +1138,7 @@ internal fun VeilWidgetLivePreviewContent(
                     clockStyleId = clockStyleId,
                     clockTimeColorMode = clockTimeColorMode,
                     clockOverlapLayout = clockOverlapLayout,
+                    analogForecastStyle = analogForecastStyle,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,

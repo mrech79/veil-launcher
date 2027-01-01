@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
+import com.example.model.AnalogForecastStyleId
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
@@ -160,6 +161,7 @@ class LauncherPreferencesRepository(
         val CLOCK_STYLE_ID = stringPreferencesKey("clock_style_id")
         val CLOCK_TIME_COLOR_MODE = stringPreferencesKey("clock_time_color_mode")
         val CLOCK_OVERLAP_LAYOUT = stringPreferencesKey("clock_overlap_layout")
+        val ANALOG_FORECAST_STYLE = stringPreferencesKey("analog_forecast_style")
         val SHOW_CLOCK_ALARM = booleanPreferencesKey("show_clock_alarm")
         val SHOW_CLOCK_BATTERY = booleanPreferencesKey("show_clock_battery")
         val HEADER_TOP_OFFSET_DP = floatPreferencesKey("header_top_offset_dp")
@@ -347,6 +349,7 @@ class LauncherPreferencesRepository(
         val clockStyle = ClockStyleId.resolveActiveStyleId(rawClockStyle)
         val clockTimeColorMode = ClockTimeColorMode.normalize(prefs[Keys.CLOCK_TIME_COLOR_MODE])
         val clockOverlapLayout = ClockOverlapLayout.normalize(prefs[Keys.CLOCK_OVERLAP_LAYOUT])
+        val analogForecastStyle = AnalogForecastStyleId.normalize(prefs[Keys.ANALOG_FORECAST_STYLE])
         val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: false
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
             ?.takeIf { it in WidgetAppearanceMode.allModes }
@@ -417,6 +420,7 @@ class LauncherPreferencesRepository(
             clockStyleId = clockStyle,
             clockTimeColorMode = clockTimeColorMode,
             clockOverlapLayout = clockOverlapLayout,
+            analogForecastStyle = analogForecastStyle,
             showClockAlarm = prefs[Keys.SHOW_CLOCK_ALARM] ?: true,
             showClockBattery = prefs[Keys.SHOW_CLOCK_BATTERY] ?: true,
             headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(-160f, 960f),
@@ -831,6 +835,7 @@ class LauncherPreferencesRepository(
             clockStyleId = current.clockStyleId,
             clockTimeColorMode = current.clockTimeColorMode,
             clockOverlapLayout = current.clockOverlapLayout,
+            analogForecastStyle = current.analogForecastStyle,
             showClockAlarm = current.showClockAlarm,
             showClockBattery = current.showClockBattery,
             headerTopOffsetDp = current.headerTopOffsetDp,
@@ -986,6 +991,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(parsed.clockStyleId)
             prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.normalize(parsed.clockTimeColorMode)
             prefs[Keys.CLOCK_OVERLAP_LAYOUT] = ClockOverlapLayout.normalize(parsed.clockOverlapLayout)
+            prefs[Keys.ANALOG_FORECAST_STYLE] = AnalogForecastStyleId.normalize(parsed.analogForecastStyle)
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
             prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(-160f, 960f)
@@ -1300,6 +1306,13 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setAnalogForecastStyle(styleId: String) {
+        val safe = AnalogForecastStyleId.normalize(styleId)
+        context.launcherDataStore.edit {
+            it[Keys.ANALOG_FORECAST_STYLE] = safe
+        }
+    }
+
     suspend fun setGlobalFontFamily(fontFamily: String) {
         val safe = fontFamily.takeIf { it in GlobalFontFamilyId.allNames }
             ?: GlobalFontFamilyId.GOOGLE_SANS
@@ -1477,6 +1490,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        analogForecastStyle: String? = null,
         obsidianEnabledModules: List<String>? = null,
         obsidianCalendarViewMode: String? = null,
     ): StackedWidgetPage {
@@ -1504,6 +1518,7 @@ class LauncherPreferencesRepository(
         val safeForecastMode = weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) }
         val safeAnalogStyle = analogClockStyle?.let { AnalogClockStyleId.normalize(it) }
         val safeAnalogColorMode = analogClockColorMode?.let { AnalogClockColorMode.normalize(it) }
+        val safeAnalogForecastStyle = analogForecastStyle?.let { AnalogForecastStyleId.normalize(it) }
         return page.migrateLegacyWeatherWidget().copy(
             clockStyleId = safeStyle ?: page.clockStyleId,
             backgroundMode = safeBg ?: page.backgroundMode,
@@ -1520,6 +1535,7 @@ class LauncherPreferencesRepository(
             analogClockStyle = safeAnalogStyle ?: page.analogClockStyle,
             analogClockColorMode = safeAnalogColorMode ?: page.analogClockColorMode,
             analogClockShowSecondHand = analogClockShowSecondHand ?: page.analogClockShowSecondHand,
+            analogForecastStyle = safeAnalogForecastStyle ?: page.analogForecastStyle,
             obsidianEnabledModules = obsidianEnabledModules?.let {
                 ObsidianWidgetDefaults.normalizeModuleNames(it)
             } ?: page.obsidianEnabledModules,
@@ -1547,6 +1563,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        analogForecastStyle: String? = null,
         obsidianEnabledModules: List<String>? = null,
         obsidianCalendarViewMode: String? = null,
     ): WidgetSlotConfig {
@@ -1576,6 +1593,7 @@ class LauncherPreferencesRepository(
                     analogClockStyle = analogClockStyle,
                     analogClockColorMode = analogClockColorMode,
                     analogClockShowSecondHand = analogClockShowSecondHand,
+                    analogForecastStyle = analogForecastStyle,
                     obsidianEnabledModules = obsidianEnabledModules,
                     obsidianCalendarViewMode = obsidianCalendarViewMode,
                 )
@@ -1604,6 +1622,7 @@ class LauncherPreferencesRepository(
             analogClockStyle = head.analogClockStyle,
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
+            analogForecastStyle = head.analogForecastStyle,
             obsidianEnabledModules = head.obsidianEnabledModules,
             obsidianCalendarViewMode = head.obsidianCalendarViewMode,
             customHeightDp = if (
@@ -1662,6 +1681,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        analogForecastStyle: String? = null,
         obsidianEnabledModules: List<String>? = null,
         obsidianCalendarViewMode: String? = null,
     ) {
@@ -1688,6 +1708,7 @@ class LauncherPreferencesRepository(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        analogForecastStyle = analogForecastStyle,
                         obsidianEnabledModules = obsidianEnabledModules,
                         obsidianCalendarViewMode = obsidianCalendarViewMode,
                     )
@@ -1716,6 +1737,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        analogForecastStyle: String? = null,
         obsidianEnabledModules: List<String>? = null,
         obsidianCalendarViewMode: String? = null,
     ) {
@@ -1741,6 +1763,7 @@ class LauncherPreferencesRepository(
                         analogClockStyle = analogClockStyle,
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
+                        analogForecastStyle = analogForecastStyle,
                         obsidianEnabledModules = obsidianEnabledModules,
                         obsidianCalendarViewMode = obsidianCalendarViewMode,
                     )
@@ -1770,6 +1793,7 @@ class LauncherPreferencesRepository(
         analogClockStyle: String? = null,
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
+        analogForecastStyle: String? = null,
         obsidianEnabledModules: List<String>? = null,
         obsidianCalendarViewMode: String? = null,
     ) {
@@ -1798,6 +1822,7 @@ class LauncherPreferencesRepository(
                             analogClockStyle = analogClockStyle,
                             analogClockColorMode = analogClockColorMode,
                             analogClockShowSecondHand = analogClockShowSecondHand,
+                            analogForecastStyle = analogForecastStyle,
                             obsidianEnabledModules = obsidianEnabledModules,
                             obsidianCalendarViewMode = obsidianCalendarViewMode,
                         ),
@@ -3354,6 +3379,7 @@ class LauncherPreferencesRepository(
             weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
             analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
             analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
+            analogForecastStyle = page.analogForecastStyle?.let { AnalogForecastStyleId.normalize(it) },
         )
     }
 
@@ -3390,6 +3416,7 @@ class LauncherPreferencesRepository(
                 analogClockStyle = replacement.analogClockStyle,
                 analogClockColorMode = replacement.analogClockColorMode,
                 analogClockShowSecondHand = replacement.analogClockShowSecondHand,
+                analogForecastStyle = replacement.analogForecastStyle,
                 obsidianEnabledModules = replacement.obsidianEnabledModules,
                 obsidianCalendarViewMode = replacement.obsidianCalendarViewMode,
                 stackedItems = normalizedStack,
@@ -3403,6 +3430,7 @@ class LauncherPreferencesRepository(
             weatherFocusForecastMode = slot.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
             analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
             analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
+            analogForecastStyle = slot.analogForecastStyle?.let { AnalogForecastStyleId.normalize(it) },
             stackedItems = normalizedStack,
         )
     }

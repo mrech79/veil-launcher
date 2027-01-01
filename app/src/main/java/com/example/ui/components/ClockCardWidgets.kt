@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,14 +12,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocationOn
@@ -29,9 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,22 +42,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AnalogForecastStyleId
 import com.example.model.ClockWidgetDefaults
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
@@ -71,20 +66,22 @@ import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientWidgetTextEnabled
+import com.example.ui.theme.LocalGlobalFontFamily
+import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalWallpaperPrimaryColor
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveAmbientAnalogColors
 import com.example.ui.theme.resolveSurfacePalette
 import com.example.ui.theme.resolveUnifiedAdaptiveContrast
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Immutable
 data class ResolvedClockPalette(
@@ -315,262 +312,6 @@ fun resolveClockPalette(
 }
 
 @Composable
-private fun SculptedClockDialFrame(
-    palette: ResolvedClockPalette,
-    bezelThickness: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val bezelStops = remember(palette.dialBezelLight, palette.dialBezelMid, palette.dialBezelDark) {
-        arrayOf(
-            0.00f to palette.dialBezelLight,
-            0.26f to lerp(palette.dialBezelLight, palette.dialBezelMid, 0.52f),
-            0.52f to palette.dialBezelMid,
-            0.80f to palette.dialBezelDark,
-            1.00f to lerp(palette.dialBezelDark, Color.Black, 0.34f),
-        )
-    }
-    val bezelGradient = remember(bezelStops) {
-        Brush.linearGradient(colorStops = bezelStops)
-    }
-    val outerRimGradient = remember(palette.dialBezelLight, palette.dialBezelDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (palette.isLightCard) 0.65f else 0.44f),
-                palette.dialBezelDark.copy(alpha = 0.85f),
-            ),
-        )
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .aspectRatio(1f)
-            .drawBehind {
-                if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 2f) {
-                    return@drawBehind
-                }
-                val radius = (size.minDimension / 2f).coerceAtLeast(1f)
-                // Offset cast shadow beneath the bezel so the dial pops off the card
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = if (palette.isLightCard) 0.38f else 0.56f),
-                            Color.Black.copy(alpha = if (palette.isLightCard) 0.16f else 0.24f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.53f, size.height * 0.56f),
-                        radius = (radius * 1.16f).coerceAtLeast(1f),
-                    ),
-                    radius = (radius * 1.15f).coerceAtLeast(1f),
-                    center = Offset(size.width * 0.53f, size.height * 0.56f),
-                )
-            }
-            .clip(CircleShape)
-            .background(bezelGradient)
-            .border(1.25.dp, outerRimGradient, CircleShape)
-            .drawWithContent {
-                drawContent()
-                if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 2f) {
-                    return@drawWithContent
-                }
-                val strokePx = bezelThickness.toPx().coerceAtLeast(0.5f)
-                val ringRadius = (size.minDimension - strokePx) / 2f
-                val inset = strokePx * 0.18f
-                val arcSize = Size(
-                    width = (size.width - inset * 2f).coerceAtLeast(1f),
-                    height = (size.height - inset * 2f).coerceAtLeast(1f),
-                )
-                // Glossy upper-left specular arc along the rounded 3-D torus rim
-                drawArc(
-                    color = Color.White.copy(alpha = if (palette.isLightCard) 0.58f else 0.40f),
-                    startAngle = 192f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = (strokePx * 0.24f).coerceAtLeast(1.2f), cap = StrokeCap.Round),
-                )
-                // Deep bottom-right bevel shadow arc along the outer curvature
-                drawArc(
-                    color = Color.Black.copy(alpha = 0.42f),
-                    startAngle = 12f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = (strokePx * 0.26f).coerceAtLeast(1.2f), cap = StrokeCap.Round),
-                )
-                // Subtle inner rim ring separating raised bezel from recessed face
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.32f),
-                    radius = (ringRadius - strokePx * 0.46f).coerceAtLeast(1f),
-                    style = Stroke(width = 1.2.dp.toPx()),
-                )
-            }
-            .padding(bezelThickness)
-            .clip(CircleShape)
-            .background(palette.dialFace)
-            .drawWithContent {
-                drawContent()
-                if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 2f) {
-                    return@drawWithContent
-                }
-                // Inner cast shadow inside the dial well (top-left bevel depth)
-                val shadowInset = 1.5.dp.toPx()
-                drawArc(
-                    color = Color.Black.copy(alpha = if (palette.isLightCard) 0.42f else 0.22f),
-                    startAngle = 185f,
-                    sweepAngle = 155f,
-                    useCenter = false,
-                    topLeft = Offset(shadowInset, shadowInset),
-                    size = Size(
-                        (size.width - shadowInset * 2f).coerceAtLeast(1f),
-                        (size.height - shadowInset * 2f).coerceAtLeast(1f),
-                    ),
-                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
-                )
-            },
-    ) {
-        content()
-    }
-}
-
-@Composable
-fun AnalogClockDial(
-    palette: ResolvedClockPalette,
-    animateSeconds: Boolean,
-    bezelThickness: Dp = 9.dp,
-    modifier: Modifier = Modifier,
-) {
-    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(animateSeconds, isForegroundInteractive) {
-        nowMs = System.currentTimeMillis()
-        if (!animateSeconds || !isForegroundInteractive) return@LaunchedEffect
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            val delayMs = (1000L - (nowMs % 1000L)).coerceIn(50L, 1000L)
-            delay(delayMs)
-        }
-    }
-
-    val cal = remember(nowMs) {
-        Calendar.getInstance().apply { timeInMillis = nowMs }
-    }
-    val hour = cal.get(Calendar.HOUR)
-    val minute = cal.get(Calendar.MINUTE)
-    val second = cal.get(Calendar.SECOND)
-
-    SculptedClockDialFrame(
-        palette = palette,
-        bezelThickness = bezelThickness,
-        modifier = modifier,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 2f) {
-                return@Canvas
-            }
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = (size.minDimension / 2f).coerceAtLeast(1f)
-
-            // 60 tick marks around perimeter (12 bold hour ticks + 48 minute ticks)
-            for (i in 0 until 60) {
-                val isHourTick = i % 5 == 0
-                val angleRad = (i * 6f - 90f) * (PI / 180.0)
-                val outerR = radius * 0.92f
-                val innerR = radius * (if (isHourTick) 0.77f else 0.84f)
-                val cosA = cos(angleRad).toFloat()
-                val sinA = sin(angleRad).toFloat()
-                drawLine(
-                    color = palette.dialTickAndHands.copy(alpha = if (isHourTick) 0.96f else 0.75f),
-                    start = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
-                    end = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
-                    strokeWidth = radius * (if (isHourTick) 0.044f else 0.022f),
-                    cap = StrokeCap.Butt,
-                )
-            }
-
-            // Concentric inner dial circle & small hub ring
-            drawCircle(
-                color = palette.dialInnerRing,
-                radius = radius * 0.62f,
-                center = center,
-                style = Stroke(width = (radius * 0.016f).coerceAtLeast(1f)),
-            )
-            drawCircle(
-                color = palette.dialInnerRing,
-                radius = radius * 0.17f,
-                center = center,
-                style = Stroke(width = (radius * 0.016f).coerceAtLeast(1f)),
-            )
-
-            val hourAngleRad = ((hour % 12 + minute / 60f) * 30f - 90f) * (PI / 180.0)
-            val minuteAngleRad = ((minute + second / 60f) * 6f - 90f) * (PI / 180.0)
-            val secondAngleRad = (second * 6f - 90f) * (PI / 180.0)
-
-            // Hour hand
-            drawLine(
-                color = palette.dialTickAndHands,
-                start = Offset(
-                    center.x - radius * 0.11f * cos(hourAngleRad).toFloat(),
-                    center.y - radius * 0.11f * sin(hourAngleRad).toFloat(),
-                ),
-                end = Offset(
-                    center.x + radius * 0.49f * cos(hourAngleRad).toFloat(),
-                    center.y + radius * 0.49f * sin(hourAngleRad).toFloat(),
-                ),
-                strokeWidth = radius * 0.084f,
-                cap = StrokeCap.Round,
-            )
-
-            // Minute hand
-            drawLine(
-                color = palette.dialTickAndHands,
-                start = Offset(
-                    center.x - radius * 0.13f * cos(minuteAngleRad).toFloat(),
-                    center.y - radius * 0.13f * sin(minuteAngleRad).toFloat(),
-                ),
-                end = Offset(
-                    center.x + radius * 0.72f * cos(minuteAngleRad).toFloat(),
-                    center.y + radius * 0.72f * sin(minuteAngleRad).toFloat(),
-                ),
-                strokeWidth = radius * 0.064f,
-                cap = StrokeCap.Round,
-            )
-
-            // Center collar
-            drawCircle(
-                color = palette.dialTickAndHands,
-                radius = radius * 0.088f,
-                center = center,
-            )
-
-            // Red/accent second hand with counterweight ring dot
-            val secCos = cos(secondAngleRad).toFloat()
-            val secSin = sin(secondAngleRad).toFloat()
-            drawLine(
-                color = palette.secondHandAccent,
-                start = Offset(center.x - radius * 0.20f * secCos, center.y - radius * 0.20f * secSin),
-                end = Offset(center.x + radius * 0.78f * secCos, center.y + radius * 0.78f * secSin),
-                strokeWidth = (radius * 0.024f).coerceAtLeast(1.2f),
-                cap = StrokeCap.Round,
-            )
-            drawCircle(
-                color = palette.secondHandAccent,
-                radius = radius * 0.048f,
-                center = Offset(center.x + radius * 0.54f * secCos, center.y + radius * 0.54f * secSin),
-            )
-            drawCircle(
-                color = palette.secondHandAccent,
-                radius = radius * 0.052f,
-                center = center,
-            )
-        }
-    }
-}
-
-@Composable
 fun ForecastCardClockWidget(
     palette: ResolvedClockPalette,
     timeText: String,
@@ -583,10 +324,9 @@ fun ForecastCardClockWidget(
     showBattery: Boolean,
     batteryPercent: Int,
     isCharging: Boolean,
-    primaryFont: FontFamily,
-    secondaryFont: FontFamily,
     scale: Float,
     animateSeconds: Boolean,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     forceDarkPreviewCard: Boolean = false,
@@ -596,7 +336,14 @@ fun ForecastCardClockWidget(
     interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val safeDialStyle = AnalogForecastStyleId.normalize(analogForecastStyle)
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val globalFontFamily = LocalGlobalFontFamily.current
+    val ambientTextEnabled = LocalAmbientWidgetTextEnabled.current
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
+    val wallpaperTintColor = LocalWallpaperTint.current
+    val baseGlobalAccent = LocalVeilAccent.current
+    val density = LocalDensity.current
     val nightGlassActive = adaptiveContrast.isOverrideActive
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
     val glassFraction = glassOpacity.coerceIn(
@@ -624,6 +371,31 @@ fun ForecastCardClockWidget(
     val resolvedCardSecondary = tokens.secondaryColor
     val cardTextShadow = tokens.primaryTextShadow
     val cardSecondaryShadow = tokens.secondaryTextShadow
+    val dialAmbientAccent = remember(
+        ambientTextEnabled,
+        tokens.primaryColor,
+        tokens.sampledWallpaperLuminance,
+        tokens.adaptiveAccentColor,
+        wallpaperPrimaryColor,
+        wallpaperTintColor,
+        baseGlobalAccent,
+        adaptiveContrast,
+        forceDarkPreviewCard,
+    ) {
+        if (ambientTextEnabled) {
+            tokens.primaryColor
+        } else {
+            val analogColors = resolveAmbientAnalogColors(
+                wallpaperLuminance = if (forceDarkPreviewCard) 0.16f else tokens.sampledWallpaperLuminance,
+                wallpaperPrimaryColor = wallpaperPrimaryColor,
+                wallpaperTintColor = wallpaperTintColor,
+                veilAccentColor = baseGlobalAccent,
+                adaptive = adaptiveContrast,
+                forceLightPreviewInk = forceDarkPreviewCard,
+            )
+            lerp(analogColors.ringColor, tokens.adaptiveAccentColor, 0.35f)
+        }
+    }
     val safeScale = scale.safeWidgetScale(default = 1f, min = 0.55f, max = 1.35f)
     val cornerRadius = (28f * safeScale.coerceAtMost(1.15f)).safePositiveDp(28f, min = 4f)
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -779,76 +551,122 @@ fun ForecastCardClockWidget(
                 )
             }).safeWidgetScale(default = 1f)
             val padScale = cardScale.safeCoerceIn(0.68f, 1.32f)
-            val dialSize = (if (compactCard) 56f else 108f * cardScale.safeCoerceIn(0.62f, 1.42f))
-                .safePositiveDp(88f, min = 24f)
-            val bezelThickness = (if (compactCard) 4.8f else 9.5f * cardScale.safeCoerceIn(0.65f, 1.35f))
-                .safePositiveDp(7f, min = 2f)
+            val horizontalPad = (16f * padScale).safePositiveDp(16f, min = 6f)
+            val verticalPad = (12f * padScale).safePositiveDp(12f, min = 4f)
+            val columnGapDp = ((if (compactCard) 10f else 18f) * padScale).safePositiveDp(14f, min = 6f)
+            val isConnectorDividerStyle = safeDialStyle == AnalogForecastStyleId.NEUMORPHIC_RECESSED
+
+            var measuredRightHeightPx by remember { mutableIntStateOf(0) }
+            val fallbackDialDp = (if (compactCard) 72f else 132f * cardScale.safeCoerceIn(0.65f, 1.35f))
+                .safePositiveDp(116f, min = 44f)
+            val innerWidthDp = (safeMaxWidth - horizontalPad * 2f - columnGapDp).coerceAtLeast(64.dp)
+            val maxAllowedDialDp = (innerWidthDp * 0.44f).coerceAtLeast(44.dp)
+            val measuredRightHeightDp = if (measuredRightHeightPx > 0) {
+                with(density) { measuredRightHeightPx.toDp() }
+            } else {
+                fallbackDialDp
+            }
+            val dialSize = measuredRightHeightDp.coerceIn(minOf(44.dp, maxAllowedDialDp), maxAllowedDialDp)
+            val dividerLeftExtendDp = if (isConnectorDividerStyle) {
+                columnGapDp + (dialSize * 0.02f)
+            } else {
+                0.dp
+            }
+            val dividerLeftExtendPx = with(density) { dividerLeftExtendDp.toPx() }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = (14f * padScale).safePositiveDp(14f, min = 4f),
-                        vertical = (12f * padScale).safePositiveDp(12f, min = 4f),
-                    ),
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
             ) {
-                AnalogClockDial(
-                    palette = palette,
+                AnalogForecastClockDial(
+                    dialStyle = safeDialStyle,
+                    primaryInkColor = resolvedCardForeground,
+                    secondaryInkColor = resolvedCardSecondary,
+                    ambientAccentColor = dialAmbientAccent,
+                    isNightContrastActive = tokens.isNightOverrideActive,
+                    dropShadowColor = tokens.iconDropShadowColor,
                     animateSeconds = animateSeconds,
-                    bezelThickness = bezelThickness,
                     modifier = Modifier.size(dialSize),
                 )
 
-                Spacer(modifier = Modifier.width(((if (compactCard) 8f else 14f) * padScale).safePositiveDp(10f, min = 2f)))
+                Spacer(modifier = Modifier.width(columnGapDp))
 
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                    modifier = Modifier
+                        .weight(1f)
+                        .onSizeChanged { size ->
+                            if (size.height > 0 && size.height != measuredRightHeightPx) {
+                                measuredRightHeightPx = size.height
+                            }
+                        },
                 ) {
-                    val weekdaySp = ((if (compactCard) 8.5f else 13f) * cardScale).safePositiveSp(12f)
-                    val ordinalDateSp = ((if (compactCard) 11.5f else 20f) * cardScale).safePositiveSp(16f)
+                    val weekdaySp = ((if (compactCard) 10f else 15.5f) * cardScale).safePositiveSp(14f)
+                    val ordinalDateSp = ((if (compactCard) 13f else 22.5f) * cardScale).safePositiveSp(19f)
                     Text(
                         text = weekdayFullText,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = secondaryFont,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = globalFontFamily,
                             fontSize = weekdaySp,
-                            lineHeight = (weekdaySp.value * 1.22f).safePositiveSp(15f),
+                            lineHeight = (weekdaySp.value * 1.18f).safePositiveSp(17f),
                             shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = ordinalDateText,
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = primaryFont,
+                            fontFamily = globalFontFamily,
                             fontSize = ordinalDateSp,
-                            lineHeight = (ordinalDateSp.value * 1.16f).safePositiveSp(19f),
+                            lineHeight = (ordinalDateSp.value * 1.14f).safePositiveSp(22f),
                             shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    Spacer(modifier = Modifier.height(((if (compactCard) 4f else 7f) * padScale).dp))
-                    VeilAdaptiveDividerLine(
-                        color = tokens.dividerColor,
-                        dropShadowEnabled = tokens.isTransparentBacked,
-                        shadowColor = tokens.dividerShadowColor,
-                        thickness = 1.dp,
-                        modifier = Modifier.fillMaxWidth(0.92f),
+                    Spacer(modifier = Modifier.height(((if (compactCard) 5f else 8f) * padScale).dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .drawBehind {
+                                if (!size.width.isFinite() || size.width <= 1f) return@drawBehind
+                                val strokePx = 1.dp.toPx()
+                                val y = size.height * 0.5f
+                                val startX = -dividerLeftExtendPx
+                                val endX = size.width
+                                if (tokens.isTransparentBacked) {
+                                    drawLine(
+                                        color = tokens.dividerShadowColor,
+                                        start = Offset(startX, y + 0.8.dp.toPx()),
+                                        end = Offset(endX, y + 0.8.dp.toPx()),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                                drawLine(
+                                    color = tokens.dividerColor,
+                                    start = Offset(startX, y),
+                                    end = Offset(endX, y),
+                                    strokeWidth = strokePx,
+                                )
+                            },
                     )
-                    Spacer(modifier = Modifier.height(((if (compactCard) 4f else 8f) * padScale).dp))
+                    Spacer(modifier = Modifier.height(((if (compactCard) 5f else 9f) * padScale).dp))
 
                     if (showWeather) {
                         when (weatherState) {
                             is WeatherState.NeedsPermission -> {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
+                                    horizontalArrangement = Arrangement.Start,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .then(
@@ -878,7 +696,7 @@ fun ForecastCardClockWidget(
                                     Text(
                                         text = stringResource(R.string.weather_tap_enable),
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = secondaryFont,
+                                            fontFamily = globalFontFamily,
                                             fontSize = permSp.sp,
                                             lineHeight = (permSp * 1.22f).sp,
                                             shadow = cardTextShadow,
@@ -902,7 +720,7 @@ fun ForecastCardClockWidget(
                                     useFahrenheit,
                                 )
                                 Row(
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -926,13 +744,14 @@ fun ForecastCardClockWidget(
                                         labelText = stringResource(R.string.weather_now),
                                         foreground = resolvedCardForeground,
                                         secondaryForeground = resolvedCardSecondary,
-                                        fontFamily = secondaryFont,
+                                        fontFamily = globalFontFamily,
                                         compact = compactCard,
                                         scale = cardScale,
                                         textShadow = cardTextShadow,
                                         secondaryTextShadow = cardSecondaryShadow,
                                         dropShadowEnabled = tokens.isTransparentBacked,
                                         iconShadowColor = tokens.iconDropShadowColor,
+                                        modifier = Modifier.weight(1f),
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day1?.weatherCode ?: weatherState.weatherCode,
@@ -940,13 +759,14 @@ fun ForecastCardClockWidget(
                                         labelText = day1Label,
                                         foreground = resolvedCardForeground,
                                         secondaryForeground = resolvedCardSecondary,
-                                        fontFamily = secondaryFont,
+                                        fontFamily = globalFontFamily,
                                         compact = compactCard,
                                         scale = cardScale,
                                         textShadow = cardTextShadow,
                                         secondaryTextShadow = cardSecondaryShadow,
                                         dropShadowEnabled = tokens.isTransparentBacked,
                                         iconShadowColor = tokens.iconDropShadowColor,
+                                        modifier = Modifier.weight(1f),
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day2?.weatherCode ?: day1?.weatherCode ?: weatherState.weatherCode,
@@ -954,13 +774,14 @@ fun ForecastCardClockWidget(
                                         labelText = day2Label,
                                         foreground = resolvedCardForeground,
                                         secondaryForeground = resolvedCardSecondary,
-                                        fontFamily = secondaryFont,
+                                        fontFamily = globalFontFamily,
                                         compact = compactCard,
                                         scale = cardScale,
                                         textShadow = cardTextShadow,
                                         secondaryTextShadow = cardSecondaryShadow,
                                         dropShadowEnabled = tokens.isTransparentBacked,
                                         iconShadowColor = tokens.iconDropShadowColor,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
@@ -976,7 +797,7 @@ fun ForecastCardClockWidget(
                                         },
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = secondaryFont,
+                                        fontFamily = globalFontFamily,
                                         fontSize = statusSp.sp,
                                         lineHeight = (statusSp * 1.22f).sp,
                                         shadow = cardTextShadow,
@@ -1010,13 +831,13 @@ fun ForecastCardClockWidget(
                             Text(
                                 text = parts.joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = secondaryFont,
+                                    fontFamily = globalFontFamily,
                                     fontSize = metaSp.sp,
                                     lineHeight = (metaSp * 1.22f).sp,
                                     shadow = cardTextShadow,
                                 ),
                                 color = resolvedCardForeground,
-                                textAlign = TextAlign.Center,
+                                textAlign = TextAlign.Start,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1042,19 +863,21 @@ private fun ForecastColumnCell(
     secondaryTextShadow: Shadow? = textShadow,
     dropShadowEnabled: Boolean = false,
     iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
+    modifier: Modifier = Modifier,
 ) {
     val safeScale = scale.safeWidgetScale(default = 1f, min = 0.56f, max = 1.68f)
-    val tempSp = ((if (compact) 9f else 15f) * safeScale).safePositiveSp(12f)
-    val labelSp = ((if (compact) 7.5f else 11f) * safeScale).safePositiveSp(10f)
+    val tempSp = ((if (compact) 9.5f else 15.5f) * safeScale).safePositiveSp(13f)
+    val labelSp = ((if (compact) 7.5f else 11.5f) * safeScale).safePositiveSp(10.5f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(((if (compact) 1f else 2f) * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(2f, min = 0.5f)),
+        verticalArrangement = Arrangement.spacedBy(((if (compact) 1.5f else 2.5f) * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(2f, min = 0.5f)),
+        modifier = modifier,
     ) {
         VeilAdaptiveIcon(
             imageVector = widgetWeatherIconForCode(weatherCode),
             contentDescription = stringResource(R.string.cd_weather_icon),
             tint = foreground,
-            iconSize = ((if (compact) 12f else 22f) * safeScale.safeCoerceIn(0.66f, 1.42f)).safePositiveDp(18f, min = 8f),
+            iconSize = ((if (compact) 13f else 24f) * safeScale.safeCoerceIn(0.66f, 1.42f)).safePositiveDp(20f, min = 10f),
             dropShadowEnabled = dropShadowEnabled,
             shadowColor = iconShadowColor,
         )

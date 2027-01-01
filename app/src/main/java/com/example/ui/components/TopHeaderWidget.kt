@@ -126,6 +126,7 @@ import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianModuleType
+import com.example.model.AnalogForecastStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -374,6 +375,7 @@ fun BuiltInHeaderCard(
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     clockPrimaryFontFamily: String,
     clockSecondaryFontFamily: String,
     clockTextAlignment: String,
@@ -839,6 +841,7 @@ fun BuiltInHeaderCard(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
                             clockOverlapLayout = clockOverlapLayout,
+                            analogForecastStyle = analogForecastStyle,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
@@ -1017,6 +1020,7 @@ fun BuiltInHeaderCard(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
                             clockOverlapLayout = clockOverlapLayout,
+                            analogForecastStyle = extraPage.analogForecastStyle ?: analogForecastStyle,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1476,6 +1480,7 @@ fun StyledClockContent(
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     timeText: String,
     dateText: String,
     weekdayShortText: String,
@@ -1595,7 +1600,6 @@ fun StyledClockContent(
     ) {
         when (resolvedStyleId) {
             ClockStyleId.ANALOG_FORECAST_CARD -> {
-                val primaryFont = globalFontFamily
                 ForecastCardClockWidget(
                     palette = palette,
                     timeText = timeText,
@@ -1608,8 +1612,7 @@ fun StyledClockContent(
                     showBattery = showBattery,
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
-                    primaryFont = primaryFont,
-                    secondaryFont = secondaryFont,
+                    analogForecastStyle = analogForecastStyle,
                     scale = scale,
                     animateSeconds = animateSeconds,
                     backgroundMode = backgroundMode,

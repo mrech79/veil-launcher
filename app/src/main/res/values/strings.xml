@@ -181,6 +181,12 @@
     <string name="picker_folder_apps_title">Apps in %1$s</string>
 
     <string name="clock_style_analog_forecast">Analog Forecast</string>
+    <string name="analog_forecast_style_label">Dial Style</string>
+    <string name="analog_forecast_style_desc">Choose a clock dial design for Analog Forecast</string>
+    <string name="analog_forecast_style_minimalist_baton">Minimalist Baton</string>
+    <string name="analog_forecast_style_neumorphic_recessed">Neumorphic Recessed</string>
+    <string name="analog_forecast_style_ambient_ring_gauge">Ambient Ring Gauge</string>
+    <string name="analog_forecast_style_dot_matrix">Dot Matrix</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
     <string name="clock_style_stacked_overlap">Stacked Overlap</string>

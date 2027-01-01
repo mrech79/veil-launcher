@@ -202,6 +202,7 @@ data class StackedWidgetPage(
     val analogClockStyle: String? = null,
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
+    val analogForecastStyle: String? = null,
     val obsidianEnabledModules: List<String>? = null,
     val obsidianCalendarViewMode: String? = null,
 ) {
@@ -256,6 +257,7 @@ data class WidgetSlotConfig(
     val analogClockStyle: String? = null,
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
+    val analogForecastStyle: String? = null,
     val obsidianEnabledModules: List<String>? = null,
     val obsidianCalendarViewMode: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
@@ -410,6 +412,7 @@ data class WidgetSlotConfig(
         analogClockStyle = analogClockStyle,
         analogClockColorMode = analogClockColorMode,
         analogClockShowSecondHand = analogClockShowSecondHand,
+        analogForecastStyle = analogForecastStyle,
         obsidianEnabledModules = obsidianEnabledModules,
         obsidianCalendarViewMode = obsidianCalendarViewMode,
     )
@@ -507,6 +510,7 @@ data class WidgetSlotConfig(
             analogClockStyle = head.analogClockStyle,
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
+            analogForecastStyle = head.analogForecastStyle,
             obsidianEnabledModules = head.obsidianEnabledModules,
             obsidianCalendarViewMode = head.obsidianCalendarViewMode,
             stackedItems = remaining,
@@ -646,6 +650,27 @@ object AnalogClockColorMode {
     fun normalize(rawMode: String?): String = when (rawMode) {
         DYNAMIC -> DYNAMIC
         else -> AUTO
+    }
+}
+
+object AnalogForecastStyleId {
+    const val MINIMALIST_BATON = "MINIMALIST_BATON"
+    const val NEUMORPHIC_RECESSED = "NEUMORPHIC_RECESSED"
+    const val AMBIENT_RING_GAUGE = "AMBIENT_RING_GAUGE"
+    const val DOT_MATRIX_MICRO_TICKS = "DOT_MATRIX_MICRO_TICKS"
+
+    val allIds = listOf(
+        MINIMALIST_BATON,
+        NEUMORPHIC_RECESSED,
+        AMBIENT_RING_GAUGE,
+        DOT_MATRIX_MICRO_TICKS,
+    )
+
+    fun normalize(rawId: String?): String = when (rawId) {
+        NEUMORPHIC_RECESSED -> NEUMORPHIC_RECESSED
+        AMBIENT_RING_GAUGE -> AMBIENT_RING_GAUGE
+        DOT_MATRIX_MICRO_TICKS -> DOT_MATRIX_MICRO_TICKS
+        else -> MINIMALIST_BATON
     }
 }
 
@@ -1607,6 +1632,7 @@ data class LauncherPreferences(
     val clockStyleId: String = ClockStyleId.STACKED_OVERLAP,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    val analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
@@ -1779,6 +1805,7 @@ data class LauncherBackupSnapshot(
     val clockStyleId: String = ClockStyleId.STACKED_OVERLAP,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    val analogForecastStyle: String = AnalogForecastStyleId.MINIMALIST_BATON,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,

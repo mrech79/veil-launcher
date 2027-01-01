@@ -817,6 +817,7 @@ internal fun PinnedOpenFolderOverlay(
                             clockStyleId = state.preferences.clockStyleId,
                             clockTimeColorMode = state.preferences.clockTimeColorMode,
                             clockOverlapLayout = state.preferences.clockOverlapLayout,
+                            analogForecastStyle = state.preferences.analogForecastStyle,
                             clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
                             clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                             clockTextAlignment = state.preferences.clockTextAlignment,
