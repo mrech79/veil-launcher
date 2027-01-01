@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -29,6 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.FolderPopupDefaults
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_MAX
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_MIN
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
@@ -59,9 +65,15 @@ fun VeilCustomizeTab(
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
     globalSurfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
+    useAmbientWidgetText: Boolean = false,
+    ambientWidgetTextOpacity: Float = AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT,
+    useAmbientOrbSmoke: Boolean = false,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
     onSetGlobalSurfaceOpacity: (Float) -> Unit = {},
+    onSetUseAmbientWidgetText: (Boolean) -> Unit = {},
+    onSetAmbientWidgetTextOpacity: (Float) -> Unit = {},
+    onSetUseAmbientOrbSmoke: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentEdits = masterEdits ?: VeilMasterThemeEdits()
@@ -179,6 +191,121 @@ fun VeilCustomizeTab(
                 valueTestTag = "global_font_size_value",
                 modifier = Modifier.testTag("global_font_size_stepper"),
             )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val clampedAmbientOpacity = ambientWidgetTextOpacity.coerceIn(
+                AMBIENT_WIDGET_TEXT_OPACITY_MIN,
+                AMBIENT_WIDGET_TEXT_OPACITY_MAX,
+            )
+            val ambientOpacityPercent = (clampedAmbientOpacity * 100f).roundToInt()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.theme_ambient_widget_text_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = stringResource(R.string.theme_ambient_widget_text_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
+                }
+                VeilSwitch(
+                    checked = useAmbientWidgetText,
+                    onCheckedChange = onSetUseAmbientWidgetText,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isAdaptiveNightActive,
+                    modifier = Modifier.testTag("ambient_widget_text_switch"),
+                )
+            }
+
+            AnimatedVisibility(visible = useAmbientWidgetText) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.theme_ambient_widget_text_opacity_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = contentColor,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.theme_ambient_widget_text_opacity_percent,
+                                ambientOpacityPercent,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = primaryAccent,
+                            modifier = Modifier.testTag("ambient_widget_text_opacity_value"),
+                        )
+                    }
+                    Slider(
+                        value = clampedAmbientOpacity,
+                        onValueChange = { next ->
+                            onSetAmbientWidgetTextOpacity(
+                                next.coerceIn(
+                                    AMBIENT_WIDGET_TEXT_OPACITY_MIN,
+                                    AMBIENT_WIDGET_TEXT_OPACITY_MAX,
+                                ),
+                            )
+                        },
+                        valueRange = AMBIENT_WIDGET_TEXT_OPACITY_MIN..AMBIENT_WIDGET_TEXT_OPACITY_MAX,
+                        colors = SliderDefaults.colors(
+                            thumbColor = primaryAccent,
+                            activeTrackColor = primaryAccent,
+                            inactiveTrackColor = contentColor.copy(alpha = 0.26f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ambient_widget_text_opacity_slider"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.theme_ambient_orb_smoke_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = stringResource(R.string.theme_ambient_orb_smoke_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
+                }
+                VeilSwitch(
+                    checked = useAmbientOrbSmoke,
+                    onCheckedChange = onSetUseAmbientOrbSmoke,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isAdaptiveNightActive,
+                    modifier = Modifier.testTag("ambient_orb_smoke_switch"),
+                )
+            }
         }
 
         // Master Properties Card

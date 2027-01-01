@@ -15,6 +15,14 @@ enum class ObsidianModuleType {
 }
 
 /**
+ * Display span for the Obsidian calendar module.
+ */
+enum class ObsidianCalendarViewMode {
+    WEEK,
+    MONTH,
+}
+
+/**
  * Surface darkness mode for Neumorphic Obsidian widget cards.
  */
 enum class ObsidianSurfaceMode {
@@ -52,4 +60,5 @@ data class ObsidianWidgetInstanceConfig(
     val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val enabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
     val scaleFactor: Float = 1.0f,
+    val calendarViewMode: ObsidianCalendarViewMode = ObsidianCalendarViewMode.WEEK,
 )

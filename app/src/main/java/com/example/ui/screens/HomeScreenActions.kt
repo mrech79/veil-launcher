@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.runtime.Immutable
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianModuleType
 import com.example.model.AppFolder
 import com.example.model.AppItem
@@ -104,6 +105,8 @@ data class HomeHeaderWidgetActions(
     val onRemoveDisplayedHeaderWidget: (WidgetSlotConfig, StackedWidgetPage?) -> Unit = { _, _ -> },
     val onUpdateHeaderObsidianModules: ((widgetId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
     val onUpdateBuiltInHeaderStackObsidianModules: ((pageId: String, List<ObsidianModuleType>) -> Unit)? = null,
+    val onUpdateHeaderObsidianCalendarViewMode: ((widgetId: String, pageId: String?, ObsidianCalendarViewMode) -> Unit)? = null,
+    val onUpdateBuiltInHeaderStackObsidianCalendarViewMode: ((pageId: String, ObsidianCalendarViewMode) -> Unit)? = null,
 )
 
 @Immutable
@@ -120,6 +123,7 @@ data class HomeFolderWidgetActions(
     val onRemoveFolderStackPage: (folderId: String, page: StackedWidgetPage) -> Unit = { _, _ -> },
     val onClearFolderWidget: (folderId: String) -> Unit = {},
     val onUpdateFolderObsidianModules: ((folderId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
+    val onUpdateFolderObsidianCalendarViewMode: ((folderId: String, pageId: String?, ObsidianCalendarViewMode) -> Unit)? = null,
 )
 
 @Immutable

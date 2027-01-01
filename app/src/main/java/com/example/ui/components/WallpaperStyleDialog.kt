@@ -157,9 +157,15 @@ fun WallpaperStyleDialog(
     globalFontFamily: String = "Google Sans",
     globalFontScale: Float = 1.0f,
     globalSurfaceOpacity: Float = com.example.model.FolderPopupDefaults.DEFAULT_OPACITY,
+    useAmbientWidgetText: Boolean = false,
+    ambientWidgetTextOpacity: Float = com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT,
+    useAmbientOrbSmoke: Boolean = false,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
     onSetGlobalSurfaceOpacity: (Float) -> Unit = {},
+    onSetUseAmbientWidgetText: (Boolean) -> Unit = {},
+    onSetAmbientWidgetTextOpacity: (Float) -> Unit = {},
+    onSetUseAmbientOrbSmoke: (Boolean) -> Unit = {},
     initialTab: WallpaperThemeHubTab = WallpaperThemeHubTab.THEMES,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -462,9 +468,15 @@ fun WallpaperStyleDialog(
                                     globalFontFamily = globalFontFamily,
                                     globalFontScale = globalFontScale,
                                     globalSurfaceOpacity = globalSurfaceOpacity,
+                                    useAmbientWidgetText = useAmbientWidgetText,
+                                    ambientWidgetTextOpacity = ambientWidgetTextOpacity,
+                                    useAmbientOrbSmoke = useAmbientOrbSmoke,
                                     onSetGlobalFontFamily = onSetGlobalFontFamily,
                                     onSetGlobalFontScale = onSetGlobalFontScale,
                                     onSetGlobalSurfaceOpacity = onSetGlobalSurfaceOpacity,
+                                    onSetUseAmbientWidgetText = onSetUseAmbientWidgetText,
+                                    onSetAmbientWidgetTextOpacity = onSetAmbientWidgetTextOpacity,
+                                    onSetUseAmbientOrbSmoke = onSetUseAmbientOrbSmoke,
                                     modifier = Modifier.weight(1f),
                                 )
                             }

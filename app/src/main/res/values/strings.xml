@@ -183,10 +183,7 @@
     <string name="clock_style_analog_forecast">Analog Forecast</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
-    <string name="clock_style_stacked_soft">Stacked Silver</string>
     <string name="clock_style_stacked_overlap">Stacked Overlap</string>
-    <string name="clock_style_cursive">Cursive Script</string>
-    <string name="clock_style_bold_block">Bold Block</string>
     <string name="clock_style_handwritten">Brush Script</string>
     <string name="clock_style_minimal">Clean Minimal</string>
     <string name="clock_time_color_mode_label">Time color mode</string>
@@ -370,6 +367,12 @@
     <string name="theme_global_font_section">Global Font</string>
     <string name="theme_global_font_desc">Applies across menus, settings, dialogs, labels, readouts, and Veil Widgets</string>
     <string name="theme_global_font_size_title">Global Font Size</string>
+    <string name="theme_ambient_widget_text_title">Ambient Widget Text</string>
+    <string name="theme_ambient_widget_text_desc">Tint widget text and monochrome icons to match the analog clock\'s ambient wallpaper tint</string>
+    <string name="theme_ambient_widget_text_opacity_label">Ambient Text Opacity</string>
+    <string name="theme_ambient_widget_text_opacity_percent">%1$d%%</string>
+    <string name="theme_ambient_orb_smoke_title">Ambient Orb Smoke</string>
+    <string name="theme_ambient_orb_smoke_desc">Harmonize the smoke glow inside the Veil, Search, and Spotify orbs with your ambient tint</string>
     <string name="clock_alignment_label">Text &amp; weather alignment</string>
     <string name="clock_alignment_left">Left</string>
     <string name="clock_alignment_center">Center</string>

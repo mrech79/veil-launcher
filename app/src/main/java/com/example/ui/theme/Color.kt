@@ -891,3 +891,228 @@ internal fun computeVeilAccentFromWallpaperColors(colors: WallpaperColors?): Col
     }
     return Color(adjustedArgb).copy(alpha = 1f)
 }
+
+const val AMBIENT_WIDGET_TEXT_OPACITY_MIN = 0.35f
+const val AMBIENT_WIDGET_TEXT_OPACITY_MAX = 1.0f
+const val AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT = 0.85f
+const val AMBIENT_MIN_CONTRAST_RATIO = 4.2
+
+val AmbientAutoLightRing = Color(0xFFF5F7FA)
+val AmbientAutoLightTicks = Color(0xFFE5EAF2)
+val AmbientAutoLightHands = Color(0xFFFFFFFF)
+val AmbientAutoLightSecond = Color(0xFFD0D9E6)
+
+val AmbientAutoDarkRing = AdaptiveDayCharcoal
+val AmbientAutoDarkTicks = Color(0xFF23272E)
+val AmbientAutoDarkHands = Color(0xFF111316)
+val AmbientAutoDarkSecond = Color(0xFF3E4652)
+
+val AmbientNightSoftRing = AdaptiveNightSoftWhite
+val AmbientNightSoftTicks = Color(0xFFE6ECF5)
+val AmbientNightSoftHands = Color(0xFFF8FAFC)
+val AmbientNightSoftSecond = Color(0xFFCBD5E1)
+
+@Immutable
+data class AmbientAnalogColors(
+    val ringColor: Color,
+    val handsColor: Color,
+    val ticksColor: Color,
+    val secondColor: Color,
+    val isNightContrastActive: Boolean,
+    val isLightInk: Boolean,
+)
+
+@Immutable
+data class AmbientWidgetInkSet(
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val mutedColor: Color,
+    val dividerColor: Color,
+    val isLightInk: Boolean,
+)
+
+/**
+ * Ensures [candidate] achieves at least [minContrastRatio] against a neutral gray background
+ * representing [backgroundLuminance] by nudging HSL lightness in the preferred direction.
+ */
+fun enforceAmbientContrastFloor(
+    candidate: Color,
+    backgroundLuminance: Float,
+    preferLightInk: Boolean,
+    minContrastRatio: Double = AMBIENT_MIN_CONTRAST_RATIO,
+): Color {
+    val bgL = backgroundLuminance.coerceIn(0f, 1f)
+    val bgGray = (bgL * 255f).toInt().coerceIn(0, 255)
+    val bgArgb = android.graphics.Color.rgb(bgGray, bgGray, bgGray)
+
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(candidate.copy(alpha = 1f).toArgb(), hsl)
+
+    repeat(24) {
+        val currentArgb = ColorUtils.HSLToColor(hsl)
+        if (ColorUtils.calculateContrast(currentArgb, bgArgb) >= minContrastRatio) {
+            return Color(currentArgb).copy(alpha = 1f)
+        }
+        hsl[2] = if (preferLightInk) {
+            (hsl[2] + 0.04f).coerceAtMost(0.97f)
+        } else {
+            (hsl[2] - 0.04f).coerceAtLeast(0.05f)
+        }
+    }
+
+    return if (preferLightInk) AmbientNightSoftHands else AmbientAutoDarkHands
+}
+
+/**
+ * Shared dynamic ambient tint calculation extracted from the analog clock so clock hands/ring/ticks
+ * and ambient-tinted widget text/monochrome icons derive identical theme/wallpaper colors.
+ */
+fun resolveAmbientAnalogColors(
+    wallpaperLuminance: Float,
+    wallpaperPrimaryColor: Color,
+    wallpaperTintColor: Color,
+    veilAccentColor: Color,
+    adaptive: AdaptiveContrastState,
+    forceLightPreviewInk: Boolean = false,
+): AmbientAnalogColors {
+    val effectiveLuma = if (forceLightPreviewInk) 0.16f else wallpaperLuminance.coerceIn(0f, 1f)
+    val isNightActive = !forceLightPreviewInk &&
+        (adaptive.isOverrideActive || adaptive.brightnessPercent < 15)
+    val isLightWallpaper = !forceLightPreviewInk && !isNightActive &&
+        effectiveLuma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
+
+    if (isNightActive) {
+        val ring = enforceAmbientContrastFloor(
+            candidate = lerp(AmbientNightSoftRing, veilAccentColor, 0.18f),
+            backgroundLuminance = minOf(effectiveLuma, 0.18f),
+            preferLightInk = true,
+            minContrastRatio = 7.0,
+        )
+        val second = enforceAmbientContrastFloor(
+            candidate = lerp(AmbientNightSoftSecond, veilAccentColor, 0.30f),
+            backgroundLuminance = minOf(effectiveLuma, 0.18f),
+            preferLightInk = true,
+            minContrastRatio = 5.5,
+        )
+        return AmbientAnalogColors(
+            ringColor = ring,
+            handsColor = AmbientNightSoftHands,
+            ticksColor = AmbientNightSoftTicks,
+            secondColor = second,
+            isNightContrastActive = true,
+            isLightInk = true,
+        )
+    }
+
+    val preferLight = !isLightWallpaper
+    val blendedAccent = lerp(wallpaperPrimaryColor.copy(alpha = 1f), veilAccentColor.copy(alpha = 1f), 0.45f)
+    val tintBase = lerp(wallpaperTintColor.copy(alpha = 1f), blendedAccent, 0.50f)
+
+    val ring = enforceAmbientContrastFloor(
+        candidate = lerp(tintBase, if (preferLight) AmbientAutoLightRing else AmbientAutoDarkRing, 0.30f),
+        backgroundLuminance = effectiveLuma,
+        preferLightInk = preferLight,
+    )
+    val hands = enforceAmbientContrastFloor(
+        candidate = lerp(blendedAccent, if (preferLight) AmbientAutoLightHands else AmbientAutoDarkHands, 0.52f),
+        backgroundLuminance = effectiveLuma,
+        preferLightInk = preferLight,
+    )
+    val ticks = enforceAmbientContrastFloor(
+        candidate = lerp(tintBase, if (preferLight) AmbientAutoLightTicks else AmbientAutoDarkTicks, 0.44f),
+        backgroundLuminance = effectiveLuma,
+        preferLightInk = preferLight,
+    )
+    val second = enforceAmbientContrastFloor(
+        candidate = blendedAccent,
+        backgroundLuminance = effectiveLuma,
+        preferLightInk = preferLight,
+    )
+    return AmbientAnalogColors(
+        ringColor = ring,
+        handsColor = hands,
+        ticksColor = ticks,
+        secondColor = second,
+        isNightContrastActive = false,
+        isLightInk = preferLight,
+    )
+}
+
+/**
+ * Resolves widget text and monochrome icon colors using the analog clock's exact ambient tint,
+ * multiplied by [opacity] (clamped to [AMBIENT_WIDGET_TEXT_OPACITY_MIN]..[AMBIENT_WIDGET_TEXT_OPACITY_MAX]).
+ */
+fun resolveAmbientWidgetInkSet(
+    backgroundLuminance: Float,
+    wallpaperPrimaryColor: Color,
+    wallpaperTintColor: Color,
+    veilAccentColor: Color,
+    adaptive: AdaptiveContrastState,
+    opacity: Float = AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT,
+    forceLightPreviewInk: Boolean = false,
+): AmbientWidgetInkSet {
+    val safeOpacity = opacity.coerceIn(
+        AMBIENT_WIDGET_TEXT_OPACITY_MIN,
+        AMBIENT_WIDGET_TEXT_OPACITY_MAX,
+    )
+    val analog = resolveAmbientAnalogColors(
+        wallpaperLuminance = backgroundLuminance,
+        wallpaperPrimaryColor = wallpaperPrimaryColor,
+        wallpaperTintColor = wallpaperTintColor,
+        veilAccentColor = veilAccentColor,
+        adaptive = adaptive,
+        forceLightPreviewInk = forceLightPreviewInk,
+    )
+    val primaryBase = if (analog.isNightContrastActive) analog.ringColor else analog.handsColor
+    val secondaryBase = if (analog.isNightContrastActive) analog.ringColor else analog.ticksColor
+    return AmbientWidgetInkSet(
+        primaryColor = primaryBase.copy(alpha = safeOpacity),
+        secondaryColor = secondaryBase.copy(alpha = (safeOpacity * 0.90f).coerceIn(0f, 1f)),
+        mutedColor = secondaryBase.copy(alpha = (safeOpacity * 0.78f).coerceIn(0f, 1f)),
+        dividerColor = primaryBase.copy(alpha = (safeOpacity * 0.34f).coerceIn(0.12f, 0.38f)),
+        isLightInk = analog.isLightInk,
+    )
+}
+
+/**
+ * Shifts an ambient base color in HSL space for glass orb smoke tinting.
+ * Clamps saturation to [satFloor]..[satCeiling] and lightness to `0.30f..0.90f` so orbs stay
+ * distinctly contrasted even on monochrome wallpapers while keeping the glassy core crisp.
+ */
+fun Color.shiftAmbientOrb(
+    hueDelta: Float,
+    satScale: Float = 1.0f,
+    satFloor: Float = 0f,
+    lightnessDelta: Float = 0f,
+    satCeiling: Float = 0.55f,
+): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(this.toArgb(), hsl)
+    hsl[0] = (hsl[0] + hueDelta + 360f) % 360f
+    hsl[1] = (hsl[1] * satScale).coerceIn(satFloor, satCeiling)
+    hsl[2] = (hsl[2] + lightnessDelta).coerceIn(0.30f, 0.90f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/**
+ * Derives the shared ambient base color for glass orb smoke tinting directly from the analog
+ * clock's [resolveAmbientAnalogColors] calculation (no duplicate wallpaper sampling).
+ */
+fun resolveAmbientOrbBaseColor(
+    backgroundLuminance: Float,
+    wallpaperPrimaryColor: Color,
+    wallpaperTintColor: Color,
+    veilAccentColor: Color,
+    adaptive: AdaptiveContrastState,
+): Color {
+    val analog = resolveAmbientAnalogColors(
+        wallpaperLuminance = backgroundLuminance,
+        wallpaperPrimaryColor = wallpaperPrimaryColor,
+        wallpaperTintColor = wallpaperTintColor,
+        veilAccentColor = veilAccentColor,
+        adaptive = adaptive,
+    )
+    return if (analog.isNightContrastActive) analog.ringColor else analog.secondColor
+}
+
+

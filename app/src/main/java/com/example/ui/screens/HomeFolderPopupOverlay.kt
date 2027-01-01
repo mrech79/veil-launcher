@@ -141,6 +141,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianModuleType
 import com.example.model.AppItem
 import com.example.model.HomeFolderUi
@@ -266,6 +267,7 @@ internal fun PinnedOpenFolderOverlay(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onUpdateFolderObsidianModules: ((pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
+    onUpdateFolderObsidianCalendarViewMode: ((pageId: String?, ObsidianCalendarViewMode) -> Unit)? = null,
 ) {
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
@@ -851,6 +853,7 @@ internal fun PinnedOpenFolderOverlay(
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
                             onObsidianModulesChange = onUpdateFolderObsidianModules,
+                            onObsidianCalendarViewModeChange = onUpdateFolderObsidianCalendarViewMode,
                             modifier = Modifier
                                 .padding(bottom = 10.dp)
                                 .testTag("folder_top_widget_view_${folderUi.folder.id}"),

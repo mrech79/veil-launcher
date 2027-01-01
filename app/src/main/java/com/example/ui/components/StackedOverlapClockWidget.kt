@@ -52,6 +52,8 @@ import com.example.model.ClockTimeColorMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientWidgetTextEnabled
+import com.example.ui.theme.LocalAmbientWidgetTextOpacity
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalVeilAccent
@@ -59,6 +61,7 @@ import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.resolveAdaptiveAccentColor
+import com.example.ui.theme.resolveAmbientWidgetInkSet
 import kotlin.math.abs
 
 private val DefaultStackedHourBlue = VeilLuminousSkyBlue
@@ -228,6 +231,8 @@ internal fun resolveStackedOverlapPalette(
     backgroundLuminance: Float,
     adaptive: AdaptiveContrastState,
     forceLightPreviewInk: Boolean,
+    useAmbientWidgetText: Boolean = false,
+    ambientWidgetTextOpacity: Float = 0.85f,
 ): StackedOverlapPalette {
     val safeMode = ClockTimeColorMode.normalize(timeColorMode)
     val effectiveAdaptive = if (forceLightPreviewInk) {
@@ -237,18 +242,29 @@ internal fun resolveStackedOverlapPalette(
     }
     val effectiveBgLuma = if (forceLightPreviewInk) 0.18f else backgroundLuminance.safeCoerceIn(0f, 1f)
 
-    // Keep opaque muted gray for date & battery percentage text across both layouts,
-    // lifting cleanly for Adaptive Night Contrast (<15% brightness / Bedtime Mode)
-    // and darkening on bright wallpapers so opaque legibility is always preserved.
-    val opaqueMutedGray = when {
-        forceLightPreviewInk -> MutedDateGrayDarkBg
-        effectiveAdaptive.isOverrideActive -> MutedDateGrayNightLift
-        effectiveBgLuma >= 0.52f -> MutedDateGrayLightBg
-        else -> {
-            // Respect wallpaper-aware ink tint slightly while preserving muted neutral gray.
-            val neutralBase = MutedDateGrayDarkBg
-            androidx.compose.ui.graphics.lerp(neutralBase, dateInkColor.copy(alpha = 1f), 0.18f)
-                .copy(alpha = 1f)
+    // Use the shared analog clock ambient tint when Ambient Widget Text is enabled;
+    // otherwise keep opaque muted gray for date & battery percentage text across both layouts.
+    val dateBatteryInk = if (useAmbientWidgetText) {
+        resolveAmbientWidgetInkSet(
+            backgroundLuminance = effectiveBgLuma,
+            wallpaperPrimaryColor = wallpaperPrimaryColor,
+            wallpaperTintColor = wallpaperTintColor,
+            veilAccentColor = veilAccentColor,
+            adaptive = effectiveAdaptive,
+            opacity = ambientWidgetTextOpacity,
+            forceLightPreviewInk = forceLightPreviewInk,
+        ).secondaryColor
+    } else {
+        when {
+            forceLightPreviewInk -> MutedDateGrayDarkBg
+            effectiveAdaptive.isOverrideActive -> MutedDateGrayNightLift
+            effectiveBgLuma >= 0.52f -> MutedDateGrayLightBg
+            else -> {
+                // Respect wallpaper-aware ink tint slightly while preserving muted neutral gray.
+                val neutralBase = MutedDateGrayDarkBg
+                androidx.compose.ui.graphics.lerp(neutralBase, dateInkColor.copy(alpha = 1f), 0.18f)
+                    .copy(alpha = 1f)
+            }
         }
     }
 
@@ -329,7 +345,7 @@ internal fun resolveStackedOverlapPalette(
     return StackedOverlapPalette(
         hourColor = rawHour,
         minuteColor = rawMinute,
-        dateBatteryColor = opaqueMutedGray,
+        dateBatteryColor = dateBatteryInk,
         batteryAccentColor = batteryFillAccent,
         accentBarColor = rawHour,
     )
@@ -394,6 +410,8 @@ fun StackedOverlapClockWidget(
     val wallpaperPrimary = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
     val veilAccent = LocalVeilAccent.current
+    val ambientTextEnabled = LocalAmbientWidgetTextEnabled.current
+    val ambientTextOpacity = LocalAmbientWidgetTextOpacity.current
 
     val safeLayoutMode = ClockOverlapLayout.normalize(layoutMode)
     val (hourText, minuteText) = remember(timeText) {
@@ -437,6 +455,8 @@ fun StackedOverlapClockWidget(
         effectiveBgLuma,
         effectiveAdaptive,
         forceLightPreviewInk,
+        ambientTextEnabled,
+        ambientTextOpacity,
     ) {
         resolveStackedOverlapPalette(
             timeColorMode = timeColorMode,
@@ -448,6 +468,8 @@ fun StackedOverlapClockWidget(
             backgroundLuminance = effectiveBgLuma,
             adaptive = effectiveAdaptive,
             forceLightPreviewInk = forceLightPreviewInk,
+            useAmbientWidgetText = ambientTextEnabled,
+            ambientWidgetTextOpacity = ambientTextOpacity,
         )
     }
 

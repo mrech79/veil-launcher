@@ -48,7 +48,11 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientWidgetTextEnabled
+import com.example.ui.theme.LocalAmbientWidgetTextOpacity
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalWallpaperPrimaryColor
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VEIL_ACCENT_SHADOW_BLUR_DP
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
@@ -61,6 +65,7 @@ import com.example.ui.theme.rememberEffectiveWallpaperLuminance
 import com.example.ui.theme.resolveAdaptiveAccentColor
 import com.example.ui.theme.resolveAdaptiveAccentDropShadowColor
 import com.example.ui.theme.resolveAdaptiveAccentTextShadow
+import com.example.ui.theme.resolveAmbientWidgetInkSet
 
 /**
  * Unified adaptive contrast and transparent drop-shadow tokens shared across all Veil widgets
@@ -114,6 +119,10 @@ fun rememberVeilWidgetAdaptiveTokens(
 ): VeilWidgetAdaptiveTokens {
     val density = LocalDensity.current
     val baseGlobalAccent = LocalVeilAccent.current
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
+    val wallpaperTintColor = LocalWallpaperTint.current
+    val ambientTextEnabled = LocalAmbientWidgetTextEnabled.current
+    val ambientTextOpacity = LocalAmbientWidgetTextOpacity.current
     val effectiveLuminance = if (forceLightPreviewInk) {
         0.18f
     } else {
@@ -129,24 +138,60 @@ fun rememberVeilWidgetAdaptiveTokens(
     val isNightOverride = adaptive.isOverrideActive && !forceLightPreviewInk
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
 
+    val cardBaseInk = cardContentColor ?: Color(0xFFF6F9FE)
+    val ambientBgLuma = when {
+        forceLightPreviewInk -> 0.18f
+        isTransparent -> effectiveLuminance
+        cardBaseInk.luminance() > 0.45f -> 0.16f
+        else -> 0.82f
+    }
+    val ambientInkSet = remember(
+        ambientTextEnabled,
+        ambientTextOpacity,
+        ambientBgLuma,
+        wallpaperPrimaryColor,
+        wallpaperTintColor,
+        baseGlobalAccent,
+        adaptive,
+        forceLightPreviewInk,
+    ) {
+        if (ambientTextEnabled) {
+            resolveAmbientWidgetInkSet(
+                backgroundLuminance = ambientBgLuma,
+                wallpaperPrimaryColor = wallpaperPrimaryColor,
+                wallpaperTintColor = wallpaperTintColor,
+                veilAccentColor = baseGlobalAccent,
+                adaptive = adaptive,
+                opacity = ambientTextOpacity,
+                forceLightPreviewInk = forceLightPreviewInk,
+            )
+        } else {
+            null
+        }
+    }
+
     val targetPrimary = when {
+        ambientInkSet != null -> ambientInkSet.primaryColor
         forceLightPreviewInk -> Color.White
         isTransparent -> if (isNightOverride) unifiedContrast.foregroundColor else Color.White
         isNightOverride -> Color.White
-        else -> cardContentColor ?: Color(0xFFF6F9FE)
+        else -> cardBaseInk
     }
     val targetSecondary = when {
+        ambientInkSet != null -> ambientInkSet.secondaryColor
         forceLightPreviewInk -> Color.White
         isTransparent -> if (isNightOverride) unifiedContrast.secondaryForegroundColor else Color.White
         isNightOverride -> Color.White.copy(alpha = 0.88f)
         else -> targetPrimary.copy(alpha = 0.82f)
     }
     val targetMuted = when {
+        ambientInkSet != null -> ambientInkSet.mutedColor
         forceLightPreviewInk -> Color.White
         isTransparent -> if (isNightOverride) targetPrimary.copy(alpha = 0.90f) else Color.White
         else -> targetPrimary.copy(alpha = 0.66f)
     }
     val targetDivider = when {
+        ambientInkSet != null -> ambientInkSet.dividerColor
         forceLightPreviewInk -> Color.White.copy(alpha = 0.28f)
         isTransparent -> Color.White.copy(alpha = 0.36f)
         else -> targetPrimary.copy(alpha = 0.22f)

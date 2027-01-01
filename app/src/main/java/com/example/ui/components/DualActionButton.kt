@@ -115,6 +115,7 @@ import com.example.model.VeilOrbSpecialActions
 import com.example.ui.rememberIsForegroundInteractive
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientOrbSmokeEnabled
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
@@ -131,7 +132,6 @@ import com.example.ui.theme.VeilNotificationOrangeCore
 import com.example.ui.theme.VeilOrbAmberGreenGlassTint
 import com.example.ui.theme.VeilOrbAmberGreenSmokeCore
 import com.example.ui.theme.VeilOrbAmberGreenSmokePalette
-import com.example.ui.theme.VeilOrbAmberGreenSmokeShadow
 import com.example.ui.theme.VeilOrbBlueSmokePalette
 import com.example.ui.theme.VeilOrbNotificationOrangeSmokePalette
 import com.example.ui.theme.VeilOrbWhiteSmokePalette
@@ -142,12 +142,14 @@ import com.example.ui.theme.drawOrbRotatingSmoke
 import com.example.ui.theme.lerpOrbSmokePalette
 import com.example.ui.theme.rememberOrbSmokeRotationPhase
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveAmbientOrbBaseColor
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
 import com.example.ui.theme.resolveOrbSmokePalette
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.shiftAmbientOrb
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -875,9 +877,11 @@ fun DualActionButton(
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isLightWallpaper = LocalIsLightWallpaper.current
+    val useAmbientOrbSmoke = LocalAmbientOrbSmokeEnabled.current
     val wallpaperSampler = LocalWallpaperLuminanceSampler.current
     val screenBoundsSize = LocalScreenBoundsSize.current
     val samplerRevision = wallpaperSampler?.revision ?: 0
@@ -1039,6 +1043,49 @@ fun DualActionButton(
         animationSpec = tween(durationMillis = 420),
         label = "dual_action_active_notif_smoke_intensity",
     )
+    val darkWallpaperBoost = ((0.24f - underlyingLuminance) / 0.24f).coerceIn(0f, 1f)
+    val idleSmokePalette = remember(
+        useAmbientOrbSmoke,
+        underlyingLuminance,
+        wallpaperPrimaryColor,
+        wallpaperTint,
+        accentColor,
+        adaptiveContrast,
+    ) {
+        if (useAmbientOrbSmoke) {
+            val ambientMainColor = resolveAmbientOrbBaseColor(
+                backgroundLuminance = underlyingLuminance,
+                wallpaperPrimaryColor = wallpaperPrimaryColor,
+                wallpaperTintColor = wallpaperTint,
+                veilAccentColor = accentColor,
+                adaptive = adaptiveContrast,
+            ).shiftAmbientOrb(
+                hueDelta = 0f,
+                satScale = 1.0f,
+                satFloor = 0f,
+                lightnessDelta = 0f,
+                satCeiling = 0.45f,
+            )
+            resolveOrbSmokePalette(
+                smokeColor = ambientMainColor,
+                glassTint = ambientMainColor,
+            )
+        } else {
+            VeilOrbWhiteSmokePalette
+        }
+    }
+    val notificationSmokePalette = remember(darkWallpaperBoost) {
+        if (darkWallpaperBoost > 0.01f) {
+            VeilOrbNotificationOrangeSmokePalette.copy(
+                highlightColor = lerp(VeilOrbNotificationOrangeSmokePalette.highlightColor, Color(0xFFFFE7A8), 0.35f * darkWallpaperBoost),
+                midColor = lerp(VeilOrbNotificationOrangeSmokePalette.midColor, VeilNotificationAmberGlow, 0.30f * darkWallpaperBoost),
+                coreColor = lerp(VeilOrbNotificationOrangeSmokePalette.coreColor, VeilNotificationAmberHighlight, 0.28f * darkWallpaperBoost),
+                incandescentCenterColor = lerp(VeilOrbNotificationOrangeSmokePalette.incandescentCenterColor, Color(0xFFFFF6D6), 0.40f * darkWallpaperBoost),
+            )
+        } else {
+            VeilOrbNotificationOrangeSmokePalette
+        }
+    }
     val orbSmokeRotationPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = 9_500)
 
     val animatedRimHighlight by animateColorAsState(
@@ -1160,12 +1207,14 @@ fun DualActionButton(
 
                 // Active notification orange ambient glow radiating around the glass sphere
                 if (activeNotificationSmokeIntensity > 0.005f) {
-                    val orangeGlowRadius = radius * 1.62f
+                    val orangeGlowRadius = radius * (1.62f + 0.14f * darkWallpaperBoost)
+                    val glowInnerAlpha = (0.46f + 0.16f * darkWallpaperBoost) * activeNotificationSmokeIntensity
+                    val glowOuterAlpha = (0.28f + 0.12f * darkWallpaperBoost) * activeNotificationSmokeIntensity
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.00f to VeilNotificationAmberHighlight.copy(alpha = 0.46f * activeNotificationSmokeIntensity),
-                                0.55f to VeilNotificationOrangeCore.copy(alpha = 0.28f * activeNotificationSmokeIntensity),
+                                0.00f to VeilNotificationAmberHighlight.copy(alpha = glowInnerAlpha),
+                                0.55f to VeilNotificationOrangeCore.copy(alpha = glowOuterAlpha),
                                 1.00f to Color.Transparent,
                             ),
                             center = domeCenter,
@@ -1228,19 +1277,28 @@ fun DualActionButton(
                         )
                     }
 
-                    // 2a-bis) Continuously rotating layered organic smoke (rich white in clear glass when idle; heavy billowing orange in transparent orange glass when notifications are active)
+                    // 2a-bis) Continuously rotating layered organic smoke:
+                    // Idle uses ambient smoke (when enabled) or default white smoke;
+                    // Active notifications completely override idle smoke with the amber/orange plume
+                    // and smoothly transition back when cleared/dismissed.
                     val orbSmokePalette = lerpOrbSmokePalette(
-                        start = VeilOrbWhiteSmokePalette,
-                        stop = VeilOrbNotificationOrangeSmokePalette,
+                        start = idleSmokePalette,
+                        stop = notificationSmokePalette,
                         fraction = activeNotificationSmokeIntensity,
                     )
+                    val notifFillScale = 0.14f + 0.06f * darkWallpaperBoost
+                    val baseFillScale = if (useAmbientOrbSmoke) {
+                        0.10f + (notifFillScale - 0.10f) * activeNotificationSmokeIntensity
+                    } else {
+                        activeNotificationSmokeIntensity * notifFillScale
+                    }
                     drawOrbRotatingSmoke(
                         domeCenter = domeCenter,
                         radius = radius,
                         rotationPhase = orbSmokeRotationPhaseState.value,
                         palette = orbSmokePalette,
-                        intensity = 0.78f + 0.22f * activeNotificationSmokeIntensity,
-                        baseFillAlphaScale = activeNotificationSmokeIntensity * 0.14f,
+                        intensity = (0.78f + (0.22f + 0.08f * darkWallpaperBoost) * activeNotificationSmokeIntensity).coerceAtMost(1f),
+                        baseFillAlphaScale = baseFillScale,
                     )
 
                     // 2b-2f) Shared Fresnel depth, caustic crescent, skylight specular, glint & rim arcs
@@ -1703,10 +1761,16 @@ fun MiniGlassSmokeOrb(
     onDragDelta: ((Offset) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val wallpaperPrimaryColor = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isLightWallpaper = LocalIsLightWallpaper.current
+    val useAmbientOrbSmoke = LocalAmbientOrbSmokeEnabled.current
     val backgroundLuminance = if (isLightWallpaper) 0.76f else 0.18f
+
+    val isDefaultBlueOrb = smokeColor == VeilMiniOrbBlueSmokeCore && glassTint == VeilMiniOrbBlueGlassTint
+    val isDefaultSpotifyOrb = smokeColor == VeilOrbAmberGreenSmokeCore && glassTint == VeilOrbAmberGreenGlassTint
 
     val domePalette = remember(backgroundLuminance, wallpaperTint, adaptiveContrast) {
         resolveGlassDomeOpticalPalette(
@@ -1715,20 +1779,58 @@ fun MiniGlassSmokeOrb(
             adaptiveContrast = adaptiveContrast,
         )
     }
-    val smokePalette = remember(smokeColor, glassTint) {
+    val ambientShiftedColor = remember(
+        useAmbientOrbSmoke,
+        isDefaultBlueOrb,
+        isDefaultSpotifyOrb,
+        backgroundLuminance,
+        wallpaperPrimaryColor,
+        wallpaperTint,
+        accentColor,
+        adaptiveContrast,
+    ) {
+        if (useAmbientOrbSmoke && (isDefaultBlueOrb || isDefaultSpotifyOrb)) {
+            val baseColor = resolveAmbientOrbBaseColor(
+                backgroundLuminance = backgroundLuminance,
+                wallpaperPrimaryColor = wallpaperPrimaryColor,
+                wallpaperTintColor = wallpaperTint,
+                veilAccentColor = accentColor,
+                adaptive = adaptiveContrast,
+            )
+            if (isDefaultBlueOrb) {
+                baseColor.shiftAmbientOrb(
+                    hueDelta = 26f,
+                    satScale = 1.10f,
+                    satFloor = 0.18f,
+                    lightnessDelta = 0.05f,
+                )
+            } else {
+                baseColor.shiftAmbientOrb(
+                    hueDelta = -40f,
+                    satScale = 1.10f,
+                    satFloor = 0.18f,
+                    lightnessDelta = -0.06f,
+                )
+            }
+        } else {
+            null
+        }
+    }
+    val effectiveGlassTint = ambientShiftedColor ?: glassTint
+    val smokePalette = remember(smokeColor, glassTint, ambientShiftedColor) {
         when {
-            smokeColor == VeilMiniOrbBlueSmokeCore && glassTint == VeilMiniOrbBlueGlassTint ->
-                VeilOrbBlueSmokePalette
-            smokeColor == VeilOrbAmberGreenSmokeCore && glassTint == VeilOrbAmberGreenGlassTint ->
-                VeilOrbAmberGreenSmokePalette
+            ambientShiftedColor != null ->
+                resolveOrbSmokePalette(smokeColor = ambientShiftedColor, glassTint = ambientShiftedColor)
+            isDefaultBlueOrb -> VeilOrbBlueSmokePalette
+            isDefaultSpotifyOrb -> VeilOrbAmberGreenSmokePalette
             else -> resolveOrbSmokePalette(smokeColor = smokeColor, glassTint = glassTint)
         }
     }
 
     val smokeRotationPhaseState = rememberOrbSmokeRotationPhase(rotationDurationMs = rotationDurationMs)
 
-    val hasTint = glassTint.alpha > 0.01f
-    val normalizedTint = glassTint.copy(alpha = 1f)
+    val hasTint = effectiveGlassTint.alpha > 0.01f
+    val normalizedTint = effectiveGlassTint.copy(alpha = 1f)
     val rimHighlight = if (hasTint) {
         lerp(smokePalette.highlightColor, Color.White, 0.30f)
     } else {
@@ -2006,11 +2108,9 @@ fun MiniGlassSmokeOrb(
                 icon = icon,
                 tint = iconTint,
                 iconSize = iconSize,
-                backdropShadowColor = if (smokeColor == VeilOrbAmberGreenSmokeCore) {
-                    VeilOrbAmberGreenSmokeShadow.copy(alpha = 0.52f)
-                } else {
-                    smokePalette.shadowColor.copy(alpha = 0.44f)
-                },
+                backdropShadowColor = smokePalette.shadowColor.copy(
+                    alpha = if (isDefaultSpotifyOrb) 0.52f else 0.44f,
+                ),
                 modifier = Modifier.graphicsLayer {
                     scaleX = visualScale
                     scaleY = visualScale

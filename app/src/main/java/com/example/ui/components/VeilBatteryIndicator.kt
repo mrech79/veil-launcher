@@ -38,6 +38,7 @@ import com.example.R
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientWidgetTextEnabled
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilBatteryCriticalRed
 import com.example.ui.theme.VeilBatteryLowAmber
@@ -115,6 +116,7 @@ fun VeilVerticalBatteryIcon(
     modifier: Modifier = Modifier,
 ) {
     val clampedPercent = batteryPercent.coerceIn(0, 100)
+    val ambientTextEnabled = LocalAmbientWidgetTextEnabled.current
     val defaultA11y = if (isCharging) {
         "${stringResource(R.string.cd_battery_charging)} $clampedPercent%"
     } else {
@@ -247,7 +249,11 @@ fun VeilVerticalBatteryIcon(
         }
 
         // 4. Crisp vertical battery outline + top terminal cap
-        val effectiveOutline = outlineColor.copy(alpha = outlineColor.alpha.coerceAtLeast(0.90f))
+        val effectiveOutline = if (ambientTextEnabled) {
+            outlineColor
+        } else {
+            outlineColor.copy(alpha = outlineColor.alpha.coerceAtLeast(0.90f))
+        }
         drawRoundRect(
             color = effectiveOutline,
             topLeft = Offset(bodyLeft, bodyTop),

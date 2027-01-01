@@ -43,6 +43,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Add
@@ -116,6 +117,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.CalendarEventsRepository
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianGlobalStyle
 import com.example.data.model.ObsidianModuleType
 import com.example.data.model.ObsidianWidgetInstanceConfig
@@ -142,6 +144,7 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -370,6 +373,7 @@ fun WidgetSlotView(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onObsidianModulesChange: ((pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
+    onObsidianCalendarViewModeChange: ((pageId: String?, ObsidianCalendarViewMode) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val pages = remember(slot) { slot.resolvedPages() }
@@ -883,6 +887,9 @@ fun WidgetSlotView(
                                 onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
                                     { modules -> cb(page.id, modules) }
                                 },
+                                onObsidianCalendarViewModeChange = onObsidianCalendarViewModeChange?.let { cb ->
+                                    { viewMode -> cb(page.id, viewMode) }
+                                },
                                 onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                             )
                         }
@@ -934,6 +941,9 @@ fun WidgetSlotView(
                             onOpenWeatherApp = guardedOpenWeatherApp,
                             onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
                                 { modules -> cb(singlePage.id, modules) }
+                            },
+                            onObsidianCalendarViewModeChange = onObsidianCalendarViewModeChange?.let { cb ->
+                                { viewMode -> cb(singlePage.id, viewMode) }
                             },
                             onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                         )
@@ -1150,20 +1160,26 @@ fun WidgetSlotView(
                                 },
                         )
 
+                        val screenWidthPx = LocalScreenBoundsSize.current.width
+                        val edgeThresholdPx = with(density) { RESIZE_EDGE_FLUSH_THRESHOLD_DP.dp.toPx() }
+                        val isFlushStart = if (currentRootBounds != Rect.Zero && screenWidthPx > 0) {
+                            currentRootBounds.left <= edgeThresholdPx
+                        } else {
+                            clampedX <= RESIZE_EDGE_FLUSH_THRESHOLD_DP
+                        }
+                        val isFlushEnd = if (currentRootBounds != Rect.Zero && screenWidthPx > 0) {
+                            currentRootBounds.right >= (screenWidthPx - edgeThresholdPx)
+                        } else {
+                            (clampedX + safeMeasuredWidthDp) >= (safeContainerWidthDp - RESIZE_EDGE_FLUSH_THRESHOLD_DP)
+                        }
+
                         // Top resize handle
                         ResizeHandleEdge(
                             gestureKey = "$widgetKey:top",
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .offset {
-                                    val offPx = with(density) {
-                                        minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
-                                            .coerceAtLeast(1f)
-                                            .dp
-                                            .roundToPx()
-                                    }
-                                    IntOffset(0, -offPx)
-                                },
+                            side = ResizeHandleSide.TOP,
+                            widgetWidthDp = measuredWidthDp,
+                            widgetHeightDp = measuredHeightDp,
+                            modifier = Modifier.align(Alignment.TopCenter),
                             onDragDelta = { delta ->
                                 if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                                 val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1193,17 +1209,10 @@ fun WidgetSlotView(
                         // Bottom resize handle
                         ResizeHandleEdge(
                             gestureKey = "$widgetKey:bottom",
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset {
-                                    val offPx = with(density) {
-                                        minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
-                                            .coerceAtLeast(1f)
-                                            .dp
-                                            .roundToPx()
-                                    }
-                                    IntOffset(0, offPx)
-                                },
+                            side = ResizeHandleSide.BOTTOM,
+                            widgetWidthDp = measuredWidthDp,
+                            widgetHeightDp = measuredHeightDp,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                             onDragDelta = { delta ->
                                 if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                                 val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1230,17 +1239,11 @@ fun WidgetSlotView(
                         // Right resize handle
                         ResizeHandleEdge(
                             gestureKey = "$widgetKey:end",
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .offset {
-                                    val offPx = with(density) {
-                                        minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
-                                            .coerceAtLeast(1f)
-                                            .dp
-                                            .roundToPx()
-                                    }
-                                    IntOffset(offPx, 0)
-                                },
+                            side = ResizeHandleSide.END,
+                            isFlushEdge = isFlushEnd,
+                            widgetWidthDp = measuredWidthDp,
+                            widgetHeightDp = measuredHeightDp,
+                            modifier = Modifier.align(Alignment.CenterEnd),
                             onDragDelta = { delta ->
                                 if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                                 val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1265,17 +1268,11 @@ fun WidgetSlotView(
                         // Left resize handle
                         ResizeHandleEdge(
                             gestureKey = "$widgetKey:start",
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .offset {
-                                    val offPx = with(density) {
-                                        minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
-                                            .coerceAtLeast(1f)
-                                            .dp
-                                            .roundToPx()
-                                    }
-                                    IntOffset(-offPx, 0)
-                                },
+                            side = ResizeHandleSide.START,
+                            isFlushEdge = isFlushStart,
+                            widgetWidthDp = measuredWidthDp,
+                            widgetHeightDp = measuredHeightDp,
+                            modifier = Modifier.align(Alignment.CenterStart),
                             onDragDelta = { delta ->
                                 if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                                 val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1492,22 +1489,121 @@ fun WidgetSlotView(
     }
 }
 
+internal const val RESIZE_EDGE_FLUSH_THRESHOLD_DP = 20f
+private const val RESIZE_HANDLE_TOUCH_SIZE_DP = 48f
+private const val RESIZE_SIDE_HANDLE_MAX_EXCLUSION_HEIGHT_DP = 180f
+private const val RESIZE_HANDLE_GRAB_PILL_INSET_DP = 12f
+
+enum class ResizeHandleSide {
+    TOP,
+    BOTTOM,
+    START,
+    END,
+}
+
 @Composable
 fun ResizeHandleEdge(
     onDragDelta: (Offset) -> Unit,
     onDragFinished: () -> Unit,
     modifier: Modifier = Modifier,
     gestureKey: Any = Unit,
+    side: ResizeHandleSide = ResizeHandleSide.TOP,
+    isFlushEdge: Boolean = false,
+    widgetWidthDp: Float = 0f,
+    widgetHeightDp: Float = 0f,
 ) {
+    val density = LocalDensity.current
     val latestDelta by rememberUpdatedState(onDragDelta)
     val latestDone by rememberUpdatedState(onDragFinished)
+    val latestIsFlushEdge by rememberUpdatedState(isFlushEdge)
+    val isHorizontalEdge = side == ResizeHandleSide.START || side == ResizeHandleSide.END
+
+    // Keep the handle's anchor locked throughout an active drag so crossing the
+    // flush-edge threshold never shifts local pointer coordinates mid-resize.
+    var isDragging by remember(gestureKey) { mutableStateOf(false) }
+    var lockedFlushEdge by remember(gestureKey) { mutableStateOf(isFlushEdge) }
+    val activeFlushEdge = if (isHorizontalEdge) {
+        if (isDragging) lockedFlushEdge else isFlushEdge
+    } else {
+        false
+    }
+
+    val handleHeightDp = if (isHorizontalEdge) {
+        widgetHeightDp.safeCoerceIn(
+            RESIZE_HANDLE_TOUCH_SIZE_DP,
+            RESIZE_SIDE_HANDLE_MAX_EXCLUSION_HEIGHT_DP,
+        ).dp
+    } else {
+        RESIZE_HANDLE_TOUCH_SIZE_DP.dp
+    }
+
     Box(
         modifier = modifier
-            .size(48.dp)
+            .offset {
+                with(density) {
+                    when (side) {
+                        ResizeHandleSide.TOP -> {
+                            val offPx = minOf(24f, widgetHeightDp.coerceAtLeast(1f) * 0.5f)
+                                .coerceAtLeast(1f)
+                                .dp
+                                .roundToPx()
+                            IntOffset(0, -offPx)
+                        }
+                        ResizeHandleSide.BOTTOM -> {
+                            val offPx = minOf(24f, widgetHeightDp.coerceAtLeast(1f) * 0.5f)
+                                .coerceAtLeast(1f)
+                                .dp
+                                .roundToPx()
+                            IntOffset(0, offPx)
+                        }
+                        ResizeHandleSide.START -> {
+                            if (activeFlushEdge) {
+                                IntOffset.Zero
+                            } else {
+                                val offPx = minOf(24f, widgetWidthDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                                IntOffset(-offPx, 0)
+                            }
+                        }
+                        ResizeHandleSide.END -> {
+                            if (activeFlushEdge) {
+                                IntOffset.Zero
+                            } else {
+                                val offPx = minOf(24f, widgetWidthDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                                IntOffset(offPx, 0)
+                            }
+                        }
+                    }
+                }
+            }
+            .width(RESIZE_HANDLE_TOUCH_SIZE_DP.dp)
+            .height(handleHeightDp)
+            .then(
+                if (isHorizontalEdge) {
+                    Modifier.systemGestureExclusion()
+                } else {
+                    Modifier
+                },
+            )
             .pointerInput(gestureKey) {
                 detectDragGestures(
-                    onDragEnd = { latestDone() },
-                    onDragCancel = { latestDone() },
+                    onDragStart = {
+                        lockedFlushEdge = latestIsFlushEdge
+                        isDragging = true
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        latestDone()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        latestDone()
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         if (dragAmount.x.isFinite() && dragAmount.y.isFinite()) {
@@ -1515,17 +1611,57 @@ fun ResizeHandleEdge(
                         }
                     },
                 )
-            },
+            }
+            .testTag("resize_handle_$gestureKey"),
         contentAlignment = Alignment.Center,
     ) {
         val handleAccent = LocalVeilAccent.current
-        Box(
-            modifier = Modifier
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(handleAccent)
-                .border(2.dp, Color(0xFF0A0E14), CircleShape),
-        )
+        val handleOutlineColor = Color(0xFF0A0E14)
+        if (isHorizontalEdge && activeFlushEdge) {
+            val isStart = side == ResizeHandleSide.START
+            val edgeAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd
+            val pillHeightDp = (handleHeightDp.value * 0.42f).safeCoerceIn(18f, 34f).dp
+            // Keep a border dot on the selection edge and add an inward grab pill away from pixel 0.
+            Box(
+                modifier = Modifier
+                    .align(edgeAlignment)
+                    .offset(x = if (isStart) (-3).dp else 3.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(handleAccent)
+                    .border(1.5.dp, handleOutlineColor, CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .align(edgeAlignment)
+                    .padding(
+                        start = if (isStart) RESIZE_HANDLE_GRAB_PILL_INSET_DP.dp else 0.dp,
+                        end = if (isStart) 0.dp else RESIZE_HANDLE_GRAB_PILL_INSET_DP.dp,
+                    )
+                    .width(14.dp)
+                    .height(pillHeightDp + 10.dp)
+                    .clip(CircleShape)
+                    .background(handleOutlineColor.copy(alpha = 0.45f))
+                    .border(1.dp, handleAccent.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(pillHeightDp)
+                        .clip(CircleShape)
+                        .background(handleAccent.copy(alpha = 0.92f)),
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(handleAccent)
+                    .border(2.dp, handleOutlineColor, CircleShape),
+            )
+        }
     }
 }
 
@@ -1573,6 +1709,7 @@ fun SingleWidgetPageContent(
     onOpenWeatherApp: () -> Unit,
     suppressChildTouches: Boolean = false,
     onObsidianModulesChange: ((List<ObsidianModuleType>) -> Unit)? = null,
+    onObsidianCalendarViewModeChange: ((ObsidianCalendarViewMode) -> Unit)? = null,
     onModuleReorderActiveChange: ((Boolean) -> Unit)? = null,
 ) {
     if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
@@ -1604,6 +1741,7 @@ fun SingleWidgetPageContent(
         val resolvedFontScale = LocalGlobalFontScale.current
         BuiltInMinimalWidgetCard(
             builtInId = pageBuiltInId,
+            instanceId = page.id,
             timeText = timeText,
             dateText = dateText,
             weekdayShortText = weekdayShortText,
@@ -1647,6 +1785,7 @@ fun SingleWidgetPageContent(
             analogClockShowSecondHand = page.analogClockShowSecondHand ?: false,
             obsidianGlobalStyle = obsidianGlobalStyle,
             obsidianEnabledModules = ObsidianWidgetDefaults.normalizeModules(page.obsidianEnabledModules),
+            obsidianCalendarViewMode = ObsidianWidgetDefaults.normalizeCalendarViewMode(page.obsidianCalendarViewMode),
             suppressChildTouches = suppressChildTouches,
             fontScale = resolvedFontScale,
             clockPrimaryFontScale = clockPrimaryFontScale,
@@ -1657,6 +1796,7 @@ fun SingleWidgetPageContent(
             onRequestWeatherPermission = onRequestWeatherPermission,
             onOpenWeatherApp = onOpenWeatherApp,
             onObsidianModulesChange = onObsidianModulesChange,
+            onObsidianCalendarViewModeChange = onObsidianCalendarViewModeChange,
             onModuleReorderActiveChange = onModuleReorderActiveChange,
         )
     }
@@ -1824,6 +1964,7 @@ private fun SystemAppWidgetContainer(
 @Composable
 private fun BuiltInMinimalWidgetCard(
     builtInId: String,
+    instanceId: String = builtInId,
     timeText: String,
     dateText: String,
     weekdayShortText: String,
@@ -1858,6 +1999,7 @@ private fun BuiltInMinimalWidgetCard(
     analogClockShowSecondHand: Boolean = false,
     obsidianGlobalStyle: ObsidianGlobalStyle = ObsidianGlobalStyle(),
     obsidianEnabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
+    obsidianCalendarViewMode: ObsidianCalendarViewMode = ObsidianCalendarViewMode.WEEK,
     suppressChildTouches: Boolean = false,
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
@@ -1868,6 +2010,7 @@ private fun BuiltInMinimalWidgetCard(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onObsidianModulesChange: ((List<ObsidianModuleType>) -> Unit)? = null,
+    onObsidianCalendarViewModeChange: ((ObsidianCalendarViewMode) -> Unit)? = null,
     onModuleReorderActiveChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1980,8 +2123,9 @@ private fun BuiltInMinimalWidgetCard(
                     }
                     ObsidianWidget(
                         instanceConfig = ObsidianWidgetInstanceConfig(
-                            id = builtInId,
+                            id = instanceId,
                             enabledModules = obsidianEnabledModules,
+                            calendarViewMode = obsidianCalendarViewMode,
                         ),
                         globalStyle = obsidianGlobalStyle,
                         timeText = timeText,
@@ -2011,6 +2155,7 @@ private fun BuiltInMinimalWidgetCard(
                         },
                         onModulesReordered = if (suppressChildTouches) null else onObsidianModulesChange,
                         onModuleReorderActiveChange = onModuleReorderActiveChange,
+                        onCalendarViewModeChange = if (suppressChildTouches) null else onObsidianCalendarViewModeChange,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

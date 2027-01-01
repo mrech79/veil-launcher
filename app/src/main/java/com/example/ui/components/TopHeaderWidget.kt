@@ -84,14 +84,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -127,6 +124,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianModuleType
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
@@ -145,6 +143,7 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -434,6 +433,7 @@ fun BuiltInHeaderCard(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onObsidianModulesChange: ((pageId: String, List<ObsidianModuleType>) -> Unit)? = null,
+    onObsidianCalendarViewModeChange: ((pageId: String, ObsidianCalendarViewMode) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (!showBuiltInClock && !showBuiltInWeather && builtInStackedPages.isEmpty()) return
@@ -1052,6 +1052,9 @@ fun BuiltInHeaderCard(
                             onObsidianModulesChange = onObsidianModulesChange?.let { cb ->
                                 { modules -> cb(extraPage.id, modules) }
                             },
+                            onObsidianCalendarViewModeChange = onObsidianCalendarViewModeChange?.let { cb ->
+                                { viewMode -> cb(extraPage.id, viewMode) }
+                            },
                             onModuleReorderActiveChange = { active -> isChildReorderActive = active },
                         )
                     }
@@ -1216,19 +1219,27 @@ fun BuiltInHeaderCard(
                         },
                 )
 
+                val screenWidthPx = LocalScreenBoundsSize.current.width
+                val edgeThresholdPx = with(density) { RESIZE_EDGE_FLUSH_THRESHOLD_DP.dp.toPx() }
+                val clampedHeaderX = liveOffsetXDp.safeCoerceIn(0f, maxCanvasX)
+                val isFlushStart = if (headerBoundsInRoot != Rect.Zero && screenWidthPx > 0) {
+                    headerBoundsInRoot.left <= edgeThresholdPx
+                } else {
+                    clampedHeaderX <= RESIZE_EDGE_FLUSH_THRESHOLD_DP
+                }
+                val isFlushEnd = if (headerBoundsInRoot != Rect.Zero && screenWidthPx > 0) {
+                    headerBoundsInRoot.right >= (screenWidthPx - edgeThresholdPx)
+                } else {
+                    (clampedHeaderX + measuredWidthDp.coerceAtLeast(1f)) >=
+                        (safeCanvasMaxWidthDp - RESIZE_EDGE_FLUSH_THRESHOLD_DP)
+                }
+
                 ResizeHandleEdge(
                     gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:top",
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset {
-                            val offPx = with(density) {
-                                minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
-                                    .coerceAtLeast(1f)
-                                    .dp
-                                    .roundToPx()
-                            }
-                            IntOffset(0, -offPx)
-                        },
+                    side = ResizeHandleSide.TOP,
+                    widgetWidthDp = measuredWidthDp,
+                    widgetHeightDp = measuredHeightDp,
+                    modifier = Modifier.align(Alignment.TopCenter),
                     onDragDelta = { delta ->
                         if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                         val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1244,17 +1255,10 @@ fun BuiltInHeaderCard(
 
                 ResizeHandleEdge(
                     gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:bottom",
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset {
-                            val offPx = with(density) {
-                                minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
-                                    .coerceAtLeast(1f)
-                                    .dp
-                                    .roundToPx()
-                            }
-                            IntOffset(0, offPx)
-                        },
+                    side = ResizeHandleSide.BOTTOM,
+                    widgetWidthDp = measuredWidthDp,
+                    widgetHeightDp = measuredHeightDp,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                     onDragDelta = { delta ->
                         if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                         val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1271,17 +1275,11 @@ fun BuiltInHeaderCard(
 
                 ResizeHandleEdge(
                     gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:end",
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .offset {
-                            val offPx = with(density) {
-                                minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
-                                    .coerceAtLeast(1f)
-                                    .dp
-                                    .roundToPx()
-                            }
-                            IntOffset(offPx, 0)
-                        },
+                    side = ResizeHandleSide.END,
+                    isFlushEdge = isFlushEnd,
+                    widgetWidthDp = measuredWidthDp,
+                    widgetHeightDp = measuredHeightDp,
+                    modifier = Modifier.align(Alignment.CenterEnd),
                     onDragDelta = { delta ->
                         if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                         val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1302,17 +1300,11 @@ fun BuiltInHeaderCard(
 
                 ResizeHandleEdge(
                     gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:start",
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset {
-                            val offPx = with(density) {
-                                minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
-                                    .coerceAtLeast(1f)
-                                    .dp
-                                    .roundToPx()
-                            }
-                            IntOffset(-offPx, 0)
-                        },
+                    side = ResizeHandleSide.START,
+                    isFlushEdge = isFlushStart,
+                    widgetWidthDp = measuredWidthDp,
+                    widgetHeightDp = measuredHeightDp,
+                    modifier = Modifier.align(Alignment.CenterStart),
                     onDragDelta = { delta ->
                         if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
                         val safeDensity = density.density.coerceAtLeast(0.5f)
@@ -1680,94 +1672,6 @@ fun StyledClockContent(
                 )
             }
 
-            ClockStyleId.STACKED_SOFT -> {
-                val density = LocalDensity.current
-                var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
-                val cutPaddingPx = with(density) { (2f * secondaryScale).safePositiveDp(2f, min = 0.5f).toPx() }
-                val primaryFont = globalFontFamily
-                val stackedColor = if (forceLightPreviewInk) Color.White else matchedOpenColor
-
-                Box(
-                    contentAlignment = boxContentAlign,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = (8f * safeInputScale).safePositiveDp(8f, min = 1f)),
-                ) {
-                    // Offscreen layer so BlendMode.Clear punches a 100% transparent horizontal bar through the letters
-                    Box(
-                        contentAlignment = boxContentAlign,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 0.5f || size.height <= 0.5f) {
-                                    return@drawWithContent
-                                }
-                                val minCut = (size.height * 0.12f).coerceAtLeast(0f)
-                                val maxCut = (size.height * 0.42f).coerceAtLeast(minCut)
-                                val cutHeight = (statusBarHeightPx + cutPaddingPx * 2f)
-                                    .safeCoerceIn(minCut, maxCut)
-                                val cutTop = (size.height - cutHeight) / 2f
-                                drawRect(
-                                    color = Color.Transparent,
-                                    topLeft = Offset(0f, cutTop),
-                                    size = Size(size.width, cutHeight),
-                                    blendMode = BlendMode.Clear,
-                                )
-                            },
-                    ) {
-                        Text(
-                            text = safeWeekday.uppercase(),
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontFamily = primaryFont,
-                                fontSize = (65f * primaryScale).safePositiveSp(65f, max = 260f),
-                                lineHeight = (67f * primaryScale).safePositiveSp(67f, max = 270f),
-                                letterSpacing = (10f * primaryScale).safePositiveSp(10f, min = 0f, max = 48f),
-                                shadow = effectiveShadow,
-                            ),
-                            color = stackedColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier.graphicsLayer { scaleY = 1.14f },
-                        )
-                    }
-
-                    // Full-transparent status row aligned inside the cutout band
-                    ClockStatusRow(
-                        timeText = timeText,
-                        shortDateText = safeShortDate.uppercase(),
-                        nextAlarmText = if (showAlarm) nextAlarmText else null,
-                        showBattery = showBattery,
-                        batteryPercent = batteryPercent,
-                        isCharging = isCharging,
-                        scale = secondaryScale,
-                        fontFamily = secondaryFont,
-                        textAlignment = clockTextAlignment,
-                        textShadow = effectiveShadow,
-                        uppercase = true,
-                        hideDots = true,
-                        itemSpacingDp = (13f * secondaryScale).safeCoerceIn(5f, 36f),
-                        fontSizeScale = 0.80f,
-                        foregroundColor = matchedOpenColor,
-                        secondaryColor = clockTokens.secondaryColor,
-                        adaptiveAccentColor = clockTokens.adaptiveAccentColor,
-                        sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
-                        dropShadowEnabled = clockTokens.isTransparentBacked,
-                        iconDropShadowColor = clockTokens.iconDropShadowColor,
-                        accentDropShadowColor = clockTokens.accentDropShadowColor,
-                        forceLightPreviewInk = forceLightPreviewInk,
-                        modifier = Modifier
-                            .onSizeChanged { statusBarHeightPx = it.height.toFloat().coerceAtLeast(0f) }
-                            .padding(
-                                horizontal = (6f * secondaryScale).safePositiveDp(6f, min = 1f),
-                                vertical = (1f * secondaryScale).safePositiveDp(1f, min = 0.5f),
-                            ),
-                    )
-                }
-            }
-
             ClockStyleId.STACKED_OVERLAP -> {
                 StackedOverlapClockWidget(
                     timeText = timeText,
@@ -1790,81 +1694,6 @@ fun StyledClockContent(
                     accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                     modifier = Modifier.wrapContentWidth(),
-                )
-            }
-
-            ClockStyleId.CURSIVE -> {
-                val primaryFont = globalFontFamily
-                Text(
-                    text = "$safeWeekday.",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = primaryFont,
-                        fontSize = (33.5f * primaryScale).safePositiveSp(33.5f),
-                        lineHeight = (39f * primaryScale).safePositiveSp(39f),
-                        shadow = effectiveShadow,
-                    ),
-                    color = matchedOpenColor,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.height((2.5f * secondaryScale).safePositiveDp(2.5f, min = 0.5f)))
-                ClockStatusRow(
-                    timeText = timeText,
-                    shortDateText = safeShortDate,
-                    nextAlarmText = if (showAlarm) nextAlarmText else null,
-                    showBattery = showBattery,
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                    scale = secondaryScale,
-                    fontFamily = secondaryFont,
-                    textAlignment = clockTextAlignment,
-                    textShadow = effectiveShadow,
-                    uppercase = false,
-                    foregroundColor = matchedOpenColor,
-                    secondaryColor = clockTokens.secondaryColor,
-                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
-                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
-                    dropShadowEnabled = clockTokens.isTransparentBacked,
-                    iconDropShadowColor = clockTokens.iconDropShadowColor,
-                    accentDropShadowColor = clockTokens.accentDropShadowColor,
-                    forceLightPreviewInk = forceLightPreviewInk,
-                )
-            }
-
-            ClockStyleId.BOLD_BLOCK -> {
-                val primaryFont = globalFontFamily
-                Text(
-                    text = "$safeWeekday.",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = primaryFont,
-                        fontSize = (36f * primaryScale).safePositiveSp(36f),
-                        lineHeight = (39f * primaryScale).safePositiveSp(39f),
-                        letterSpacing = (-0.67f * primaryScale).safeCoerceIn(-4f, 0f).sp,
-                        shadow = effectiveShadow,
-                    ),
-                    color = matchedOpenColor,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.height((2.5f * secondaryScale).safePositiveDp(2.5f, min = 0.5f)))
-                ClockStatusRow(
-                    timeText = timeText,
-                    shortDateText = safeShortDate,
-                    nextAlarmText = if (showAlarm) nextAlarmText else null,
-                    showBattery = showBattery,
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                    scale = secondaryScale,
-                    fontFamily = secondaryFont,
-                    textAlignment = clockTextAlignment,
-                    textShadow = effectiveShadow,
-                    uppercase = false,
-                    foregroundColor = matchedOpenColor,
-                    secondaryColor = clockTokens.secondaryColor,
-                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
-                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
-                    dropShadowEnabled = clockTokens.isTransparentBacked,
-                    iconDropShadowColor = clockTokens.iconDropShadowColor,
-                    accentDropShadowColor = clockTokens.accentDropShadowColor,
-                    forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
 
@@ -1976,10 +1805,10 @@ internal fun ClockStatusRow(
     forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val resolvedForegroundColor = if (forceLightPreviewInk) Color.White else foregroundColor
+    val resolvedForegroundColor = foregroundColor
     val resolvedAccentColor = if (forceLightPreviewInk) com.example.ui.theme.VeilLuminousSkyBlue else adaptiveAccentColor
     val resolvedBatteryLuma = if (forceLightPreviewInk) 0.18f else sampledWallpaperLuminance
-    val resolvedDotColor = if (forceLightPreviewInk) Color.White else secondaryColor
+    val resolvedDotColor = secondaryColor
     val effectiveScale = (scale.safeWidgetScale(default = 1f) * fontSizeScale.safeWidgetScale(default = 1f))
         .safeWidgetScale(default = 1f)
     val safeSpacingDp = itemSpacingDp.safePositiveDp(8f, min = 0f, max = 64f)

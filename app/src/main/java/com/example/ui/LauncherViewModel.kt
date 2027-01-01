@@ -34,6 +34,7 @@ import com.example.R
 import com.example.data.ContactsRepository
 import com.example.data.HealthConnectRepository
 import com.example.data.IconPackRepository
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianModuleType
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherBadgeObserver
@@ -2280,6 +2281,24 @@ class LauncherViewModel(
         }
     }
 
+    fun setUseAmbientWidgetText(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setUseAmbientWidgetText(enabled)
+        }
+    }
+
+    fun setAmbientWidgetTextOpacity(opacity: Float) {
+        viewModelScope.launch {
+            prefsRepository.setAmbientWidgetTextOpacity(opacity)
+        }
+    }
+
+    fun setUseAmbientOrbSmoke(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setUseAmbientOrbSmoke(enabled)
+        }
+    }
+
     fun closeWallpaperStyle() {
         interactionStateFlow.update {
             it.copy(
@@ -3785,6 +3804,46 @@ class LauncherViewModel(
                 folderId = folderId,
                 pageId = pageId,
                 obsidianEnabledModules = modules.map { it.name },
+            )
+        }
+    }
+
+    fun updateHeaderObsidianCalendarViewMode(
+        widgetId: String,
+        pageId: String?,
+        viewMode: ObsidianCalendarViewMode,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.updateHeaderWidgetStyle(
+                slotId = widgetId,
+                pageId = pageId,
+                obsidianCalendarViewMode = viewMode.name,
+            )
+        }
+    }
+
+    fun updateBuiltInHeaderStackObsidianCalendarViewMode(
+        pageId: String,
+        viewMode: ObsidianCalendarViewMode,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.updateBuiltInHeaderStackPageStyle(
+                pageId = pageId,
+                obsidianCalendarViewMode = viewMode.name,
+            )
+        }
+    }
+
+    fun updateFolderObsidianCalendarViewMode(
+        folderId: String,
+        pageId: String?,
+        viewMode: ObsidianCalendarViewMode,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.updateFolderWidgetStyle(
+                folderId = folderId,
+                pageId = pageId,
+                obsidianCalendarViewMode = viewMode.name,
             )
         }
     }

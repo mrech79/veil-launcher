@@ -1539,10 +1539,7 @@ fun HomeScreen(
         val prefsForScrim = state.preferences
         val openClockStyles = remember {
             setOf(
-                ClockStyleId.STACKED_SOFT,
                 ClockStyleId.STACKED_OVERLAP,
-                ClockStyleId.CURSIVE,
-                ClockStyleId.BOLD_BLOCK,
                 ClockStyleId.HANDWRITTEN,
                 ClockStyleId.MINIMAL,
             )
@@ -2551,6 +2548,9 @@ fun HomeScreen(
                         onObsidianModulesChange = actions.headerWidgets.onUpdateHeaderObsidianModules?.let { cb ->
                             { pageId, modules -> cb(slot.id, pageId, modules) }
                         },
+                        onObsidianCalendarViewModeChange = actions.headerWidgets.onUpdateHeaderObsidianCalendarViewMode?.let { cb ->
+                            { pageId, viewMode -> cb(slot.id, pageId, viewMode) }
+                        },
                     )
                 }
 
@@ -2640,6 +2640,7 @@ fun HomeScreen(
                     onRequestWeatherPermission = actions.mediaWeather.onRequestWeatherPermission,
                     onOpenWeatherApp = actions.mediaWeather.onOpenWeatherApp,
                     onObsidianModulesChange = actions.headerWidgets.onUpdateBuiltInHeaderStackObsidianModules,
+                    onObsidianCalendarViewModeChange = actions.headerWidgets.onUpdateBuiltInHeaderStackObsidianCalendarViewMode,
                 )
                 }
 
@@ -4703,6 +4704,9 @@ fun HomeScreen(
                 onUpdateFolderObsidianModules = actions.folderWidgets.onUpdateFolderObsidianModules?.let { cb ->
                     { pageId, modules -> cb(activePopupFolder.folder.id, pageId, modules) }
                 },
+                onUpdateFolderObsidianCalendarViewMode = actions.folderWidgets.onUpdateFolderObsidianCalendarViewMode?.let { cb ->
+                    { pageId, viewMode -> cb(activePopupFolder.folder.id, pageId, viewMode) }
+                },
             )
         }
 
@@ -4772,6 +4776,7 @@ fun HomeScreen(
         }
 
         val showHealthEdgePill = state.preferences.healthEdgePillEnabled &&
+            state.editingWidgetKey == null &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
@@ -4805,6 +4810,7 @@ fun HomeScreen(
         )
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
+            state.editingWidgetKey == null &&
             !signals.isSystemEdgeOverlayActive &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&

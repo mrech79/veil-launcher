@@ -951,6 +951,9 @@ class MainActivity : ComponentActivity() {
                 adaptiveContrastBrightnessThresholdPercent = state.preferences.adaptiveContrastBrightnessThresholdPercent,
                 globalFontFamily = state.preferences.globalFontFamily,
                 globalFontScale = state.preferences.globalFontScale,
+                useAmbientWidgetText = state.preferences.useAmbientWidgetText,
+                ambientWidgetTextOpacity = state.preferences.ambientWidgetTextOpacity,
+                useAmbientOrbSmoke = state.preferences.useAmbientOrbSmoke,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
                 adaptiveContrastOverride = adaptiveContrastOverride,
                 wallpaperSamplerOverride = viewModel.wallpaperLuminanceSampler,
@@ -1372,6 +1375,8 @@ class MainActivity : ComponentActivity() {
                     onRemoveDisplayedHeaderWidget = viewModel::removeDisplayedHeaderWidget,
                     onUpdateHeaderObsidianModules = viewModel::updateHeaderObsidianModules,
                     onUpdateBuiltInHeaderStackObsidianModules = viewModel::updateBuiltInHeaderStackObsidianModules,
+                    onUpdateHeaderObsidianCalendarViewMode = viewModel::updateHeaderObsidianCalendarViewMode,
+                    onUpdateBuiltInHeaderStackObsidianCalendarViewMode = viewModel::updateBuiltInHeaderStackObsidianCalendarViewMode,
                 ),
                 folderWidgets = HomeFolderWidgetActions(
                     onUpdateFolderWidgetLayout = viewModel::updateFolderWidgetLayout,
@@ -1384,6 +1389,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.setFolderTopWidget(folderId, null)
                     },
                     onUpdateFolderObsidianModules = viewModel::updateFolderObsidianModules,
+                    onUpdateFolderObsidianCalendarViewMode = viewModel::updateFolderObsidianCalendarViewMode,
                 ),
                 alerts = HomeAlertActions(
                     onDismissAlert = viewModel::dismissAppAlert,
@@ -1825,9 +1831,15 @@ class MainActivity : ComponentActivity() {
             globalFontFamily = state.preferences.globalFontFamily,
             globalFontScale = state.preferences.globalFontScale,
             globalSurfaceOpacity = state.preferences.folderPopupOpacity,
+            useAmbientWidgetText = state.preferences.useAmbientWidgetText,
+            ambientWidgetTextOpacity = state.preferences.ambientWidgetTextOpacity,
+            useAmbientOrbSmoke = state.preferences.useAmbientOrbSmoke,
             onSetGlobalFontFamily = viewModel::setGlobalFontFamily,
             onSetGlobalFontScale = viewModel::setGlobalFontScale,
             onSetGlobalSurfaceOpacity = viewModel::setFolderPopupOpacity,
+            onSetUseAmbientWidgetText = viewModel::setUseAmbientWidgetText,
+            onSetAmbientWidgetTextOpacity = viewModel::setAmbientWidgetTextOpacity,
+            onSetUseAmbientOrbSmoke = viewModel::setUseAmbientOrbSmoke,
         )
 
         val veilWidgetPreviewData = remember(

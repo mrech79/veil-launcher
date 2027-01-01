@@ -38,8 +38,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -48,7 +46,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,14 +55,26 @@ import com.example.model.AnalogClockStyleId
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 import com.example.ui.theme.AdaptiveContrastState
-import com.example.ui.theme.AdaptiveDayCharcoal
-import com.example.ui.theme.AdaptiveNightSoftWhite
+import com.example.ui.theme.AmbientAutoDarkHands
+import com.example.ui.theme.AmbientAutoDarkRing
+import com.example.ui.theme.AmbientAutoDarkSecond
+import com.example.ui.theme.AmbientAutoDarkTicks
+import com.example.ui.theme.AmbientAutoLightHands
+import com.example.ui.theme.AmbientAutoLightRing
+import com.example.ui.theme.AmbientAutoLightSecond
+import com.example.ui.theme.AmbientAutoLightTicks
+import com.example.ui.theme.AmbientNightSoftHands
+import com.example.ui.theme.AmbientNightSoftRing
+import com.example.ui.theme.AmbientNightSoftSecond
+import com.example.ui.theme.AmbientNightSoftTicks
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.enforceAmbientContrastFloor
 import com.example.ui.theme.rememberEffectiveWallpaperLuminance
+import com.example.ui.theme.resolveAmbientAnalogColors
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -75,25 +84,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val AnalogAutoLightRing = Color(0xFFF5F7FA)
-private val AnalogAutoLightTicks = Color(0xFFE5EAF2)
-private val AnalogAutoLightHands = Color(0xFFFFFFFF)
-private val AnalogAutoLightSecond = Color(0xFFD0D9E6)
-
-private val AnalogAutoDarkRing = AdaptiveDayCharcoal
-private val AnalogAutoDarkTicks = Color(0xFF23272E)
-private val AnalogAutoDarkHands = Color(0xFF111316)
-private val AnalogAutoDarkSecond = Color(0xFF3E4652)
-
-private val AnalogNightSoftRing = AdaptiveNightSoftWhite
-private val AnalogNightSoftTicks = Color(0xFFE6ECF5)
-private val AnalogNightSoftHands = Color(0xFFF8FAFC)
-private val AnalogNightSoftSecond = Color(0xFFCBD5E1)
-
 private val AnalogLightInkShadow = Color.Black.copy(alpha = 0.56f)
 private val AnalogDarkInkShadow = Color.White.copy(alpha = 0.42f)
-
-private const val ANALOG_MIN_CONTRAST_RATIO = 4.2
 
 private val KNOWN_CLOCK_PACKAGES = listOf(
     "com.google.android.deskclock",
@@ -123,38 +115,6 @@ internal data class AnalogClockPalette(
     val isLightInk: Boolean,
 )
 
-/**
- * Ensures [candidate] achieves at least [minContrastRatio] against a neutral gray background
- * representing [backgroundLuminance] by nudging HSL lightness in the preferred direction.
- */
-private fun enforceAnalogContrastFloor(
-    candidate: Color,
-    backgroundLuminance: Float,
-    preferLightInk: Boolean,
-    minContrastRatio: Double = ANALOG_MIN_CONTRAST_RATIO,
-): Color {
-    val bgL = backgroundLuminance.coerceIn(0f, 1f)
-    val bgGray = (bgL * 255f).toInt().coerceIn(0, 255)
-    val bgArgb = android.graphics.Color.rgb(bgGray, bgGray, bgGray)
-
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(candidate.copy(alpha = 1f).toArgb(), hsl)
-
-    repeat(24) {
-        val currentArgb = ColorUtils.HSLToColor(hsl)
-        if (ColorUtils.calculateContrast(currentArgb, bgArgb) >= minContrastRatio) {
-            return Color(currentArgb).copy(alpha = 1f)
-        }
-        hsl[2] = if (preferLightInk) {
-            (hsl[2] + 0.04f).coerceAtMost(0.97f)
-        } else {
-            (hsl[2] - 0.04f).coerceAtLeast(0.05f)
-        }
-    }
-
-    return if (preferLightInk) AnalogNightSoftHands else AnalogAutoDarkHands
-}
-
 internal fun resolveAnalogClockPalette(
     colorMode: String,
     wallpaperLuminance: Float,
@@ -172,35 +132,27 @@ internal fun resolveAnalogClockPalette(
         effectiveLuma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 
     if (isNightActive) {
-        val ring = if (safeMode == AnalogClockColorMode.DYNAMIC) {
-            enforceAnalogContrastFloor(
-                candidate = lerp(AnalogNightSoftRing, veilAccentColor, 0.18f),
-                backgroundLuminance = minOf(effectiveLuma, 0.18f),
-                preferLightInk = true,
-                minContrastRatio = 7.0,
+        val dynamicAmbient = if (safeMode == AnalogClockColorMode.DYNAMIC) {
+            resolveAmbientAnalogColors(
+                wallpaperLuminance = effectiveLuma,
+                wallpaperPrimaryColor = wallpaperPrimaryColor,
+                wallpaperTintColor = wallpaperTintColor,
+                veilAccentColor = veilAccentColor,
+                adaptive = adaptive,
+                forceLightPreviewInk = false,
             )
         } else {
-            AnalogNightSoftRing
-        }
-        val second = if (safeMode == AnalogClockColorMode.DYNAMIC) {
-            enforceAnalogContrastFloor(
-                candidate = lerp(AnalogNightSoftSecond, veilAccentColor, 0.30f),
-                backgroundLuminance = minOf(effectiveLuma, 0.18f),
-                preferLightInk = true,
-                minContrastRatio = 5.5,
-            )
-        } else {
-            AnalogNightSoftSecond
+            null
         }
         return AnalogClockPalette(
-            ringColor = ring,
+            ringColor = dynamicAmbient?.ringColor ?: AmbientNightSoftRing,
             ringHighlightColor = Color.White,
             ringShadowColor = Color(0xFFB6C2D4),
-            tickColor = AnalogNightSoftTicks,
-            hourHandColor = AnalogNightSoftHands,
-            minuteHandColor = AnalogNightSoftHands,
-            secondHandColor = second,
-            pivotColor = AnalogNightSoftHands,
+            tickColor = AmbientNightSoftTicks,
+            hourHandColor = AmbientNightSoftHands,
+            minuteHandColor = AmbientNightSoftHands,
+            secondHandColor = dynamicAmbient?.secondColor ?: AmbientNightSoftSecond,
+            pivotColor = AmbientNightSoftHands,
             shadowColor = Color.Black.copy(alpha = 0.62f),
             isNightContrastActive = true,
             isLightInk = true,
@@ -208,46 +160,31 @@ internal fun resolveAnalogClockPalette(
     }
 
     if (safeMode == AnalogClockColorMode.DYNAMIC) {
-        val preferLight = !isLightWallpaper
-        val blendedAccent = lerp(wallpaperPrimaryColor.copy(alpha = 1f), veilAccentColor.copy(alpha = 1f), 0.45f)
-        val tintBase = lerp(wallpaperTintColor.copy(alpha = 1f), blendedAccent, 0.50f)
-
-        val ring = enforceAnalogContrastFloor(
-            candidate = lerp(tintBase, if (preferLight) AnalogAutoLightRing else AnalogAutoDarkRing, 0.30f),
-            backgroundLuminance = effectiveLuma,
-            preferLightInk = preferLight,
+        val ambient = resolveAmbientAnalogColors(
+            wallpaperLuminance = effectiveLuma,
+            wallpaperPrimaryColor = wallpaperPrimaryColor,
+            wallpaperTintColor = wallpaperTintColor,
+            veilAccentColor = veilAccentColor,
+            adaptive = adaptive,
+            forceLightPreviewInk = forceLightPreviewInk,
         )
-        val hands = enforceAnalogContrastFloor(
-            candidate = lerp(blendedAccent, if (preferLight) AnalogAutoLightHands else AnalogAutoDarkHands, 0.52f),
-            backgroundLuminance = effectiveLuma,
-            preferLightInk = preferLight,
-        )
-        val ticks = enforceAnalogContrastFloor(
-            candidate = lerp(tintBase, if (preferLight) AnalogAutoLightTicks else AnalogAutoDarkTicks, 0.44f),
-            backgroundLuminance = effectiveLuma,
-            preferLightInk = preferLight,
-        )
-        val second = enforceAnalogContrastFloor(
-            candidate = blendedAccent,
-            backgroundLuminance = effectiveLuma,
-            preferLightInk = preferLight,
-        )
-        val ringHi = enforceAnalogContrastFloor(
-            candidate = lerp(ring, Color.White, if (preferLight) 0.48f else 0.18f),
+        val preferLight = ambient.isLightInk
+        val ringHi = enforceAmbientContrastFloor(
+            candidate = lerp(ambient.ringColor, Color.White, if (preferLight) 0.48f else 0.18f),
             backgroundLuminance = effectiveLuma,
             preferLightInk = preferLight,
             minContrastRatio = 3.2,
         )
-        val ringLo = lerp(ring, Color.Black, if (preferLight) 0.22f else 0.34f)
+        val ringLo = lerp(ambient.ringColor, Color.Black, if (preferLight) 0.22f else 0.34f)
         return AnalogClockPalette(
-            ringColor = ring,
+            ringColor = ambient.ringColor,
             ringHighlightColor = ringHi,
             ringShadowColor = ringLo,
-            tickColor = ticks,
-            hourHandColor = hands,
-            minuteHandColor = hands,
-            secondHandColor = second,
-            pivotColor = hands,
+            tickColor = ambient.ticksColor,
+            hourHandColor = ambient.handsColor,
+            minuteHandColor = ambient.handsColor,
+            secondHandColor = ambient.secondColor,
+            pivotColor = ambient.handsColor,
             shadowColor = if (preferLight) AnalogLightInkShadow else AnalogDarkInkShadow,
             isNightContrastActive = false,
             isLightInk = preferLight,
@@ -256,28 +193,28 @@ internal fun resolveAnalogClockPalette(
 
     return if (isLightWallpaper) {
         AnalogClockPalette(
-            ringColor = AnalogAutoDarkRing,
+            ringColor = AmbientAutoDarkRing,
             ringHighlightColor = Color(0xFF4B5563),
             ringShadowColor = Color(0xFF0A0C0F),
-            tickColor = AnalogAutoDarkTicks,
-            hourHandColor = AnalogAutoDarkHands,
-            minuteHandColor = AnalogAutoDarkHands,
-            secondHandColor = AnalogAutoDarkSecond,
-            pivotColor = AnalogAutoDarkHands,
+            tickColor = AmbientAutoDarkTicks,
+            hourHandColor = AmbientAutoDarkHands,
+            minuteHandColor = AmbientAutoDarkHands,
+            secondHandColor = AmbientAutoDarkSecond,
+            pivotColor = AmbientAutoDarkHands,
             shadowColor = AnalogDarkInkShadow,
             isNightContrastActive = false,
             isLightInk = false,
         )
     } else {
         AnalogClockPalette(
-            ringColor = AnalogAutoLightRing,
+            ringColor = AmbientAutoLightRing,
             ringHighlightColor = Color.White,
             ringShadowColor = Color(0xFFA8B3C2),
-            tickColor = AnalogAutoLightTicks,
-            hourHandColor = AnalogAutoLightHands,
-            minuteHandColor = AnalogAutoLightHands,
-            secondHandColor = AnalogAutoLightSecond,
-            pivotColor = AnalogAutoLightHands,
+            tickColor = AmbientAutoLightTicks,
+            hourHandColor = AmbientAutoLightHands,
+            minuteHandColor = AmbientAutoLightHands,
+            secondHandColor = AmbientAutoLightSecond,
+            pivotColor = AmbientAutoLightHands,
             shadowColor = AnalogLightInkShadow,
             isNightContrastActive = false,
             isLightInk = true,

@@ -17,6 +17,9 @@ import com.example.model.AnalogClockStyleId
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_MAX
+import com.example.ui.theme.AMBIENT_WIDGET_TEXT_OPACITY_MIN
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
@@ -218,6 +221,9 @@ class LauncherPreferencesRepository(
         val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
         val SHOW_WEATHER_CITY_NAME = booleanPreferencesKey("show_weather_city_name")
         val SHOW_WEATHER_TOP_SCRIM = booleanPreferencesKey("show_weather_top_scrim")
+        val USE_AMBIENT_WIDGET_TEXT = booleanPreferencesKey("use_ambient_widget_text")
+        val AMBIENT_WIDGET_TEXT_OPACITY = floatPreferencesKey("ambient_widget_text_opacity")
+        val USE_AMBIENT_ORB_SMOKE = booleanPreferencesKey("use_ambient_orb_smoke")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val APP_BUBBLE_NOTIFICATION_BOX_ENABLED = booleanPreferencesKey("app_bubble_notification_box_enabled")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
@@ -308,13 +314,13 @@ class LauncherPreferencesRepository(
 
         val headerWidgets = prefs[Keys.HEADER_WIDGETS_JSON]?.let { json ->
             runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty().map { rawSlot ->
+        }.orEmpty().mapNotNull { rawSlot ->
             normalizeWidgetSlot(rawSlot, pages)
         }
 
         val builtInStack = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { json ->
             runCatching { stackedPageListAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty().map { rawPage ->
+        }.orEmpty().mapNotNull { rawPage ->
             normalizeStackedPage(rawPage, pages)
         }
 
@@ -338,11 +344,10 @@ class LauncherPreferencesRepository(
         )
 
         val rawClockStyle = prefs[Keys.CLOCK_STYLE_ID]
-        val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
         val clockStyle = ClockStyleId.resolveActiveStyleId(rawClockStyle)
         val clockTimeColorMode = ClockTimeColorMode.normalize(prefs[Keys.CLOCK_TIME_COLOR_MODE])
         val clockOverlapLayout = ClockOverlapLayout.normalize(prefs[Keys.CLOCK_OVERLAP_LAYOUT])
-        val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
+        val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: false
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
             ?.takeIf { it in WidgetAppearanceMode.allModes }
         val widgetAppearanceMode = storedWidgetAppearanceMode ?: when {
@@ -484,6 +489,11 @@ class LauncherPreferencesRepository(
                 ?: WeatherWidgetBackgroundMode.GLASS,
             showWeatherCityName = prefs[Keys.SHOW_WEATHER_CITY_NAME] ?: false,
             showWeatherTopScrim = prefs[Keys.SHOW_WEATHER_TOP_SCRIM] ?: true,
+            useAmbientWidgetText = prefs[Keys.USE_AMBIENT_WIDGET_TEXT] ?: false,
+            ambientWidgetTextOpacity = (
+                prefs[Keys.AMBIENT_WIDGET_TEXT_OPACITY] ?: AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT
+                ).coerceIn(AMBIENT_WIDGET_TEXT_OPACITY_MIN, AMBIENT_WIDGET_TEXT_OPACITY_MAX),
+            useAmbientOrbSmoke = prefs[Keys.USE_AMBIENT_ORB_SMOKE] ?: false,
             useFahrenheit = true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             appBubbleNotificationBoxEnabled = prefs[Keys.APP_BUBBLE_NOTIFICATION_BOX_ENABLED] ?: true,
@@ -771,7 +781,7 @@ class LauncherPreferencesRepository(
             if (secondaryKey != null) prefs[Keys.SECONDARY_BUTTON_KEY] = secondaryKey
             prefs[Keys.SHOW_BUILTIN_CLOCK] = true
             prefs[Keys.SHOW_BUILTIN_WEATHER] = true
-            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_SOFT
+            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_OVERLAP
             prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.DEFAULT
             prefs[Keys.SHOW_CLOCK_ALARM] = true
             prefs[Keys.SHOW_CLOCK_BATTERY] = true
@@ -787,6 +797,9 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
+            prefs[Keys.USE_AMBIENT_WIDGET_TEXT] = false
+            prefs[Keys.AMBIENT_WIDGET_TEXT_OPACITY] = AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT
+            prefs[Keys.USE_AMBIENT_ORB_SMOKE] = false
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -884,6 +897,9 @@ class LauncherPreferencesRepository(
             weatherFourDayBackgroundMode = current.weatherFourDayBackgroundMode,
             showWeatherCityName = current.showWeatherCityName,
             showWeatherTopScrim = current.showWeatherTopScrim,
+            useAmbientWidgetText = current.useAmbientWidgetText,
+            ambientWidgetTextOpacity = current.ambientWidgetTextOpacity,
+            useAmbientOrbSmoke = current.useAmbientOrbSmoke,
             useFahrenheit = current.useFahrenheit,
             notificationsEnabled = current.notificationsEnabled,
             appBubbleNotificationBoxEnabled = current.appBubbleNotificationBoxEnabled,
@@ -956,10 +972,10 @@ class LauncherPreferencesRepository(
                 normalizeFolder(folder, normalizedPages)
             }
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(normalizedImportedFolders)
-            val normalizedHeaderWidgets = parsed.headerWidgets.map { rawSlot ->
+            val normalizedHeaderWidgets = parsed.headerWidgets.mapNotNull { rawSlot ->
                 normalizeWidgetSlot(rawSlot, normalizedPages)
             }
-            val normalizedBuiltInStack = parsed.builtInHeaderStackedPages.map { rawPage ->
+            val normalizedBuiltInStack = parsed.builtInHeaderStackedPages.mapNotNull { rawPage ->
                 normalizeStackedPage(rawPage, normalizedPages)
             }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
@@ -967,7 +983,6 @@ class LauncherPreferencesRepository(
             prefs[Keys.BUILTIN_HEADER_STACKABLE] = parsed.builtInHeaderStackable
             prefs[Keys.SHOW_BUILTIN_CLOCK] = parsed.showBuiltInClock
             prefs[Keys.SHOW_BUILTIN_WEATHER] = parsed.showBuiltInWeather
-            val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
             prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(parsed.clockStyleId)
             prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.normalize(parsed.clockTimeColorMode)
             prefs[Keys.CLOCK_OVERLAP_LAYOUT] = ClockOverlapLayout.normalize(parsed.clockOverlapLayout)
@@ -1059,7 +1074,7 @@ class LauncherPreferencesRepository(
             val importedWidgetMode = parsed.widgetAppearanceMode
                 .takeIf { it in WidgetAppearanceMode.allModes }
                 ?: when {
-                    parsed.clockDarkTranslucent || importedLegacyGhost -> WidgetAppearanceMode.TRANSLUCENT_GLASS
+                    parsed.clockDarkTranslucent -> WidgetAppearanceMode.TRANSLUCENT_GLASS
                     parsed.clockWidgetColorArgb != null -> WidgetAppearanceMode.CUSTOM_TINT
                     else -> WidgetAppearanceMode.FOLLOW_THEME
                 }
@@ -1077,6 +1092,10 @@ class LauncherPreferencesRepository(
                 ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.SHOW_WEATHER_CITY_NAME] = parsed.showWeatherCityName
             prefs[Keys.SHOW_WEATHER_TOP_SCRIM] = parsed.showWeatherTopScrim
+            prefs[Keys.USE_AMBIENT_WIDGET_TEXT] = parsed.useAmbientWidgetText
+            prefs[Keys.AMBIENT_WIDGET_TEXT_OPACITY] = parsed.ambientWidgetTextOpacity
+                .coerceIn(AMBIENT_WIDGET_TEXT_OPACITY_MIN, AMBIENT_WIDGET_TEXT_OPACITY_MAX)
+            prefs[Keys.USE_AMBIENT_ORB_SMOKE] = parsed.useAmbientOrbSmoke
             prefs[Keys.OBSIDIAN_ACCENT_COLOR_ARGB] = parsed.obsidianAccentColorArgb
             prefs[Keys.OBSIDIAN_SURFACE_MODE] = ObsidianWidgetDefaults.normalizeSurfaceMode(parsed.obsidianSurfaceMode).name
             prefs[Keys.OBSIDIAN_CUSTOM_DARKNESS_ALPHA] = parsed.obsidianCustomDarknessAlpha.coerceIn(0f, 1f)
@@ -1381,6 +1400,25 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setUseAmbientWidgetText(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.USE_AMBIENT_WIDGET_TEXT] = enabled
+        }
+    }
+
+    suspend fun setAmbientWidgetTextOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(AMBIENT_WIDGET_TEXT_OPACITY_MIN, AMBIENT_WIDGET_TEXT_OPACITY_MAX)
+        context.launcherDataStore.edit {
+            it[Keys.AMBIENT_WIDGET_TEXT_OPACITY] = clamped
+        }
+    }
+
+    suspend fun setUseAmbientOrbSmoke(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.USE_AMBIENT_ORB_SMOKE] = enabled
+        }
+    }
+
     suspend fun setObsidianAccentColorArgb(argb: Long) {
         context.launcherDataStore.edit {
             it[Keys.OBSIDIAN_ACCENT_COLOR_ARGB] = argb or 0xFF000000L
@@ -1440,6 +1478,7 @@ class LauncherPreferencesRepository(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        obsidianCalendarViewMode: String? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1484,6 +1523,9 @@ class LauncherPreferencesRepository(
             obsidianEnabledModules = obsidianEnabledModules?.let {
                 ObsidianWidgetDefaults.normalizeModuleNames(it)
             } ?: page.obsidianEnabledModules,
+            obsidianCalendarViewMode = obsidianCalendarViewMode?.let {
+                ObsidianWidgetDefaults.normalizeCalendarViewMode(it).name
+            } ?: page.obsidianCalendarViewMode,
         )
     }
 
@@ -1506,6 +1548,7 @@ class LauncherPreferencesRepository(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        obsidianCalendarViewMode: String? = null,
     ): WidgetSlotConfig {
         val migratedSlot = slot.migrateLegacyWeatherWidget()
         val pages = migratedSlot.resolvedPages()
@@ -1534,6 +1577,7 @@ class LauncherPreferencesRepository(
                     analogClockColorMode = analogClockColorMode,
                     analogClockShowSecondHand = analogClockShowSecondHand,
                     obsidianEnabledModules = obsidianEnabledModules,
+                    obsidianCalendarViewMode = obsidianCalendarViewMode,
                 )
             } else {
                 p
@@ -1561,6 +1605,7 @@ class LauncherPreferencesRepository(
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
             obsidianEnabledModules = head.obsidianEnabledModules,
+            obsidianCalendarViewMode = head.obsidianCalendarViewMode,
             customHeightDp = if (
                 weatherFocusForecastMode != null ||
                 weatherFocusShowFooter != null ||
@@ -1618,6 +1663,7 @@ class LauncherPreferencesRepository(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        obsidianCalendarViewMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1643,6 +1689,7 @@ class LauncherPreferencesRepository(
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
                         obsidianEnabledModules = obsidianEnabledModules,
+                        obsidianCalendarViewMode = obsidianCalendarViewMode,
                     )
                 } else {
                     slot
@@ -1670,6 +1717,7 @@ class LauncherPreferencesRepository(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        obsidianCalendarViewMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1694,6 +1742,7 @@ class LauncherPreferencesRepository(
                         analogClockColorMode = analogClockColorMode,
                         analogClockShowSecondHand = analogClockShowSecondHand,
                         obsidianEnabledModules = obsidianEnabledModules,
+                        obsidianCalendarViewMode = obsidianCalendarViewMode,
                     )
                 } else {
                     page
@@ -1722,6 +1771,7 @@ class LauncherPreferencesRepository(
         analogClockColorMode: String? = null,
         analogClockShowSecondHand: Boolean? = null,
         obsidianEnabledModules: List<String>? = null,
+        obsidianCalendarViewMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1749,6 +1799,7 @@ class LauncherPreferencesRepository(
                             analogClockColorMode = analogClockColorMode,
                             analogClockShowSecondHand = analogClockShowSecondHand,
                             obsidianEnabledModules = obsidianEnabledModules,
+                            obsidianCalendarViewMode = obsidianCalendarViewMode,
                         ),
                     )
                 } else {
@@ -3290,8 +3341,11 @@ class LauncherPreferencesRepository(
     private fun normalizeStackedPage(
         rawPage: StackedWidgetPage,
         validPages: List<HomePage>,
-    ): StackedWidgetPage {
+    ): StackedWidgetPage? {
         val page = rawPage.migrateLegacyWeatherWidget()
+        if (ClockStyleId.isRemovedOrUnknownStyleId(page.clockStyleId)) {
+            return null
+        }
         return page.copy(
             pageId = HomePageDefaults.resolvedPageId(page.pageId, validPages),
             clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
@@ -3306,11 +3360,40 @@ class LauncherPreferencesRepository(
     private fun normalizeWidgetSlot(
         rawSlot: WidgetSlotConfig,
         validPages: List<HomePage>,
-    ): WidgetSlotConfig {
+    ): WidgetSlotConfig? {
         val slot = rawSlot.migrateLegacyWeatherWidget()
         val resolvedSlotPageId = HomePageDefaults.resolvedPageId(slot.pageId, validPages)
-        val normalizedStack = slot.stackedItems.map { rawPage ->
-            normalizeStackedPage(rawPage, validPages).copy(pageId = resolvedSlotPageId)
+        val normalizedStack = slot.stackedItems.mapNotNull { rawPage ->
+            normalizeStackedPage(rawPage, validPages)?.copy(pageId = resolvedSlotPageId)
+        }
+        if (ClockStyleId.isRemovedOrUnknownStyleId(slot.clockStyleId)) {
+            val replacement = normalizedStack.firstOrNull() ?: return null
+            return slot.copy(
+                pageId = resolvedSlotPageId,
+                type = replacement.type,
+                builtInId = replacement.builtInId,
+                appWidgetId = replacement.appWidgetId,
+                label = replacement.label,
+                minHeightDp = replacement.minHeightDp,
+                clockStyleId = replacement.clockStyleId,
+                backgroundMode = replacement.backgroundMode,
+                glassOpacity = replacement.glassOpacity,
+                primaryFontFamily = replacement.primaryFontFamily,
+                secondaryFontFamily = replacement.secondaryFontFamily,
+                textAlignment = replacement.textAlignment,
+                fontScale = replacement.fontScale,
+                clockTimeColorMode = replacement.clockTimeColorMode,
+                clockOverlapLayout = replacement.clockOverlapLayout,
+                weatherFocusForecastMode = replacement.weatherFocusForecastMode,
+                weatherFocusShowUvPrecip = replacement.weatherFocusShowUvPrecip,
+                weatherFocusShowFooter = replacement.weatherFocusShowFooter,
+                analogClockStyle = replacement.analogClockStyle,
+                analogClockColorMode = replacement.analogClockColorMode,
+                analogClockShowSecondHand = replacement.analogClockShowSecondHand,
+                obsidianEnabledModules = replacement.obsidianEnabledModules,
+                obsidianCalendarViewMode = replacement.obsidianCalendarViewMode,
+                stackedItems = normalizedStack,
+            )
         }
         return slot.copy(
             pageId = resolvedSlotPageId,
@@ -3384,7 +3467,7 @@ class LauncherPreferencesRepository(
 
         prefs[Keys.HEADER_WIDGETS_JSON]?.let { rawJson ->
             runCatching { widgetListAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
-                val normalized = parsed.map { normalizeWidgetSlot(it, normalizedPages) }
+                val normalized = parsed.mapNotNull { normalizeWidgetSlot(it, normalizedPages) }
                 val encoded = widgetListAdapter.toJson(normalized)
                 if (encoded != rawJson) prefs[Keys.HEADER_WIDGETS_JSON] = encoded
             }
@@ -3392,7 +3475,7 @@ class LauncherPreferencesRepository(
 
         prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { rawJson ->
             runCatching { stackedPageListAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
-                val normalized = parsed.map { normalizeStackedPage(it, normalizedPages) }
+                val normalized = parsed.mapNotNull { normalizeStackedPage(it, normalizedPages) }
                 val encoded = stackedPageListAdapter.toJson(normalized)
                 if (encoded != rawJson) prefs[Keys.BUILTIN_HEADER_STACK_JSON] = encoded
             }
@@ -3458,7 +3541,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_WIDGETS_JSON]?.let { rawJson ->
                 val currentWidgets = runCatching { widgetListAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
                 val nextWidgets = currentWidgets.mapNotNull { slot ->
-                    val normalizedSlot = normalizeWidgetSlot(slot, currentPages)
+                    val normalizedSlot = normalizeWidgetSlot(slot, currentPages) ?: return@mapNotNull null
                     if (normalizedSlot.pageId == pageId) {
                         removedHeaderWidgetIds.add(normalizedSlot.id)
                         normalizedSlot.resolvedPages().forEach { page ->
@@ -3477,7 +3560,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { rawJson ->
                 val currentStack = runCatching { stackedPageListAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
                 val nextStack = currentStack.mapNotNull { rawPage ->
-                    val page = normalizeStackedPage(rawPage, currentPages)
+                    val page = normalizeStackedPage(rawPage, currentPages) ?: return@mapNotNull null
                     if (page.pageId == pageId) {
                         if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
                             removedAppWidgetIds.add(page.appWidgetId)

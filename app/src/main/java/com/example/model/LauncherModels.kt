@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianFontMode
 import com.example.data.model.ObsidianGlobalStyle
 import com.example.data.model.ObsidianModuleType
@@ -202,6 +203,7 @@ data class StackedWidgetPage(
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
     val obsidianEnabledModules: List<String>? = null,
+    val obsidianCalendarViewMode: String? = null,
 ) {
     /**
      * Migrates legacy redundant weather widgets (`current_three_day_weather` and
@@ -255,6 +257,7 @@ data class WidgetSlotConfig(
     val analogClockColorMode: String? = null,
     val analogClockShowSecondHand: Boolean? = null,
     val obsidianEnabledModules: List<String>? = null,
+    val obsidianCalendarViewMode: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -408,6 +411,7 @@ data class WidgetSlotConfig(
         analogClockColorMode = analogClockColorMode,
         analogClockShowSecondHand = analogClockShowSecondHand,
         obsidianEnabledModules = obsidianEnabledModules,
+        obsidianCalendarViewMode = obsidianCalendarViewMode,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -504,6 +508,7 @@ data class WidgetSlotConfig(
             analogClockColorMode = head.analogClockColorMode,
             analogClockShowSecondHand = head.analogClockShowSecondHand,
             obsidianEnabledModules = head.obsidianEnabledModules,
+            obsidianCalendarViewMode = head.obsidianCalendarViewMode,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -593,6 +598,10 @@ object ObsidianWidgetDefaults {
     fun normalizeModuleNames(raw: List<String>?): List<String> =
         normalizeModules(raw).map { it.name }
 
+    fun normalizeCalendarViewMode(raw: String?): ObsidianCalendarViewMode =
+        ObsidianCalendarViewMode.entries.firstOrNull { it.name == raw }
+            ?: ObsidianCalendarViewMode.WEEK
+
     fun estimateHeightDp(modules: List<ObsidianModuleType>): Int {
         val unique = modules.distinct().ifEmpty { ObsidianModuleType.entries }
         val moduleSum = unique.sumOf { module ->
@@ -658,16 +667,12 @@ object ClockStyleId {
     const val ANALOG_FORECAST_CARD = "analog_forecast_card"
     const val FLIP_FORECAST_CARD = "flip_forecast_card"
     const val CONVEX_FLIP_GLASS_CARD = "convex_flip_glass_card"
-    const val STACKED_SOFT = "stacked_soft"
     const val STACKED_OVERLAP = "stacked_overlap"
-    const val CURSIVE = "cursive"
-    const val BOLD_BLOCK = "bold_block"
     const val HANDWRITTEN = "handwritten"
     const val MINIMAL = "minimal"
 
     // Legacy / removed IDs retained for seamless migration
     const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
-    const val LEGACY_GHOST_BLOCK = "ghost_block"
     const val LEGACY_EDITORIAL_CARD = "editorial_card"
     const val LEGACY_SPLIT_CAPSULE = "split_capsule"
     const val DIGITAL_FORECAST_CARD = "digital_forecast_card"
@@ -679,26 +684,24 @@ object ClockStyleId {
         ANALOG_FORECAST_CARD,
         FLIP_FORECAST_CARD,
         CONVEX_FLIP_GLASS_CARD,
-        STACKED_SOFT,
         STACKED_OVERLAP,
-        CURSIVE,
-        BOLD_BLOCK,
         HANDWRITTEN,
         MINIMAL,
     )
 
+    fun isRemovedOrUnknownStyleId(rawId: String?): Boolean =
+        rawId != null && rawId != COMPACT_FLIP_GLASS_CARD && rawId !in allIds
+
     fun resolveActiveStyleId(rawId: String?): String = when {
-        rawId == LEGACY_GHOST_BLOCK -> BOLD_BLOCK
         rawId == COMPACT_FLIP_GLASS_CARD -> FLIP_FORECAST_CARD
         rawId != null && rawId in allIds -> rawId
-        else -> STACKED_SOFT
+        else -> STACKED_OVERLAP
     }
 
     fun normalizeOptionalStyleId(rawId: String?): String? = when (rawId) {
         null -> null
-        LEGACY_GHOST_BLOCK -> BOLD_BLOCK
         COMPACT_FLIP_GLASS_CARD -> FLIP_FORECAST_CARD
-        else -> rawId.takeIf { it in allIds } ?: STACKED_SOFT
+        else -> rawId.takeIf { it in allIds }
     }
 }
 
@@ -1601,7 +1604,7 @@ data class LauncherPreferences(
     val builtInHeaderStackable: Boolean = true,
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
-    val clockStyleId: String = ClockStyleId.STACKED_SOFT,
+    val clockStyleId: String = ClockStyleId.STACKED_OVERLAP,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     val showClockAlarm: Boolean = true,
@@ -1736,6 +1739,9 @@ data class LauncherPreferences(
     val obsidianSurfaceMode: String = ObsidianSurfaceMode.CUSTOM_DARKNESS.name,
     val obsidianCustomDarknessAlpha: Float = ObsidianWidgetDefaults.DEFAULT_CUSTOM_DARKNESS_ALPHA,
     val obsidianFontMode: String = ObsidianFontMode.THEME.name,
+    val useAmbientWidgetText: Boolean = false,
+    val ambientWidgetTextOpacity: Float = 0.85f,
+    val useAmbientOrbSmoke: Boolean = false,
 ) {
     fun toObsidianGlobalStyle(): ObsidianGlobalStyle = ObsidianGlobalStyle(
         accentColor = Color(obsidianAccentColorArgb.toInt()).copy(alpha = 1f),
@@ -1770,7 +1776,7 @@ data class LauncherBackupSnapshot(
     val builtInHeaderStackable: Boolean = true,
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
-    val clockStyleId: String = ClockStyleId.STACKED_SOFT,
+    val clockStyleId: String = ClockStyleId.STACKED_OVERLAP,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     val showClockAlarm: Boolean = true,
@@ -1897,6 +1903,9 @@ data class LauncherBackupSnapshot(
     val obsidianSurfaceMode: String = ObsidianSurfaceMode.CUSTOM_DARKNESS.name,
     val obsidianCustomDarknessAlpha: Float = ObsidianWidgetDefaults.DEFAULT_CUSTOM_DARKNESS_ALPHA,
     val obsidianFontMode: String = ObsidianFontMode.THEME.name,
+    val useAmbientWidgetText: Boolean = false,
+    val ambientWidgetTextOpacity: Float = 0.85f,
+    val useAmbientOrbSmoke: Boolean = false,
 )
 
 @Immutable
@@ -1995,7 +2004,7 @@ data class PendingClockWidgetInsert(
     val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val offsetXdp: Float = 0f,
     val offsetYdp: Float = 0f,
-    val snapshotClockStyleId: String = ClockStyleId.STACKED_SOFT,
+    val snapshotClockStyleId: String = ClockStyleId.STACKED_OVERLAP,
     val snapshotShowClockAlarm: Boolean = true,
     val snapshotShowClockBattery: Boolean = true,
     val snapshotShowBuiltInWeather: Boolean = true,

@@ -288,6 +288,9 @@ internal fun readAdaptiveContrastState(
 
 val LocalGlobalFontFamily = compositionLocalOf<FontFamily> { GoogleSansFontFamily }
 val LocalGlobalFontScale = compositionLocalOf { GLOBAL_FONT_SCALE_DEFAULT }
+val LocalAmbientWidgetTextEnabled = compositionLocalOf { false }
+val LocalAmbientWidgetTextOpacity = compositionLocalOf { AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT }
+val LocalAmbientOrbSmokeEnabled = compositionLocalOf { false }
 
 @Composable
 fun MyApplicationTheme(
@@ -296,6 +299,9 @@ fun MyApplicationTheme(
     adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
+    useAmbientWidgetText: Boolean = false,
+    ambientWidgetTextOpacity: Float = AMBIENT_WIDGET_TEXT_OPACITY_DEFAULT,
+    useAmbientOrbSmoke: Boolean = false,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
     wallpaperSamplerOverride: WallpaperLuminanceSampler? = null,
@@ -587,6 +593,11 @@ fun MyApplicationTheme(
         )
     }
 
+    val clampedAmbientWidgetTextOpacity = ambientWidgetTextOpacity.coerceIn(
+        AMBIENT_WIDGET_TEXT_OPACITY_MIN,
+        AMBIENT_WIDGET_TEXT_OPACITY_MAX,
+    )
+
     CompositionLocalProvider(
         LocalVeilAccent provides activeAccent,
         LocalWallpaperTint provides wallpaperTint,
@@ -597,6 +608,9 @@ fun MyApplicationTheme(
         LocalSurfaceStyle provides surfaceStyle,
         LocalGlobalFontFamily provides resolvedGlobalFontFamily,
         LocalGlobalFontScale provides clampedGlobalFontScale,
+        LocalAmbientWidgetTextEnabled provides useAmbientWidgetText,
+        LocalAmbientWidgetTextOpacity provides clampedAmbientWidgetTextOpacity,
+        LocalAmbientOrbSmokeEnabled provides useAmbientOrbSmoke,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

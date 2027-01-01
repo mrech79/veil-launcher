@@ -346,10 +346,7 @@ private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = wh
         ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
         ClockStyleId.FLIP_FORECAST_CARD -> stringResource(R.string.clock_style_flip_forecast)
         ClockStyleId.CONVEX_FLIP_GLASS_CARD -> stringResource(R.string.clock_style_convex_flip_glass)
-        ClockStyleId.STACKED_SOFT -> stringResource(R.string.clock_style_stacked_soft)
         ClockStyleId.STACKED_OVERLAP -> stringResource(R.string.clock_style_stacked_overlap)
-        ClockStyleId.CURSIVE -> stringResource(R.string.clock_style_cursive)
-        ClockStyleId.BOLD_BLOCK -> stringResource(R.string.clock_style_bold_block)
         ClockStyleId.HANDWRITTEN -> stringResource(R.string.clock_style_handwritten)
         else -> stringResource(R.string.clock_style_minimal)
     }

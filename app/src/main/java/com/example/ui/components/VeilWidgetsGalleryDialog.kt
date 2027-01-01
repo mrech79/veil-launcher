@@ -222,28 +222,10 @@ fun VeilWidgetsGalleryDialog(
                 titleRes = R.string.widget_builtin_analog_clock,
             ),
             VeilGalleryWidgetItem(
-                key = "clock_${ClockStyleId.STACKED_SOFT}",
-                builtInId = BuiltInWidgetId.CLOCK_WEATHER,
-                clockStyleId = ClockStyleId.STACKED_SOFT,
-                titleRes = R.string.clock_style_stacked_soft,
-            ),
-            VeilGalleryWidgetItem(
                 key = "clock_${ClockStyleId.STACKED_OVERLAP}",
                 builtInId = BuiltInWidgetId.CLOCK_WEATHER,
                 clockStyleId = ClockStyleId.STACKED_OVERLAP,
                 titleRes = R.string.clock_style_stacked_overlap,
-            ),
-            VeilGalleryWidgetItem(
-                key = "clock_${ClockStyleId.CURSIVE}",
-                builtInId = BuiltInWidgetId.CLOCK_WEATHER,
-                clockStyleId = ClockStyleId.CURSIVE,
-                titleRes = R.string.clock_style_cursive,
-            ),
-            VeilGalleryWidgetItem(
-                key = "clock_${ClockStyleId.BOLD_BLOCK}",
-                builtInId = BuiltInWidgetId.CLOCK_WEATHER,
-                clockStyleId = ClockStyleId.BOLD_BLOCK,
-                titleRes = R.string.clock_style_bold_block,
             ),
             VeilGalleryWidgetItem(
                 key = "clock_${ClockStyleId.HANDWRITTEN}",
@@ -601,7 +583,7 @@ fun VeilWidgetsGalleryDialog(
                                     ) {
                                         VeilWidgetLivePreviewContent(
                                             builtInId = item.builtInId,
-                                            clockStyleId = item.clockStyleId ?: ClockStyleId.STACKED_SOFT,
+                                            clockStyleId = item.clockStyleId ?: ClockStyleId.STACKED_OVERLAP,
                                             previewData = previewData,
                                             previewWeather = previewWeather,
                                             backgroundMode = if (item.builtInId == BuiltInWidgetId.ANALOG_CLOCK) {

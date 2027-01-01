@@ -127,6 +127,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.R
 import com.example.data.CalendarEventsRepository
+import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianFontMode
 import com.example.data.model.ObsidianGlobalStyle
 import com.example.data.model.ObsidianModuleType
@@ -137,13 +138,17 @@ import com.example.model.WeatherState
 import com.example.ui.components.formatCompactDegree
 import com.example.ui.components.resolveNextFourForecastDays
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalAmbientWidgetTextEnabled
+import com.example.ui.theme.LocalAmbientWidgetTextOpacity
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.ObsidianTokens
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveAmbientWidgetInkSet
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -157,14 +162,6 @@ private const val OBSIDIAN_CALENDAR_MONTH_HEIGHT_DP = 320f
 private const val OBSIDIAN_MODULE_DIVIDER_GAP_DP = 28f
 private const val OBSIDIAN_MIN_SCALE = 0.50f
 private const val OBSIDIAN_MAX_SCALE = 2.00f
-
-/**
- * Display span for the [ObsidianWidget] calendar module.
- */
-enum class ObsidianCalendarViewMode {
-    WEEK,
-    MONTH,
-}
 
 @Immutable
 private data class ObsidianResolvedPalette(
@@ -264,6 +261,7 @@ fun ObsidianWidget(
     onOpenAlarm: (() -> Unit)? = null,
     onModulesReordered: ((List<ObsidianModuleType>) -> Unit)? = null,
     onModuleReorderActiveChange: ((Boolean) -> Unit)? = null,
+    onCalendarViewModeChange: ((ObsidianCalendarViewMode) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val activeModules = remember(instanceConfig.enabledModules) {
@@ -300,9 +298,7 @@ fun ObsidianWidget(
         }
     }
 
-    var calendarViewMode by remember(instanceConfig.id) {
-        mutableStateOf(ObsidianCalendarViewMode.WEEK)
-    }
+    val calendarViewMode = instanceConfig.calendarViewMode
 
     val palette = rememberObsidianPalette(globalStyle = globalStyle)
     val globalFontFamily = LocalGlobalFontFamily.current
@@ -639,7 +635,11 @@ fun ObsidianWidget(
 
                                     ObsidianModuleType.CALENDAR -> ObsidianCalendarModule(
                                         viewMode = calendarViewMode,
-                                        onViewModeChange = { calendarViewMode = it },
+                                        onViewModeChange = { nextMode ->
+                                            if (nextMode != calendarViewMode) {
+                                                onCalendarViewModeChange?.invoke(nextMode)
+                                            }
+                                        },
                                         selectedDateMillis = selectedDateMillis,
                                         eventCountsByDateKey = eventCountsByDateKey,
                                         enableCalendarProviderSync = enableCalendarProviderSync,
@@ -868,28 +868,62 @@ private fun computeObsidianSlotTops(
 @Composable
 private fun rememberObsidianPalette(globalStyle: ObsidianGlobalStyle): ObsidianResolvedPalette {
     val veilTheme = LocalVeilTheme.current
+    val veilAccent = LocalVeilAccent.current
     val wallpaperPrimary = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptive = LocalAdaptiveContrast.current
+    val ambientTextEnabled = LocalAmbientWidgetTextEnabled.current
+    val ambientTextOpacity = LocalAmbientWidgetTextOpacity.current
     val isNightOverride = adaptive.isOverrideActive
     val accent = globalStyle.accentColor
 
-    return remember(globalStyle, veilTheme, wallpaperPrimary, wallpaperTint, isNightOverride, accent) {
+    return remember(
+        globalStyle,
+        veilTheme,
+        veilAccent,
+        wallpaperPrimary,
+        wallpaperTint,
+        adaptive,
+        ambientTextEnabled,
+        ambientTextOpacity,
+        isNightOverride,
+        accent,
+    ) {
         when (globalStyle.surfaceMode) {
             ObsidianSurfaceMode.CUSTOM_DARKNESS -> {
                 val darknessAlpha = globalStyle.customDarknessAlpha.coerceIn(0f, 1f)
                 val cardColor = ObsidianTokens.CardBase.copy(alpha = darknessAlpha)
                 val troughColor = ObsidianTokens.RecessedTrough.copy(alpha = darknessAlpha)
                 val raisedColor = ObsidianTokens.RaisedControl.copy(alpha = darknessAlpha)
-                val primaryInk = if (isNightOverride) Color.White else Color(0xFFF3F6F9)
+                val ambientInk = if (ambientTextEnabled) {
+                    val effectiveBgLuma = if (darknessAlpha < 0.45f) {
+                        adaptive.wallpaperLuminance
+                    } else {
+                        0.12f
+                    }
+                    resolveAmbientWidgetInkSet(
+                        backgroundLuminance = effectiveBgLuma,
+                        wallpaperPrimaryColor = wallpaperPrimary,
+                        wallpaperTintColor = wallpaperTint,
+                        veilAccentColor = veilAccent,
+                        adaptive = adaptive,
+                        opacity = ambientTextOpacity,
+                    )
+                } else {
+                    null
+                }
+                val primaryInk = ambientInk?.primaryColor
+                    ?: if (isNightOverride) Color.White else Color(0xFFF3F6F9)
                 ObsidianResolvedPalette(
                     cardColor = cardColor,
                     troughColor = troughColor,
                     raisedColor = raisedColor,
                     accentColor = accent,
                     primaryInk = primaryInk,
-                    secondaryInk = primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
-                    mutedInk = primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
+                    secondaryInk = ambientInk?.secondaryColor
+                        ?: primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
+                    mutedInk = ambientInk?.mutedColor
+                        ?: primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
                     highlightShadow = Color.White.copy(alpha = 0.055f * darknessAlpha.coerceAtLeast(0.30f)),
                     ambientShadow = Color.Black.copy(alpha = 0.78f * darknessAlpha.coerceAtLeast(0.35f)),
                     borderHighlight = Color.White.copy(alpha = 0.075f),
@@ -930,7 +964,24 @@ private fun rememberObsidianPalette(globalStyle: ObsidianGlobalStyle): ObsidianR
                     lerp(cardOpaque, Color.White, 0.06f)
                 }
                 val raisedColor = raisedOpaque.copy(alpha = surfaceAlpha)
-                val primaryInk = when {
+                val ambientInk = if (ambientTextEnabled) {
+                    val effectiveBgLuma = if (isLightAmbient) {
+                        maxOf(cardOpaque.luminance(), 0.78f)
+                    } else {
+                        minOf(cardOpaque.luminance(), 0.22f)
+                    }
+                    resolveAmbientWidgetInkSet(
+                        backgroundLuminance = effectiveBgLuma,
+                        wallpaperPrimaryColor = wallpaperPrimary,
+                        wallpaperTintColor = wallpaperTint,
+                        veilAccentColor = veilAccent,
+                        adaptive = adaptive,
+                        opacity = ambientTextOpacity,
+                    )
+                } else {
+                    null
+                }
+                val primaryInk = ambientInk?.primaryColor ?: when {
                     isNightOverride -> Color.White
                     isLightAmbient -> Color(veilTheme.onSurfaceArgb.toInt()).takeIf { it.luminance() < 0.45f }
                         ?: Color(0xFF14181F)
@@ -943,8 +994,10 @@ private fun rememberObsidianPalette(globalStyle: ObsidianGlobalStyle): ObsidianR
                     raisedColor = raisedColor,
                     accentColor = accent,
                     primaryInk = primaryInk,
-                    secondaryInk = primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
-                    mutedInk = primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
+                    secondaryInk = ambientInk?.secondaryColor
+                        ?: primaryInk.copy(alpha = if (isNightOverride) 0.90f else 0.72f),
+                    mutedInk = ambientInk?.mutedColor
+                        ?: primaryInk.copy(alpha = if (isNightOverride) 0.74f else 0.48f),
                     highlightShadow = if (isLightAmbient) {
                         Color.White.copy(alpha = 0.56f)
                     } else {
