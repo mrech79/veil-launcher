@@ -331,7 +331,31 @@
     <string name="home_menu_add_app">Add app</string>
     <string name="home_menu_add_folder">Add folder</string>
     <string name="home_menu_wallpaper_style">Wallpaper, Styles &amp; Themes</string>
+    <string name="home_menu_manage_pages">Manage pages</string>
     <string name="home_menu_veil_settings">Veil settings</string>
+
+    <string name="manage_pages_title">Manage Pages</string>
+    <string name="manage_pages_subtitle">Create or remove blank homescreens and pick your default landing page.</string>
+    <string name="manage_pages_counter">%1$d/%2$d</string>
+    <string name="manage_pages_counter_max">%1$d/%2$d max</string>
+    <string name="manage_pages_add">Add Page</string>
+    <string name="manage_pages_default_badge">Default home</string>
+    <string name="manage_pages_set_default_cd">Set %1$s as default home page</string>
+    <string name="manage_pages_delete_cd">Delete %1$s</string>
+    <string name="manage_pages_empty_summary">Blank page</string>
+    <string name="manage_pages_widgets_one">1 widget</string>
+    <string name="manage_pages_widgets_many">%1$d widgets</string>
+    <string name="manage_pages_folders_one">1 folder</string>
+    <string name="manage_pages_folders_many">%1$d folders</string>
+    <string name="manage_pages_apps_one">1 shortcut</string>
+    <string name="manage_pages_apps_many">%1$d shortcuts</string>
+    <string name="manage_pages_delete_confirm_title">Delete %1$s?</string>
+    <string name="manage_pages_delete_confirm_body_widgets">This page holds %1$s. Deleting it will permanently remove its widgets and placed items.</string>
+    <string name="manage_pages_delete_confirm_action">Delete</string>
+    <string name="manage_pages_close">Done</string>
+    <string name="settings_manage_pages_title">Manage Pages</string>
+    <string name="settings_manage_pages_summary">%1$d/%2$d active pages</string>
+    <string name="settings_manage_pages_summary_max">%1$d/%2$d max</string>
 
     <string name="action_remove_from_home">Remove from Home</string>
     <string name="folder_action_delete_folder">Delete folder</string>

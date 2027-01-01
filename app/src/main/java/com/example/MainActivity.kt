@@ -175,6 +175,8 @@ class MainActivity : ComponentActivity() {
     private var wasPaused: Boolean = false
     private var lastResumedElapsedMs: Long = 0L
     private var homeResumeTick by mutableIntStateOf(0)
+    private var homeReturnToDefaultPageTick by mutableIntStateOf(0)
+    private var isOnDefaultHomePage: Boolean = true
     private var adaptiveContrastRefreshTick by mutableIntStateOf(0)
     private var hasOverlayPermission by mutableStateOf(false)
     private var pendingOverlayPermissionReturn: Boolean = false
@@ -444,12 +446,17 @@ class MainActivity : ComponentActivity() {
                 showAccessibilityScreenshotDialog ||
                 showWakeUpAlarmPermissionDialog
             val elapsedSinceResume = SystemClock.elapsedRealtime() - lastResumedElapsedMs
-            if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L) {
+            if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L && isOnDefaultHomePage) {
                 viewModel.openDrawer()
             } else if (hasOpenOverlay) {
                 // Single idempotent dismissal: dismissAllEvents clears local modal targets
                 // and dispatches viewModel.goToHomeScreen() once without re-triggering exit.
                 menuDismissController.dismissAll()
+                if (!isOnDefaultHomePage) {
+                    homeReturnToDefaultPageTick++
+                }
+            } else if (!isOnDefaultHomePage || wasPaused) {
+                homeReturnToDefaultPageTick++
             }
             wasPaused = false
         }
@@ -1383,6 +1390,11 @@ class MainActivity : ComponentActivity() {
             onAbsorbFolderToRadialFan = viewModel::absorbFolderIntoRadialFan,
             onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
             homeResumeSignal = homeResumeTick,
+            homePageResetSignal = homeReturnToDefaultPageTick,
+            onActivePageChanged = { _, isDefault -> isOnDefaultHomePage = isDefault },
+            onAddPage = { viewModel.addPage() },
+            onRemovePage = viewModel::removePage,
+            onSetDefaultPage = viewModel::setDefaultPage,
             isSystemEdgeOverlayActive = hasOverlayPermission,
             onOpenEdgePanel = viewModel::openEdgePanel,
             onCloseEdgePanel = viewModel::closeEdgePanel,
@@ -1652,6 +1664,9 @@ class MainActivity : ComponentActivity() {
             onToggleHealthMetric = viewModel::toggleHealthMetric,
             onSetHealthStepGoal = viewModel::setHealthStepGoal,
             onSetHealthCalorieGoal = viewModel::setHealthCalorieGoal,
+            onAddHomePage = { viewModel.addPage() },
+            onRemoveHomePage = viewModel::removePage,
+            onSetDefaultHomePage = viewModel::setDefaultPage,
             onExportBackup = onExportBackup,
             onImportBackup = onImportBackup,
         )

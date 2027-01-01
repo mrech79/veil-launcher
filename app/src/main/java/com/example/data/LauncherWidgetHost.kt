@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.view.ViewGroup
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,6 +48,7 @@ class LauncherWidgetHost(
     val appWidgetHost: AppWidgetHost = AppWidgetHost(context, HOST_ID)
     private val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
     private val packageManager: PackageManager = context.packageManager
+    private val hostViewCache = mutableMapOf<Int, AppWidgetHostView>()
 
     fun startListening() {
         runCatching { appWidgetHost.startListening() }
@@ -60,6 +62,9 @@ class LauncherWidgetHost(
 
     fun deleteAppWidgetId(appWidgetId: Int) {
         if (appWidgetId > 0) {
+            hostViewCache.remove(appWidgetId)?.let { cached ->
+                (cached.parent as? ViewGroup)?.removeView(cached)
+            }
             runCatching { appWidgetHost.deleteAppWidgetId(appWidgetId) }
         }
     }
@@ -97,6 +102,26 @@ class LauncherWidgetHost(
             if (optional) return false
         }
         return true
+    }
+
+    fun getOrCreateHostView(appWidgetId: Int, widthDp: Int, heightDp: Int): AppWidgetHostView? {
+        val info = getAppWidgetInfo(appWidgetId) ?: run {
+            hostViewCache.remove(appWidgetId)?.let { cached ->
+                (cached.parent as? ViewGroup)?.removeView(cached)
+            }
+            return null
+        }
+        val cached = hostViewCache[appWidgetId]
+        if (cached != null) {
+            cached.setAppWidget(appWidgetId, info)
+            cached.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            cached.setPadding(0, 0, 0, 0)
+            updateHostViewSize(cached, widthDp, heightDp)
+            return cached
+        }
+        return createHostView(appWidgetId, widthDp, heightDp)?.also { created ->
+            hostViewCache[appWidgetId] = created
+        }
     }
 
     fun createHostView(appWidgetId: Int, widthDp: Int, heightDp: Int): AppWidgetHostView? {

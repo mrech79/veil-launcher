@@ -96,9 +96,92 @@ data class UnreadPreview(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class HomePage(
+    val id: String,
+    val title: String,
+    val isDefault: Boolean = false,
+)
+
+object HomePageDefaults {
+    const val DEFAULT_PAGE_ID = "home_0"
+    const val DEFAULT_PAGE_TITLE = "Home"
+    const val MIN_PAGES = 1
+    const val MAX_PAGES = 5
+
+    fun defaultPage(): HomePage = HomePage(
+        id = DEFAULT_PAGE_ID,
+        title = DEFAULT_PAGE_TITLE,
+        isDefault = true,
+    )
+
+    fun normalizePageId(rawPageId: String?): String =
+        rawPageId?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_PAGE_ID
+
+    fun normalizePages(rawPages: List<HomePage>?): List<HomePage> {
+        if (rawPages.isNullOrEmpty()) return listOf(defaultPage())
+        val seenIds = mutableSetOf<String>()
+        val cleaned = rawPages.mapNotNull { page ->
+            val id = page.id.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (!seenIds.add(id)) return@mapNotNull null
+            val title = page.title.trim().ifEmpty {
+                if (id == DEFAULT_PAGE_ID) DEFAULT_PAGE_TITLE else "Page ${seenIds.size}"
+            }
+            page.copy(id = id, title = title)
+        }.take(MAX_PAGES)
+        if (cleaned.isEmpty()) return listOf(defaultPage())
+        val defaultIndex = cleaned.indexOfFirst { it.isDefault }
+            .takeIf { it >= 0 }
+            ?: cleaned.indexOfFirst { it.id == DEFAULT_PAGE_ID }.takeIf { it >= 0 }
+            ?: 0
+        return cleaned.mapIndexed { index, page ->
+            page.copy(isDefault = index == defaultIndex)
+        }
+    }
+
+    fun resolvedPageId(rawPageId: String?, validPages: List<HomePage>): String {
+        val normalized = normalizePageId(rawPageId)
+        return if (validPages.any { it.id == normalized }) {
+            normalized
+        } else {
+            validPages.firstOrNull { it.isDefault }?.id
+                ?: validPages.firstOrNull()?.id
+                ?: DEFAULT_PAGE_ID
+        }
+    }
+
+    fun nextPageId(existingPages: List<HomePage>): String {
+        val existingIds = existingPages.map { it.id }.toSet()
+        var index = 1
+        while ("home_$index" in existingIds) {
+            index++
+        }
+        return "home_$index"
+    }
+
+    fun nextPageTitle(existingPages: List<HomePage>): String {
+        val existingTitles = existingPages.map { it.title }.toSet()
+        var index = existingPages.size + 1
+        while ("Page $index" in existingTitles) {
+            index++
+        }
+        return "Page $index"
+    }
+}
+
+@Immutable
+data class RemovedHomePageResult(
+    val removed: Boolean = false,
+    val removedAppWidgetIds: List<Int> = emptyList(),
+    val removedFolderIds: Set<String> = emptySet(),
+    val removedHeaderWidgetIds: Set<String> = emptySet(),
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class StackedWidgetPage(
     val id: String,
     val type: String, // TYPE_BUILTIN or TYPE_APPWIDGET
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val builtInId: String? = null,
     val appWidgetId: Int = -1,
     val label: String = "",
@@ -151,6 +234,7 @@ data class StackedWidgetPage(
 data class WidgetSlotConfig(
     val id: String,
     val type: String, // TYPE_BUILTIN or TYPE_APPWIDGET
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val builtInId: String? = null,
     val appWidgetId: Int = -1,
     val label: String = "",
@@ -303,6 +387,7 @@ data class WidgetSlotConfig(
     fun toRootPage(): StackedWidgetPage = StackedWidgetPage(
         id = id,
         type = type,
+        pageId = pageId,
         builtInId = builtInId,
         appWidgetId = appWidgetId,
         label = label,
@@ -385,7 +470,7 @@ data class WidgetSlotConfig(
     fun withAddedPage(page: StackedWidgetPage, maxSize: Int): WidgetSlotConfig {
         val current = resolvedPages()
         if (current.size >= maxSize) return this
-        val nextPages = current + page
+        val nextPages = current + page.copy(pageId = pageId)
         return copy(
             stackedItems = nextPages,
             isStackable = true,
@@ -715,6 +800,7 @@ object FolderIconColorOverride {
 data class HomeItemPosition(
     val xDp: Float = 0f,
     val yDp: Float = 0f,
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
 )
 
 object DualButtonIconKey {
@@ -828,6 +914,7 @@ fun List<FolderQuickSlot>.normalizeQuickSlots(): List<FolderQuickSlot> =
 data class AppFolder(
     val id: String,
     val name: String,
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val iconKey: String = FolderIconKey.DEFAULT,
     val iconColorArgb: Long? = null,
     val followGlobalColor: Boolean = true,
@@ -1506,6 +1593,7 @@ data class ContactBubbleThread(
 
 @Immutable
 data class LauncherPreferences(
+    val pages: List<HomePage> = listOf(HomePageDefaults.defaultPage()),
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -1673,7 +1761,8 @@ object MediaZenDefaults {
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 18,
+    val schemaVersion: Int = 19,
+    val pages: List<HomePage> = listOf(HomePageDefaults.defaultPage()),
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -1903,6 +1992,7 @@ data class AdaptiveNightContrastStatus(
 data class PendingClockWidgetInsert(
     val builtInId: String,
     val label: String,
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val offsetXdp: Float = 0f,
     val offsetYdp: Float = 0f,
     val snapshotClockStyleId: String = ClockStyleId.STACKED_SOFT,
@@ -1939,6 +2029,7 @@ data class LauncherUiState(
     val musicApp: AppItem? = null,
     val appsLoadState: AppsLoadState = AppsLoadState.Loading,
     val preferences: LauncherPreferences = LauncherPreferences(),
+    val pages: List<HomePage> = listOf(HomePageDefaults.defaultPage()),
     val favoriteApps: List<AppItem> = emptyList(),
     val edgePanelApps: List<AppItem> = emptyList(),
     val homeFolders: List<HomeFolderUi> = emptyList(),

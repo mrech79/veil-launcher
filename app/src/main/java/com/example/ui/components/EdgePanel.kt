@@ -246,6 +246,7 @@ fun EdgePanelTriggerPillBox(
         modifier = modifier
             .semantics { contentDescription = handleContentDescription }
             .pointerInput(swipeLeftThresholdPx) {
+                val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     latestOnTouchDown()
@@ -275,8 +276,11 @@ fun EdgePanelTriggerPillBox(
                             }
                             latestOnOpen()
                             break
-                        } else if (abs(totalDx) > 8f && abs(totalDx) > abs(totalDy)) {
+                        } else if (totalDx < -touchSlop && abs(totalDx) > abs(totalDy) * 1.2f) {
                             change.consume()
+                        } else if (totalDx > touchSlop && abs(totalDx) > abs(totalDy)) {
+                            // Yield rightward drags cleanly so system/pager gestures aren't trapped.
+                            break
                         }
                     }
                 }

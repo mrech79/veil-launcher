@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -35,8 +36,11 @@ import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
 import com.example.model.normalizeQuickSlots
 import com.example.model.HomeItemPosition
+import com.example.model.HomePage
+import com.example.model.HomePageDefaults
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
+import com.example.model.RemovedHomePageResult
 import com.example.model.GameModeDefaults
 import com.example.model.ListAlignment
 import com.example.model.MediaZenDefaults
@@ -78,7 +82,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 18
+        const val CURRENT_SCHEMA_VERSION = 19
     }
 
     private val moshi: Moshi by lazy { Moshi.Builder().build() }
@@ -117,6 +121,11 @@ class LauncherPreferencesRepository(
             Types.newParameterizedType(Map::class.java, String::class.java, HomeItemPosition::class.java),
         )
     }
+    private val homePageListAdapter by lazy {
+        moshi.adapter<List<HomePage>>(
+            Types.newParameterizedType(List::class.java, HomePage::class.java),
+        )
+    }
     private val wallpaperSlotAdapter by lazy { moshi.adapter(WallpaperSlotSpec::class.java) }
     private val wallpaperHubStateAdapter by lazy { moshi.adapter(WallpaperHubState::class.java) }
     private val spotifySleepPlaylistListAdapter by lazy {
@@ -137,6 +146,7 @@ class LauncherPreferencesRepository(
 
     private object Keys {
         val SCHEMA_VERSION = intPreferencesKey("schema_version")
+        val HOME_PAGES_JSON = stringPreferencesKey("home_pages_json")
         val FAVORITES_JSON = stringPreferencesKey("favorites_json")
         val FOLDERS_JSON = stringPreferencesKey("folders_json")
         val HEADER_WIDGETS_JSON = stringPreferencesKey("header_widgets_json")
@@ -280,6 +290,12 @@ class LauncherPreferencesRepository(
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = context.launcherDataStore.data.map { prefs ->
+        val pages = HomePageDefaults.normalizePages(
+            prefs[Keys.HOME_PAGES_JSON]?.let { json ->
+                runCatching { homePageListAdapter.fromJson(json) }.getOrNull()
+            },
+        )
+
         val favorites = prefs[Keys.FAVORITES_JSON]?.let { json ->
             runCatching { stringListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty()
@@ -287,57 +303,19 @@ class LauncherPreferencesRepository(
         val folders = prefs[Keys.FOLDERS_JSON]?.let { json ->
             runCatching { folderListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().map { folder ->
-            val normalizedQuick = folder.quickSlots.normalizeQuickSlots()
-            val migratedTopWidget = folder.topWidget?.migrateLegacyWeatherWidget()
-            if (normalizedQuick == folder.quickSlots && migratedTopWidget == folder.topWidget) {
-                folder
-            } else {
-                folder.copy(quickSlots = normalizedQuick, topWidget = migratedTopWidget)
-            }
+            normalizeFolder(folder, pages)
         }
 
         val headerWidgets = prefs[Keys.HEADER_WIDGETS_JSON]?.let { json ->
             runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().map { rawSlot ->
-            val slot = rawSlot.migrateLegacyWeatherWidget()
-            val normalizedStyle = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId)
-            val normalizedColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
-            val normalizedOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) }
-            val normalizedForecastMode = slot.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) }
-            val normalizedStack = slot.stackedItems.map { rawPage ->
-                val page = rawPage.migrateLegacyWeatherWidget()
-                page.copy(
-                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
-                    clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
-                    clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
-                    weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
-                    analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                    analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-                )
-            }
-            slot.copy(
-                clockStyleId = normalizedStyle,
-                clockTimeColorMode = normalizedColorMode,
-                clockOverlapLayout = normalizedOverlapLayout,
-                weatherFocusForecastMode = normalizedForecastMode,
-                analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-                stackedItems = normalizedStack,
-            )
+            normalizeWidgetSlot(rawSlot, pages)
         }
 
         val builtInStack = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { json ->
             runCatching { stackedPageListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().map { rawPage ->
-            val page = rawPage.migrateLegacyWeatherWidget()
-            page.copy(
-                clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
-                clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
-                clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
-                weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
-                analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-            )
+            normalizeStackedPage(rawPage, pages)
         }
 
         val customAppLabels = prefs[Keys.CUSTOM_APP_LABELS_JSON]?.let { json ->
@@ -352,9 +330,12 @@ class LauncherPreferencesRepository(
             runCatching { stringListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().distinct().take(EdgePanelDefaults.MAX_APPS)
 
-        val favoritePositions = prefs[Keys.FAVORITE_POSITIONS_JSON]?.let { json ->
-            runCatching { homePositionMapAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty()
+        val favoritePositions = normalizeFavoritePositions(
+            prefs[Keys.FAVORITE_POSITIONS_JSON]?.let { json ->
+                runCatching { homePositionMapAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty(),
+            pages,
+        )
 
         val rawClockStyle = prefs[Keys.CLOCK_STYLE_ID]
         val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
@@ -420,6 +401,7 @@ class LauncherPreferencesRepository(
             ?: NotificationPreviewPrivacy.FULL
 
         LauncherPreferences(
+            pages = pages,
             favoriteAppKeys = favorites,
             folders = folders,
             headerWidgets = headerWidgets,
@@ -701,6 +683,7 @@ class LauncherPreferencesRepository(
                 prefs.contains(Keys.FOLDERS_JSON) ||
                 prefs.contains(Keys.HEADER_WIDGETS_JSON)
             if (hasExistingUserState) {
+                migrateLegacyFlatLayoutInPlace(prefs)
                 if ((prefs[Keys.SCHEMA_VERSION] ?: 1) < CURRENT_SCHEMA_VERSION) {
                     prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
                     prefs[Keys.INITIALIZED_DEFAULTS] = true
@@ -781,6 +764,7 @@ class LauncherPreferencesRepository(
                 ?: findByKeywords("chrome", "browser").firstOrNull()
                 ?: installedApps.drop(1).firstOrNull()?.componentKey
 
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(listOf(HomePageDefaults.defaultPage()))
             prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(defaultFavorites)
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(starterFolders)
             if (primaryKey != null) prefs[Keys.PRIMARY_BUTTON_KEY] = primaryKey
@@ -823,6 +807,7 @@ class LauncherPreferencesRepository(
         val current = preferencesFlow.first()
         val snapshot = LauncherBackupSnapshot(
             schemaVersion = CURRENT_SCHEMA_VERSION,
+            pages = current.pages,
             favoriteAppKeys = current.favoriteAppKeys,
             folders = current.folders,
             headerWidgets = current.headerWidgets,
@@ -964,46 +949,18 @@ class LauncherPreferencesRepository(
     suspend fun importBackupJson(rawJson: String): Boolean {
         val parsed = runCatching { backupAdapter.fromJson(rawJson) }.getOrNull() ?: return false
         context.launcherDataStore.edit { prefs ->
+            val normalizedPages = HomePageDefaults.normalizePages(parsed.pages)
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(normalizedPages)
             prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(parsed.favoriteAppKeys.distinct())
             val normalizedImportedFolders = parsed.folders.map { folder ->
-                folder.copy(
-                    quickSlots = folder.quickSlots.normalizeQuickSlots(),
-                    topWidget = folder.topWidget?.migrateLegacyWeatherWidget(),
-                )
+                normalizeFolder(folder, normalizedPages)
             }
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(normalizedImportedFolders)
             val normalizedHeaderWidgets = parsed.headerWidgets.map { rawSlot ->
-                val slot = rawSlot.migrateLegacyWeatherWidget()
-                slot.copy(
-                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
-                    clockTimeColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
-                    clockOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
-                    weatherFocusForecastMode = slot.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
-                    analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                    analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-                    stackedItems = slot.stackedItems.map { rawPage ->
-                        val page = rawPage.migrateLegacyWeatherWidget()
-                        page.copy(
-                            clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
-                            clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
-                            clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
-                            weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
-                            analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                            analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-                        )
-                    },
-                )
+                normalizeWidgetSlot(rawSlot, normalizedPages)
             }
             val normalizedBuiltInStack = parsed.builtInHeaderStackedPages.map { rawPage ->
-                val page = rawPage.migrateLegacyWeatherWidget()
-                page.copy(
-                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
-                    clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
-                    clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
-                    weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
-                    analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
-                    analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
-                )
+                normalizeStackedPage(rawPage, normalizedPages)
             }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
             prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(normalizedBuiltInStack)
@@ -1041,7 +998,8 @@ class LauncherPreferencesRepository(
             else prefs[Keys.APP_ICON_COLOR_ARGB] = parsed.appIconColorArgb
             if (parsed.labelFontColorArgb == null) prefs.remove(Keys.LABEL_FONT_COLOR_ARGB)
             else prefs[Keys.LABEL_FONT_COLOR_ARGB] = parsed.labelFontColorArgb
-            prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(parsed.favoriteAppPositions)
+            val normalizedFavoritePositions = normalizeFavoritePositions(parsed.favoriteAppPositions, normalizedPages)
+            prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(normalizedFavoritePositions)
             prefs[Keys.CUSTOM_APP_LABELS_JSON] = stringMapAdapter.toJson(parsed.customAppLabels)
             prefs[Keys.CUSTOM_APP_ICONS_JSON] = customAppIconMapAdapter.toJson(parsed.customAppIcons)
             prefs[Keys.MENU_ICON_SCALE] = parsed.menuIconScale.coerceIn(0.80f, 2.20f)
@@ -1992,6 +1950,7 @@ class LauncherPreferencesRepository(
             val source = current.firstOrNull { it.id == sourceWidgetId } ?: return@edit
             val combined = (target.resolvedPages() + source.resolvedPages())
                 .take(WidgetSlotConfig.MAX_HEADER_STACK_SIZE)
+                .map { it.copy(pageId = target.pageId) }
             if (combined.size <= target.resolvedPages().size) return@edit
             val updatedTarget = target.copy(
                 stackedItems = combined,
@@ -2183,6 +2142,7 @@ class LauncherPreferencesRepository(
             positions[key] = HomeItemPosition(
                 xDp = xDp.coerceIn(0f, 900f),
                 yDp = yDp.coerceIn(-160f, 1200f),
+                pageId = HomePageDefaults.normalizePageId(positions[key]?.pageId),
             )
             prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(positions)
         }
@@ -3260,6 +3220,281 @@ class LauncherPreferencesRepository(
             } else {
                 prefs[Keys.GAME_MODE_ZEN_RULE_ID] = cleaned
             }
+        }
+    }
+
+    private fun normalizeStackedPage(
+        rawPage: StackedWidgetPage,
+        validPages: List<HomePage>,
+    ): StackedWidgetPage {
+        val page = rawPage.migrateLegacyWeatherWidget()
+        return page.copy(
+            pageId = HomePageDefaults.resolvedPageId(page.pageId, validPages),
+            clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
+            clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+            clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
+            weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+            analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+            analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
+        )
+    }
+
+    private fun normalizeWidgetSlot(
+        rawSlot: WidgetSlotConfig,
+        validPages: List<HomePage>,
+    ): WidgetSlotConfig {
+        val slot = rawSlot.migrateLegacyWeatherWidget()
+        val resolvedSlotPageId = HomePageDefaults.resolvedPageId(slot.pageId, validPages)
+        val normalizedStack = slot.stackedItems.map { rawPage ->
+            normalizeStackedPage(rawPage, validPages).copy(pageId = resolvedSlotPageId)
+        }
+        return slot.copy(
+            pageId = resolvedSlotPageId,
+            clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
+            clockTimeColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+            clockOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
+            weatherFocusForecastMode = slot.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+            analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+            analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
+            stackedItems = normalizedStack,
+        )
+    }
+
+    private fun normalizeFolder(
+        folder: AppFolder,
+        validPages: List<HomePage>,
+    ): AppFolder {
+        val resolvedFolderPageId = HomePageDefaults.resolvedPageId(folder.pageId, validPages)
+        val normalizedQuick = folder.quickSlots.normalizeQuickSlots()
+        val migratedTopWidget = folder.topWidget?.let { normalizeWidgetSlot(it, validPages) }
+        return if (
+            resolvedFolderPageId == folder.pageId &&
+            normalizedQuick == folder.quickSlots &&
+            migratedTopWidget == folder.topWidget
+        ) {
+            folder
+        } else {
+            folder.copy(
+                pageId = resolvedFolderPageId,
+                quickSlots = normalizedQuick,
+                topWidget = migratedTopWidget,
+            )
+        }
+    }
+
+    private fun normalizeFavoritePositions(
+        positions: Map<String, HomeItemPosition>,
+        validPages: List<HomePage>,
+    ): Map<String, HomeItemPosition> {
+        if (positions.isEmpty()) return emptyMap()
+        return positions.mapValues { (_, position) ->
+            val resolvedPageId = HomePageDefaults.resolvedPageId(position.pageId, validPages)
+            if (resolvedPageId == position.pageId) position else position.copy(pageId = resolvedPageId)
+        }
+    }
+
+    private fun readNormalizedPages(prefs: Preferences): List<HomePage> =
+        HomePageDefaults.normalizePages(
+            prefs[Keys.HOME_PAGES_JSON]?.let { json ->
+                runCatching { homePageListAdapter.fromJson(json) }.getOrNull()
+            },
+        )
+
+    private fun migrateLegacyFlatLayoutInPlace(prefs: MutablePreferences) {
+        val rawPages = prefs[Keys.HOME_PAGES_JSON]?.let { json ->
+            runCatching { homePageListAdapter.fromJson(json) }.getOrNull()
+        }
+        val normalizedPages = HomePageDefaults.normalizePages(rawPages)
+        val serializedPages = homePageListAdapter.toJson(normalizedPages)
+        if (prefs[Keys.HOME_PAGES_JSON] != serializedPages) {
+            prefs[Keys.HOME_PAGES_JSON] = serializedPages
+        }
+
+        prefs[Keys.FOLDERS_JSON]?.let { rawJson ->
+            runCatching { folderListAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
+                val normalized = parsed.map { normalizeFolder(it, normalizedPages) }
+                val encoded = folderListAdapter.toJson(normalized)
+                if (encoded != rawJson) prefs[Keys.FOLDERS_JSON] = encoded
+            }
+        }
+
+        prefs[Keys.HEADER_WIDGETS_JSON]?.let { rawJson ->
+            runCatching { widgetListAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
+                val normalized = parsed.map { normalizeWidgetSlot(it, normalizedPages) }
+                val encoded = widgetListAdapter.toJson(normalized)
+                if (encoded != rawJson) prefs[Keys.HEADER_WIDGETS_JSON] = encoded
+            }
+        }
+
+        prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { rawJson ->
+            runCatching { stackedPageListAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
+                val normalized = parsed.map { normalizeStackedPage(it, normalizedPages) }
+                val encoded = stackedPageListAdapter.toJson(normalized)
+                if (encoded != rawJson) prefs[Keys.BUILTIN_HEADER_STACK_JSON] = encoded
+            }
+        }
+
+        prefs[Keys.FAVORITE_POSITIONS_JSON]?.let { rawJson ->
+            runCatching { homePositionMapAdapter.fromJson(rawJson) }.getOrNull()?.let { parsed ->
+                val normalized = normalizeFavoritePositions(parsed, normalizedPages)
+                val encoded = homePositionMapAdapter.toJson(normalized)
+                if (encoded != rawJson) prefs[Keys.FAVORITE_POSITIONS_JSON] = encoded
+            }
+        }
+    }
+
+    suspend fun migrateLegacyMultiPageStateIfNeeded(): Boolean {
+        var migrated = false
+        context.launcherDataStore.edit { prefs ->
+            val needsSchemaBump = (prefs[Keys.SCHEMA_VERSION] ?: 1) < CURRENT_SCHEMA_VERSION
+            val missingPages = !prefs.contains(Keys.HOME_PAGES_JSON)
+            if (!needsSchemaBump && !missingPages) return@edit
+            migrateLegacyFlatLayoutInPlace(prefs)
+            if (needsSchemaBump) {
+                prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
+            }
+            migrated = true
+        }
+        return migrated
+    }
+
+    suspend fun addPage(title: String? = null): HomePage? {
+        var createdPage: HomePage? = null
+        context.launcherDataStore.edit { prefs ->
+            val current = readNormalizedPages(prefs)
+            if (current.size >= HomePageDefaults.MAX_PAGES) return@edit
+            val newId = HomePageDefaults.nextPageId(current)
+            val newTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: HomePageDefaults.nextPageTitle(current)
+            val nextPage = HomePage(
+                id = newId,
+                title = newTitle,
+                isDefault = false,
+            )
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(current + nextPage)
+            createdPage = nextPage
+        }
+        return createdPage
+    }
+
+    suspend fun removePage(pageId: String): RemovedHomePageResult {
+        var result = RemovedHomePageResult()
+        context.launcherDataStore.edit { prefs ->
+            val currentPages = readNormalizedPages(prefs)
+            if (currentPages.size <= HomePageDefaults.MIN_PAGES) return@edit
+            if (currentPages.none { it.id == pageId }) return@edit
+
+            val remainingPages = HomePageDefaults.normalizePages(
+                currentPages.filterNot { it.id == pageId },
+            )
+            val removedAppWidgetIds = mutableListOf<Int>()
+            val removedFolderIds = mutableSetOf<String>()
+            val removedHeaderWidgetIds = mutableSetOf<String>()
+
+            prefs[Keys.HEADER_WIDGETS_JSON]?.let { rawJson ->
+                val currentWidgets = runCatching { widgetListAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
+                val nextWidgets = currentWidgets.mapNotNull { slot ->
+                    val normalizedSlot = normalizeWidgetSlot(slot, currentPages)
+                    if (normalizedSlot.pageId == pageId) {
+                        removedHeaderWidgetIds.add(normalizedSlot.id)
+                        normalizedSlot.resolvedPages().forEach { page ->
+                            if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                                removedAppWidgetIds.add(page.appWidgetId)
+                            }
+                        }
+                        null
+                    } else {
+                        normalizedSlot
+                    }
+                }
+                prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(nextWidgets)
+            }
+
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { rawJson ->
+                val currentStack = runCatching { stackedPageListAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
+                val nextStack = currentStack.mapNotNull { rawPage ->
+                    val page = normalizeStackedPage(rawPage, currentPages)
+                    if (page.pageId == pageId) {
+                        if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                            removedAppWidgetIds.add(page.appWidgetId)
+                        }
+                        null
+                    } else {
+                        page
+                    }
+                }
+                prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(nextStack)
+            }
+
+            prefs[Keys.FOLDERS_JSON]?.let { rawJson ->
+                val currentFolders = runCatching { folderListAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
+                val nextFolders = currentFolders.mapNotNull { rawFolder ->
+                    val folder = normalizeFolder(rawFolder, currentPages)
+                    if (folder.pageId == pageId) {
+                        removedFolderIds.add(folder.id)
+                        folder.topWidget?.resolvedPages()?.forEach { page ->
+                            if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                                removedAppWidgetIds.add(page.appWidgetId)
+                            }
+                        }
+                        null
+                    } else {
+                        val topWidget = folder.topWidget
+                        if (topWidget == null) {
+                            folder
+                        } else if (topWidget.pageId == pageId) {
+                            topWidget.resolvedPages().forEach { page ->
+                                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                                    removedAppWidgetIds.add(page.appWidgetId)
+                                }
+                            }
+                            folder.copy(topWidget = null)
+                        } else {
+                            folder
+                        }
+                    }
+                }
+                prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(nextFolders)
+            }
+
+            prefs[Keys.FAVORITE_POSITIONS_JSON]?.let { rawJson ->
+                val currentPositions = runCatching { homePositionMapAdapter.fromJson(rawJson) }.getOrNull().orEmpty()
+                val nextPositions = normalizeFavoritePositions(currentPositions, currentPages)
+                    .filterValues { it.pageId != pageId }
+                prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(nextPositions)
+            }
+
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(remainingPages)
+            result = RemovedHomePageResult(
+                removed = true,
+                removedAppWidgetIds = removedAppWidgetIds.distinct(),
+                removedFolderIds = removedFolderIds,
+                removedHeaderWidgetIds = removedHeaderWidgetIds,
+            )
+        }
+        return result
+    }
+
+    suspend fun setDefaultPage(pageId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val currentPages = readNormalizedPages(prefs)
+            if (currentPages.none { it.id == pageId }) return@edit
+            val updatedPages = currentPages.map { page ->
+                page.copy(isDefault = page.id == pageId)
+            }
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(updatedPages)
+        }
+    }
+
+    suspend fun reorderPages(from: Int, to: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val currentPages = readNormalizedPages(prefs)
+            if (currentPages.size <= 1) return@edit
+            if (from !in currentPages.indices || to !in currentPages.indices || from == to) return@edit
+            val mutable = currentPages.toMutableList()
+            val moved = mutable.removeAt(from)
+            mutable.add(to, moved)
+            prefs[Keys.HOME_PAGES_JSON] = homePageListAdapter.toJson(mutable)
         }
     }
 }

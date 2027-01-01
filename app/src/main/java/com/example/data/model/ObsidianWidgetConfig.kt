@@ -2,6 +2,7 @@ package com.example.data.model
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.example.model.HomePageDefaults
 import com.example.ui.theme.ObsidianTokens
 
 /**
@@ -48,6 +49,7 @@ data class ObsidianGlobalStyle(
 @Immutable
 data class ObsidianWidgetInstanceConfig(
     val id: String,
+    val pageId: String = HomePageDefaults.DEFAULT_PAGE_ID,
     val enabledModules: List<ObsidianModuleType> = ObsidianModuleType.entries,
     val scaleFactor: Float = 1.0f,
 )

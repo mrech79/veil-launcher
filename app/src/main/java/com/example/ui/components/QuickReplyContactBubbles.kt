@@ -15,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -545,26 +544,50 @@ fun QuickReplyContactBubblesOverlay(
                         interactiveBoundsMap["card_${activeBubble.threadId}"] = coords.boundsInRoot()
                     }
                     .nestedScroll(blockVerticalLauncherSwipeConnection)
-                    .pointerInput(activeBubble.threadId, "block_vertical_drag") {
-                        detectVerticalDragGestures(
-                            onVerticalDrag = { change, _ -> change.consume() },
-                        )
-                    }
                     .pointerInput(activeBubble.threadId) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, dragAmount ->
-                                if (isCardDismissing) return@detectHorizontalDragGestures
-                                change.consume()
-                                cardScope.launch {
-                                    cardOffsetX.snapTo(cardOffsetX.value + dragAmount)
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (isCardDismissing) return@awaitEachGesture
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var lastPos = down.position
+                            var axisLocked = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+                            var finishedCleanly = false
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    finishedCleanly = true
+                                    break
                                 }
-                            },
-                            onDragEnd = {
-                                if (isCardDismissing) return@detectHorizontalDragGestures
+                                val delta = change.position - lastPos
+                                lastPos = change.position
+                                totalDx += delta.x
+                                totalDy += delta.y
+
+                                if (axisLocked == 0) {
+                                    if (change.isConsumed) break
+                                    if (hypot(totalDx, totalDy) <= touchSlop) continue
+                                    axisLocked = if (abs(totalDx) > abs(totalDy) * 1.15f) 1 else 2
+                                }
+
+                                if (axisLocked == 1 && !isCardDismissing) {
+                                    change.consume()
+                                    cardScope.launch {
+                                        cardOffsetX.snapTo(cardOffsetX.value + delta.x)
+                                    }
+                                } else if (axisLocked == 2) {
+                                    change.consume()
+                                }
+                            }
+
+                            if (axisLocked == 1 && !isCardDismissing) {
                                 val currentOffset = cardOffsetX.value
                                 val threshold = latestThresholdPx
                                 when {
-                                    currentOffset > threshold -> {
+                                    finishedCleanly && currentOffset > threshold -> {
                                         isCardDismissing = true
                                         keyboardController?.hide()
                                         cardScope.launch {
@@ -578,7 +601,7 @@ fun QuickReplyContactBubblesOverlay(
                                             latestOnCollapseBubble()
                                         }
                                     }
-                                    currentOffset < -threshold -> {
+                                    finishedCleanly && currentOffset < -threshold -> {
                                         isCardDismissing = true
                                         keyboardController?.hide()
                                         cardScope.launch {
@@ -601,17 +624,8 @@ fun QuickReplyContactBubblesOverlay(
                                         }
                                     }
                                 }
-                            },
-                            onDragCancel = {
-                                if (isCardDismissing) return@detectHorizontalDragGestures
-                                cardScope.launch {
-                                    cardOffsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                                    )
-                                }
-                            },
-                        )
+                            }
+                        }
                     }
                     .testTag("quick_reply_expanded_card_${activeBubble.threadId}"),
             ) {

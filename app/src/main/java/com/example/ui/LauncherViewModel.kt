@@ -60,6 +60,7 @@ import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricsSnapshot
 import com.example.model.HealthMetricType
 import com.example.model.HomeFolderUi
+import com.example.model.HomePageDefaults
 import com.example.model.IconPackInfo
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
@@ -998,6 +999,7 @@ class LauncherViewModel(
             musicApp = musicApp,
             appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
             preferences = prefs,
+            pages = prefs.pages,
             favoriteApps = appCatalogSlice.favoriteApps,
             edgePanelApps = appCatalogSlice.edgePanelApps,
             homeFolders = folderNotificationSlice.homeFolders,
@@ -1087,6 +1089,7 @@ class LauncherViewModel(
             isDefaultHomeAppFlow.value = badgeObserver.isDefaultLauncher()
             hasNotificationAccessFlow.value = VeilNotificationListener.hasNotificationAccess(appContext)
             VeilNotificationListener.ensureBoundAndSynced(appContext)
+            prefsRepository.migrateLegacyMultiPageStateIfNeeded()
             migrateAndCleanupWallpaperStorage()
         }
         viewModelScope.launch {
@@ -3764,6 +3767,45 @@ class LauncherViewModel(
                 pageId = pageId,
                 obsidianEnabledModules = modules.map { it.name },
             )
+        }
+    }
+
+    fun addPage(title: String? = null) {
+        viewModelScope.launch {
+            if (uiState.value.preferences.pages.size >= HomePageDefaults.MAX_PAGES) return@launch
+            prefsRepository.addPage(title)
+        }
+    }
+
+    fun removePage(pageId: String) {
+        viewModelScope.launch {
+            val result = prefsRepository.removePage(pageId)
+            if (!result.removed) return@launch
+            result.removedAppWidgetIds.forEach { appWidgetId ->
+                widgetHost.deleteAppWidgetId(appWidgetId)
+            }
+            interactionStateFlow.update { state ->
+                val nextEditingKey = state.editingWidgetKey?.takeUnless { key ->
+                    (key.startsWith("header_") && key.removePrefix("header_") in result.removedHeaderWidgetIds) ||
+                        (key.startsWith("folder_") && key.removePrefix("folder_") in result.removedFolderIds)
+                }
+                state.copy(
+                    expandedFolderIds = state.expandedFolderIds - result.removedFolderIds,
+                    editingWidgetKey = nextEditingKey,
+                )
+            }
+        }
+    }
+
+    fun setDefaultPage(pageId: String) {
+        viewModelScope.launch {
+            prefsRepository.setDefaultPage(pageId)
+        }
+    }
+
+    fun reorderPages(from: Int, to: Int) {
+        viewModelScope.launch {
+            prefsRepository.reorderPages(from, to)
         }
     }
 

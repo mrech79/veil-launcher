@@ -1649,21 +1649,28 @@ private fun SystemAppWidgetContainer(
                     factory = { ctx ->
                         InterceptableWidgetFrame(ctx).apply {
                             interceptTouches = isEditing || suppressChildTouches
-                            val created = widgetHost.createHostView(
+                            val host = widgetHost.getOrCreateHostView(
                                 appWidgetId = appWidgetId,
                                 widthDp = widthDp,
                                 heightDp = heightDp,
                             )
                             attachedAppWidgetId = appWidgetId
-                            hostView = created
-                            if (created != null) {
-                                addView(
-                                    created,
-                                    FrameLayout.LayoutParams(
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                    ),
-                                )
+                            hostView = host
+                            if (host != null) {
+                                (host.parent as? android.view.ViewGroup)?.let { oldParent ->
+                                    if (oldParent !== this) {
+                                        oldParent.removeView(host)
+                                    }
+                                }
+                                if (host.parent !== this) {
+                                    addView(
+                                        host,
+                                        FrameLayout.LayoutParams(
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     },
@@ -1674,23 +1681,33 @@ private fun SystemAppWidgetContainer(
                             frame.cancelPendingInputEvents()
                         }
                         frame.interceptTouches = shouldIntercept
-                        if (frame.attachedAppWidgetId != appWidgetId) {
+                        val needsRebind = frame.attachedAppWidgetId != appWidgetId ||
+                            frame.hostView == null ||
+                            frame.hostView?.parent !== frame
+                        if (needsRebind) {
                             frame.removeAllViews()
-                            val created = widgetHost.createHostView(
+                            val host = widgetHost.getOrCreateHostView(
                                 appWidgetId = appWidgetId,
                                 widthDp = widthDp,
                                 heightDp = heightDp,
                             )
                             frame.attachedAppWidgetId = appWidgetId
-                            frame.hostView = created
-                            if (created != null) {
-                                frame.addView(
-                                    created,
-                                    FrameLayout.LayoutParams(
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                        FrameLayout.LayoutParams.MATCH_PARENT,
-                                    ),
-                                )
+                            frame.hostView = host
+                            if (host != null) {
+                                (host.parent as? android.view.ViewGroup)?.let { oldParent ->
+                                    if (oldParent !== frame) {
+                                        oldParent.removeView(host)
+                                    }
+                                }
+                                if (host.parent !== frame) {
+                                    frame.addView(
+                                        host,
+                                        FrameLayout.LayoutParams(
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                        ),
+                                    )
+                                }
                             }
                         } else {
                             frame.hostView?.let { hv ->
@@ -1698,6 +1715,15 @@ private fun SystemAppWidgetContainer(
                                 widgetHost.updateHostViewSize(hv, widthDp, heightDp)
                             }
                         }
+                    },
+                    onRelease = { frame ->
+                        frame.hostView?.let { hv ->
+                            if (hv.parent === frame) {
+                                frame.removeView(hv)
+                            }
+                        }
+                        frame.hostView = null
+                        frame.attachedAppWidgetId = -1
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

@@ -184,6 +184,7 @@ import com.example.model.FolderIconKey
 import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricType
 import com.example.model.HomeDoubleTapAction
+import com.example.model.HomePageDefaults
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
@@ -201,6 +202,7 @@ import com.example.ui.components.BedtimeSpotifySlotEditorDialog
 import com.example.ui.components.ExtraGamesPickerDialog
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.GameModeSettingsContent
+import com.example.ui.components.ManagePagesDialog
 import com.example.ui.components.MediaZenSettingsContent
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
@@ -244,6 +246,7 @@ private sealed interface SettingsSubDialog {
     data object PickGameModeExtraApps : SettingsSubDialog
     data object RegisterBackTapDouble : SettingsSubDialog
     data object RegisterBackTapTriple : SettingsSubDialog
+    data object ManagePages : SettingsSubDialog
     data class EditBedtimeSpotifySlot(val slotIndex: Int) : SettingsSubDialog
 }
 
@@ -354,6 +357,9 @@ fun SettingsBottomSheet(
     onToggleHealthMetric: (String) -> Unit = {},
     onSetHealthStepGoal: (Int) -> Unit = {},
     onSetHealthCalorieGoal: (Int) -> Unit = {},
+    onAddHomePage: () -> Unit = {},
+    onRemoveHomePage: (String) -> Unit = {},
+    onSetDefaultHomePage: (String) -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
@@ -583,6 +589,7 @@ fun SettingsBottomSheet(
 
     // Group 1 labels: Home Layout & Folders
     val homeFoldersGroupTitle = stringResource(R.string.settings_group_home_folders)
+    val managePagesTitle = stringResource(R.string.settings_manage_pages_title)
     val folderLabelsTitle = stringResource(R.string.settings_show_folder_labels)
     val hideDesktopFoldersTitle = stringResource(R.string.settings_hide_desktop_folders)
     val folderPopupShowLabelsTitle = stringResource(R.string.settings_folder_popup_show_labels)
@@ -594,7 +601,8 @@ fun SettingsBottomSheet(
     val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
     val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
-    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "edge", "panel", "bar", "popup", "drawer", "gesture", "gestures", "double tap")
+    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "pages", "screens", "edge", "panel", "bar", "popup", "drawer", "gesture", "gestures", "double tap")
+    val managePagesMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, managePagesTitle, "pages", "homescreen", "home screen", "blank", "default", "add", "delete")
     val folderLabelsMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderLabelsTitle, "folder", "labels", "names")
     val hideDesktopFoldersMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -1366,6 +1374,32 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.HOME_FOLDERS) },
                         testTag = "settings_card_home_folders",
                     ) {
+
+                        if (!isSearching || managePagesMatch) {
+                            val activePageCount = state.preferences.pages.size.coerceIn(
+                                HomePageDefaults.MIN_PAGES,
+                                HomePageDefaults.MAX_PAGES,
+                            )
+                            SettingsActionRow(
+                                title = managePagesTitle,
+                                subtitle = if (activePageCount >= HomePageDefaults.MAX_PAGES) {
+                                    stringResource(
+                                        R.string.settings_manage_pages_summary_max,
+                                        activePageCount,
+                                        HomePageDefaults.MAX_PAGES,
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.settings_manage_pages_summary,
+                                        activePageCount,
+                                        HomePageDefaults.MAX_PAGES,
+                                    )
+                                },
+                                onClick = { subDialog = SettingsSubDialog.ManagePages },
+                                testTag = "setting_manage_pages",
+                            )
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
+                        }
 
                         if (!isSearching || folderLabelsMatch) {
                             SettingsSwitchRow(
@@ -2992,6 +3026,15 @@ fun SettingsBottomSheet(
                 targetTapCount = 3,
                 tolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance),
                 onSaveProfile = onSetBackTapTripleProfile,
+                onDismiss = { subDialog = null },
+            )
+        }
+        SettingsSubDialog.ManagePages -> {
+            ManagePagesDialog(
+                preferences = state.preferences,
+                onAddPage = onAddHomePage,
+                onRemovePage = onRemoveHomePage,
+                onSetDefaultPage = onSetDefaultHomePage,
                 onDismiss = { subDialog = null },
             )
         }

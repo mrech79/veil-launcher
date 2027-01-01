@@ -261,6 +261,10 @@ internal fun FreeformMusicPlayerItem(
                                 releasedBeforeTimeout = true
                                 break
                             }
+                            if (change.isConsumed) {
+                                movedBeforeTimeout = true
+                                break
+                            }
                             val currentRootPos = toRoot(change.position)
                             velocityTracker.addPosition(change.uptimeMillis, currentRootPos)
                             val delta = currentRootPos - anchorRootPos
@@ -270,6 +274,10 @@ internal fun FreeformMusicPlayerItem(
                                 startedHorizontalSwipe = true
                                 lastMovedRootPos = currentRootPos
                                 event.changes.forEach { it.consume() }
+                                break
+                            }
+                            if (absDy > touchSlop && absDy >= absDx) {
+                                movedBeforeTimeout = true
                                 break
                             }
                             if (delta.getDistance() > holdJitterSlop) {
