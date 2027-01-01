@@ -108,12 +108,33 @@ import com.example.ui.components.WidgetPickerDialog
 import com.example.wallpaper.WallpaperMediaManager
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
+import com.example.ui.screens.HomeAlertActions
+import com.example.ui.screens.HomeContactBubbleActions
+import com.example.ui.screens.HomeFolderWidgetActions
+import com.example.ui.screens.HomeHeaderWidgetActions
+import com.example.ui.screens.HomeHealthAndSpotifyActions
+import com.example.ui.screens.HomeItemAndFolderActions
+import com.example.ui.screens.HomeMediaWeatherActions
+import com.example.ui.screens.HomeNavigationActions
+import com.example.ui.screens.HomeOrbActions
+import com.example.ui.screens.HomePageAndEdgeActions
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HomeScreenActions
+import com.example.ui.screens.HomeScreenSignals
 import com.example.ui.screens.IconPackDrawablePickerDialog
 import com.example.ui.screens.MultiAppPickerDialog
 import com.example.ui.screens.PendingFolderWidgetReplace
 import com.example.ui.screens.ReplaceFolderWidgetDialog
+import com.example.ui.screens.SettingsAppearanceActions
 import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.SettingsButtonFolderActions
+import com.example.ui.screens.SettingsEdgeAndGestureActions
+import com.example.ui.screens.SettingsModesAndHealthActions
+import com.example.ui.screens.SettingsNotificationActions
+import com.example.ui.screens.SettingsPagesAndBackupActions
+import com.example.ui.screens.SettingsSheetActions
+import com.example.ui.screens.SettingsSpotifyAlarmActions
+import com.example.ui.screens.SettingsSystemSearchActions
 import com.example.ui.screens.SingleAppPickerDialog
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -1279,183 +1300,207 @@ class MainActivity : ComponentActivity() {
         HomeScreen(
             state = state,
             widgetHost = viewModel.widgetHost,
-            onLaunchApp = viewModel::launchApp,
-            onToggleFolder = viewModel::toggleFolder,
-            onCollapseAllFolders = viewModel::collapseAllFolders,
-            onOpenDrawer = viewModel::openDrawer,
-            onOpenQuickSearch = viewModel::openQuickSearchOverlay,
-            onSwipeDown = viewModel::onHomeSwipeDown,
-            onDoubleTapEmptySpace = {
-                when (state.preferences.homeDoubleTapAction) {
-                    HomeDoubleTapAction.LOCK_SCREEN -> lockScreenOrRequestAdmin()
-                    HomeDoubleTapAction.APP_DRAWER -> viewModel.openDrawer()
-                    HomeDoubleTapAction.QUICK_SETTINGS -> viewModel.openQuickSettingsPanel()
-                    HomeDoubleTapAction.NONE -> Unit
-                }
-            },
-            onOpenSettings = { viewModel.openSettings() },
-            onOpenButtonSettings = {
-                viewModel.openSettings(com.example.ui.screens.SettingsGroupId.ACTION_BUTTON)
-            },
-            onOpenClockSettings = viewModel::openClockSettings,
-            onOpenWidgetSettings = viewModel::openWidgetSettings,
-            onOpenAddWidgetAtPosition = onOpenAddWidgetAtPosition,
-            onOpenAddAppAtPosition = onOpenAddAppAtPosition,
-            onOpenAddFolderAtPosition = onOpenAddFolderAtPosition,
-            onOpenWallpaperAndStyle = viewModel::openWallpaperStyle,
-            onTapDualButton = viewModel::launchPrimaryOrOpenSettings,
-            onDoubleTapDualButton = viewModel::launchDoubleTapOrOpenSettings,
-            onSwipeUpButton = viewModel::launchSecondaryOrOpenSettings,
-            onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
-            onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
-            onSwipeRightButton = viewModel::launchButtonSwipeRightOrOpenSettings,
-            onSetActionButtonPosition = viewModel::setActionButtonPosition,
-            onSetMiniSearchOrbPosition = viewModel::setMiniSearchOrbPosition,
-            onSetBedtimeSpotifyOrbPosition = viewModel::setBedtimeSpotifyOrbPosition,
-            onRequestWeatherPermission = onRequestWeatherPermission,
-            onOpenWeatherApp = viewModel::openWeatherApp,
-            onOpenMusicApp = viewModel::openMusicApp,
-            onMediaRewind15 = viewModel::mediaRewind15,
-            onMediaPlayPause = viewModel::mediaPlayPause,
-            onMediaFastForward15 = viewModel::mediaFastForward15,
-            onMediaSeekTo = viewModel::mediaSeekTo,
-            onDismissMusicPlayer = viewModel::dismissHomeMediaCard,
-            onStopAndCloseMusicPlayer = viewModel::stopAndCloseHomeMediaCard,
-            onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
-            onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
-            onDismissNotificationAccessPrompt = viewModel::dismissNotificationAccessPrompt,
-            onEnterWidgetEditMode = viewModel::enterWidgetEditMode,
-            onExitWidgetEditMode = viewModel::exitWidgetEditMode,
-            onCommitBuiltInHeaderTransform = viewModel::setBuiltInHeaderTransform,
-            onSetBuiltInStackable = viewModel::setBuiltInHeaderStackable,
-            onRequestAddBuiltInStackPage = {
-                onHomeStackPickerTargetChange(HomeStackPickerTarget.BuiltInHeader)
-            },
-            onRemoveDisplayedBuiltInHeaderPage = viewModel::removeDisplayedBuiltInHeaderPage,
-            onUpdateHeaderWidgetLayout = viewModel::updateHeaderWidgetLayout,
-            onMoveWidgetToPage = viewModel::moveWidgetToPage,
-            onSetHeaderWidgetStackable = viewModel::setHeaderWidgetStackable,
-            onRequestAddHeaderStackPage = { widgetId ->
-                onHomeStackPickerTargetChange(HomeStackPickerTarget.HeaderWidget(widgetId))
-            },
-            onRemoveHeaderStackPage = viewModel::removePageFromHeaderWidget,
-            onMergeHeaderWidgets = viewModel::mergeHeaderWidgets,
-            onRemoveDisplayedHeaderWidget = viewModel::removeDisplayedHeaderWidget,
-            onUpdateFolderWidgetLayout = viewModel::updateFolderWidgetLayout,
-            onSetFolderWidgetStackable = viewModel::setFolderWidgetStackable,
-            onRequestAddFolderStackPage = { folderId ->
-                onHomeStackPickerTargetChange(HomeStackPickerTarget.FolderWidget(folderId))
-            },
-            onRemoveFolderStackPage = viewModel::removePageFromFolderWidget,
-            onClearFolderWidget = { folderId ->
-                viewModel.setFolderTopWidget(folderId, null)
-            },
-            onUpdateHeaderObsidianModules = viewModel::updateHeaderObsidianModules,
-            onUpdateBuiltInHeaderStackObsidianModules = viewModel::updateBuiltInHeaderStackObsidianModules,
-            onUpdateFolderObsidianModules = viewModel::updateFolderObsidianModules,
-            onDismissAlert = viewModel::dismissAppAlert,
-            onClearFolderAlerts = viewModel::clearAlertsForFolder,
-            onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,
-            onClearRadialFanAlertItems = viewModel::clearRadialFanAlertItems,
-            onOpenRadialFanNotification = viewModel::openRadialFanNotification,
-            onCloseOrbNotificationBox = viewModel::closeOrbNotificationBox,
-            onOpenOrbNotification = viewModel::openOrbNotification,
-            onDismissOrbNotificationItems = viewModel::dismissOrbNotificationItems,
-            onDismissAllOrbNotifications = viewModel::dismissAllOrbNotifications,
-            onOpenPinnedContactQuickReply = viewModel::openPinnedContactQuickReply,
-            onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
-            onRemoveFavoriteApp = { app ->
-                viewModel.removeFavoriteApp(app.componentKey)
-            },
-            onRenameApp = onRenameAppTargetChange,
-            onChangeAppIcon = onChangeAppIconTargetChange,
-            onSetFolderPosition = viewModel::setFolderPosition,
-            onStartReorderFolderApps = viewModel::startReorderFolderApps,
-            onStopReorderFolderApps = viewModel::stopReorderFolderApps,
-            onCommitFolderOrder = viewModel::reorderFolderApps,
-            onOpenAppInfo = viewModel::openAppInfo,
-            onUninstallApp = viewModel::uninstallApp,
-            onRequestEditFolder = onHomeEditFolderTargetChange,
-            onRequestEditFolderApps = onHomeFolderAppsTargetChange,
-            onRequestAddFolderWidget = { folder ->
-                val top = folder.topWidget
-                onHomeStackPickerTargetChange(
-                    if (top != null && top.resolvedPages().size < WidgetSlotConfig.MAX_FOLDER_STACK_SIZE) {
-                        HomeStackPickerTarget.FolderWidget(folder.id)
-                    } else {
-                        HomeStackPickerTarget.FolderTopWidget(folder.id)
+            actions = HomeScreenActions(
+                navigation = HomeNavigationActions(
+                    onLaunchApp = viewModel::launchApp,
+                    onToggleFolder = viewModel::toggleFolder,
+                    onCollapseAllFolders = viewModel::collapseAllFolders,
+                    onOpenDrawer = viewModel::openDrawer,
+                    onOpenQuickSearch = viewModel::openQuickSearchOverlay,
+                    onSwipeDown = viewModel::onHomeSwipeDown,
+                    onDoubleTapEmptySpace = {
+                        when (state.preferences.homeDoubleTapAction) {
+                            HomeDoubleTapAction.LOCK_SCREEN -> lockScreenOrRequestAdmin()
+                            HomeDoubleTapAction.APP_DRAWER -> viewModel.openDrawer()
+                            HomeDoubleTapAction.QUICK_SETTINGS -> viewModel.openQuickSettingsPanel()
+                            HomeDoubleTapAction.NONE -> Unit
+                        }
                     },
-                )
-            },
-            onRequestReplaceFolderWidget = { folder ->
-                onHomeStackPickerTargetChange(HomeStackPickerTarget.FolderReplaceWidget(folder.id))
-            },
-            onRemoveAppFromFolder = { folderId, app ->
-                viewModel.removeAppFromFolder(folderId, app.componentKey)
-            },
-            onDeleteFolder = viewModel::deleteFolder,
-            onAbsorbFolderToRadialFan = viewModel::absorbFolderIntoRadialFan,
-            onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
-            homeResumeSignal = homeResumeTick,
-            homePageResetSignal = homeReturnToDefaultPageTick,
-            onActivePageChanged = { pageId, isDefault ->
-                activeHomePageId = pageId
-                isOnDefaultHomePage = isDefault
-                viewModel.setActiveHomePageId(pageId)
-            },
-            onAddPage = { viewModel.addPage() },
-            onRemovePage = viewModel::removePage,
-            onSetDefaultPage = viewModel::setDefaultPage,
-            isSystemEdgeOverlayActive = hasOverlayPermission,
-            onOpenEdgePanel = viewModel::openEdgePanel,
-            onCloseEdgePanel = viewModel::closeEdgePanel,
-            onRequestManageEdgePanelApps = {
-                onShowEdgePanelAppPickerChange(true)
-            },
-            onRemoveEdgePanelApp = viewModel::removeEdgePanelApp,
-            onReorderEdgePanelApps = viewModel::reorderEdgePanelApps,
-            onClearEdgePanelApps = viewModel::clearEdgePanelApps,
-            onTapContactBubble = { bubble ->
-                viewModel.toggleExpandContactBubble(bubble.threadId)
-            },
-            onCollapseContactBubble = viewModel::collapseContactBubble,
-            onSwipeLeftContactBubble = viewModel::swipeLeftContactBubble,
-            onSwipeRightContactBubble = viewModel::swipeRightContactBubble,
-            onPersistContactBubbleAnchor = viewModel::setQuickReplyAnchorPosition,
-            onLaunchContactBubbleAttachment = onLaunchContactBubbleAttachment,
-            onClearContactBubbleAttachment = viewModel::clearContactBubbleAttachment,
-            onLaunchContactBubbleVoice = onLaunchContactBubbleVoice,
-            pendingContactBubbleSpeechInsertion = pendingContactBubbleSpeechInsertion,
-            onConsumeContactBubbleSpeechInsertion = onConsumeContactBubbleSpeechInsertion,
-            onSendContactBubbleReply = onSendContactBubbleReply,
-            onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
-            onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
-            onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
-            onRefreshHealthMetricsIfStale = viewModel::refreshHealthMetricsIfStale,
-            onConnectHealthConnect = onConnectHealthConnect,
-            onQuickTapBedtimeSpotify = {
-                val defaultPlaylist = viewModel.resolveDefaultSpotifySleepPlaylist()
-                if (defaultPlaylist != null) {
-                    spotifyAppRemoteController.playPlaylist(
-                        activityContext = this@MainActivity,
-                        spotifyUri = defaultPlaylist.spotifyUri,
-                        playlistName = defaultPlaylist.name,
-                    )
-                } else {
-                    viewModel.showStatusMessage(getString(R.string.bedtime_spotify_no_playlists_hint))
-                    viewModel.openBedtimeSpotifySettings()
-                }
-            },
-            onPlayBedtimeSpotifyPlaylist = { playlist ->
-                spotifyAppRemoteController.playPlaylist(
-                    activityContext = this@MainActivity,
-                    spotifyUri = playlist.spotifyUri,
-                    playlistName = playlist.name,
-                )
-            },
-            onOpenBedtimeSpotifySettings = viewModel::openBedtimeSpotifySettings,
-            onDismissBedtimeSpotifyForSession = viewModel::dismissBedtimeSpotifyForSession,
+                    onOpenSettings = { viewModel.openSettings() },
+                    onOpenButtonSettings = {
+                        viewModel.openSettings(com.example.ui.screens.SettingsGroupId.ACTION_BUTTON)
+                    },
+                    onOpenClockSettings = viewModel::openClockSettings,
+                    onOpenWidgetSettings = viewModel::openWidgetSettings,
+                    onOpenAddWidgetAtPosition = onOpenAddWidgetAtPosition,
+                    onOpenAddAppAtPosition = onOpenAddAppAtPosition,
+                    onOpenAddFolderAtPosition = onOpenAddFolderAtPosition,
+                    onOpenWallpaperAndStyle = viewModel::openWallpaperStyle,
+                ),
+                orb = HomeOrbActions(
+                    onTapDualButton = viewModel::launchPrimaryOrOpenSettings,
+                    onDoubleTapDualButton = viewModel::launchDoubleTapOrOpenSettings,
+                    onSwipeUpButton = viewModel::launchSecondaryOrOpenSettings,
+                    onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
+                    onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
+                    onSwipeRightButton = viewModel::launchButtonSwipeRightOrOpenSettings,
+                    onSetActionButtonPosition = viewModel::setActionButtonPosition,
+                    onSetMiniSearchOrbPosition = viewModel::setMiniSearchOrbPosition,
+                    onSetBedtimeSpotifyOrbPosition = viewModel::setBedtimeSpotifyOrbPosition,
+                ),
+                mediaWeather = HomeMediaWeatherActions(
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = viewModel::openWeatherApp,
+                    onOpenMusicApp = viewModel::openMusicApp,
+                    onMediaRewind15 = viewModel::mediaRewind15,
+                    onMediaPlayPause = viewModel::mediaPlayPause,
+                    onMediaFastForward15 = viewModel::mediaFastForward15,
+                    onMediaSeekTo = viewModel::mediaSeekTo,
+                    onDismissMusicPlayer = viewModel::dismissHomeMediaCard,
+                    onStopAndCloseMusicPlayer = viewModel::stopAndCloseHomeMediaCard,
+                    onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
+                    onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
+                    onDismissNotificationAccessPrompt = viewModel::dismissNotificationAccessPrompt,
+                ),
+                headerWidgets = HomeHeaderWidgetActions(
+                    onEnterWidgetEditMode = viewModel::enterWidgetEditMode,
+                    onExitWidgetEditMode = viewModel::exitWidgetEditMode,
+                    onCommitBuiltInHeaderTransform = viewModel::setBuiltInHeaderTransform,
+                    onSetBuiltInStackable = viewModel::setBuiltInHeaderStackable,
+                    onRequestAddBuiltInStackPage = {
+                        onHomeStackPickerTargetChange(HomeStackPickerTarget.BuiltInHeader)
+                    },
+                    onRemoveDisplayedBuiltInHeaderPage = viewModel::removeDisplayedBuiltInHeaderPage,
+                    onUpdateHeaderWidgetLayout = viewModel::updateHeaderWidgetLayout,
+                    onMoveWidgetToPage = viewModel::moveWidgetToPage,
+                    onSetHeaderWidgetStackable = viewModel::setHeaderWidgetStackable,
+                    onRequestAddHeaderStackPage = { widgetId ->
+                        onHomeStackPickerTargetChange(HomeStackPickerTarget.HeaderWidget(widgetId))
+                    },
+                    onRemoveHeaderStackPage = viewModel::removePageFromHeaderWidget,
+                    onMergeHeaderWidgets = viewModel::mergeHeaderWidgets,
+                    onRemoveDisplayedHeaderWidget = viewModel::removeDisplayedHeaderWidget,
+                    onUpdateHeaderObsidianModules = viewModel::updateHeaderObsidianModules,
+                    onUpdateBuiltInHeaderStackObsidianModules = viewModel::updateBuiltInHeaderStackObsidianModules,
+                ),
+                folderWidgets = HomeFolderWidgetActions(
+                    onUpdateFolderWidgetLayout = viewModel::updateFolderWidgetLayout,
+                    onSetFolderWidgetStackable = viewModel::setFolderWidgetStackable,
+                    onRequestAddFolderStackPage = { folderId ->
+                        onHomeStackPickerTargetChange(HomeStackPickerTarget.FolderWidget(folderId))
+                    },
+                    onRemoveFolderStackPage = viewModel::removePageFromFolderWidget,
+                    onClearFolderWidget = { folderId ->
+                        viewModel.setFolderTopWidget(folderId, null)
+                    },
+                    onUpdateFolderObsidianModules = viewModel::updateFolderObsidianModules,
+                ),
+                alerts = HomeAlertActions(
+                    onDismissAlert = viewModel::dismissAppAlert,
+                    onClearFolderAlerts = viewModel::clearAlertsForFolder,
+                    onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,
+                    onClearRadialFanAlertItems = viewModel::clearRadialFanAlertItems,
+                    onOpenRadialFanNotification = viewModel::openRadialFanNotification,
+                    onCloseOrbNotificationBox = viewModel::closeOrbNotificationBox,
+                    onOpenOrbNotification = viewModel::openOrbNotification,
+                    onDismissOrbNotificationItems = viewModel::dismissOrbNotificationItems,
+                    onDismissAllOrbNotifications = viewModel::dismissAllOrbNotifications,
+                    onOpenPinnedContactQuickReply = viewModel::openPinnedContactQuickReply,
+                ),
+                items = HomeItemAndFolderActions(
+                    onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
+                    onRemoveFavoriteApp = { app ->
+                        viewModel.removeFavoriteApp(app.componentKey)
+                    },
+                    onRenameApp = onRenameAppTargetChange,
+                    onChangeAppIcon = onChangeAppIconTargetChange,
+                    onSetFolderPosition = viewModel::setFolderPosition,
+                    onStartReorderFolderApps = viewModel::startReorderFolderApps,
+                    onStopReorderFolderApps = viewModel::stopReorderFolderApps,
+                    onCommitFolderOrder = viewModel::reorderFolderApps,
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstallApp = viewModel::uninstallApp,
+                    onRequestEditFolder = onHomeEditFolderTargetChange,
+                    onRequestEditFolderApps = onHomeFolderAppsTargetChange,
+                    onRequestAddFolderWidget = { folder ->
+                        val top = folder.topWidget
+                        onHomeStackPickerTargetChange(
+                            if (top != null && top.resolvedPages().size < WidgetSlotConfig.MAX_FOLDER_STACK_SIZE) {
+                                HomeStackPickerTarget.FolderWidget(folder.id)
+                            } else {
+                                HomeStackPickerTarget.FolderTopWidget(folder.id)
+                            },
+                        )
+                    },
+                    onRequestReplaceFolderWidget = { folder ->
+                        onHomeStackPickerTargetChange(HomeStackPickerTarget.FolderReplaceWidget(folder.id))
+                    },
+                    onRemoveAppFromFolder = { folderId, app ->
+                        viewModel.removeAppFromFolder(folderId, app.componentKey)
+                    },
+                    onDeleteFolder = viewModel::deleteFolder,
+                    onAbsorbFolderToRadialFan = viewModel::absorbFolderIntoRadialFan,
+                    onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
+                ),
+                pagesAndEdge = HomePageAndEdgeActions(
+                    onActivePageChanged = { pageId, isDefault ->
+                        activeHomePageId = pageId
+                        isOnDefaultHomePage = isDefault
+                        viewModel.setActiveHomePageId(pageId)
+                    },
+                    onAddPage = { viewModel.addPage() },
+                    onRemovePage = viewModel::removePage,
+                    onSetDefaultPage = viewModel::setDefaultPage,
+                    onOpenEdgePanel = viewModel::openEdgePanel,
+                    onCloseEdgePanel = viewModel::closeEdgePanel,
+                    onRequestManageEdgePanelApps = {
+                        onShowEdgePanelAppPickerChange(true)
+                    },
+                    onRemoveEdgePanelApp = viewModel::removeEdgePanelApp,
+                    onReorderEdgePanelApps = viewModel::reorderEdgePanelApps,
+                    onClearEdgePanelApps = viewModel::clearEdgePanelApps,
+                ),
+                bubbles = HomeContactBubbleActions(
+                    onTapContactBubble = { bubble ->
+                        viewModel.toggleExpandContactBubble(bubble.threadId)
+                    },
+                    onCollapseContactBubble = viewModel::collapseContactBubble,
+                    onSwipeLeftContactBubble = viewModel::swipeLeftContactBubble,
+                    onSwipeRightContactBubble = viewModel::swipeRightContactBubble,
+                    onPersistContactBubbleAnchor = viewModel::setQuickReplyAnchorPosition,
+                    onLaunchContactBubbleAttachment = onLaunchContactBubbleAttachment,
+                    onClearContactBubbleAttachment = viewModel::clearContactBubbleAttachment,
+                    onLaunchContactBubbleVoice = onLaunchContactBubbleVoice,
+                    onConsumeContactBubbleSpeechInsertion = onConsumeContactBubbleSpeechInsertion,
+                    onSendContactBubbleReply = onSendContactBubbleReply,
+                    onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
+                ),
+                healthAndSpotify = HomeHealthAndSpotifyActions(
+                    onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
+                    onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
+                    onRefreshHealthMetricsIfStale = viewModel::refreshHealthMetricsIfStale,
+                    onConnectHealthConnect = onConnectHealthConnect,
+                    onQuickTapBedtimeSpotify = {
+                        val defaultPlaylist = viewModel.resolveDefaultSpotifySleepPlaylist()
+                        if (defaultPlaylist != null) {
+                            spotifyAppRemoteController.playPlaylist(
+                                activityContext = this@MainActivity,
+                                spotifyUri = defaultPlaylist.spotifyUri,
+                                playlistName = defaultPlaylist.name,
+                            )
+                        } else {
+                            viewModel.showStatusMessage(getString(R.string.bedtime_spotify_no_playlists_hint))
+                            viewModel.openBedtimeSpotifySettings()
+                        }
+                    },
+                    onPlayBedtimeSpotifyPlaylist = { playlist ->
+                        spotifyAppRemoteController.playPlaylist(
+                            activityContext = this@MainActivity,
+                            spotifyUri = playlist.spotifyUri,
+                            playlistName = playlist.name,
+                        )
+                    },
+                    onOpenBedtimeSpotifySettings = viewModel::openBedtimeSpotifySettings,
+                    onDismissBedtimeSpotifyForSession = viewModel::dismissBedtimeSpotifyForSession,
+                ),
+            ),
             modifier = Modifier.graphicsLayer { alpha = homeScreenAlpha },
+            signals = HomeScreenSignals(
+                homeResumeSignal = homeResumeTick,
+                homePageResetSignal = homeReturnToDefaultPageTick,
+                isSystemEdgeOverlayActive = hasOverlayPermission,
+                pendingContactBubbleSpeechInsertion = pendingContactBubbleSpeechInsertion,
+            ),
         )
     }
 
@@ -1572,114 +1617,132 @@ class MainActivity : ComponentActivity() {
     ) {
         SettingsBottomSheet(
             state = state,
-            onDismiss = viewModel::goToHomeScreen,
-            onExitAnimationComplete = viewModel::clearSettingsTransientStateAfterClose,
-            onSetShowFolderLabels = viewModel::setShowFolderLabels,
-            onSetHideDesktopFolders = viewModel::setHideDesktopFolders,
-            onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
-            onSetDrawerShowAppNames = viewModel::setDrawerShowAppNames,
-            onSetMenuIconScale = viewModel::setMenuIconScale,
-            onSetIconStyle = viewModel::setIconStyle,
-            onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
-            onSelectVeilGlassIconStyle = viewModel::setVeilGlassIconStyle,
-            onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
-            onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
-            onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
-            onSetBedtimeSpotifyManualOverrideEnabled = viewModel::setBedtimeSpotifyManualOverrideEnabled,
             spotifyConnectionState = spotifyConnectionState,
-            onSetBedtimeSpotifyPlaylistSlot = { slotIndex, name, urlOrUri, setAsDefault ->
-                viewModel.setBedtimeSpotifyPlaylistSlot(
-                    slotIndex = slotIndex,
-                    name = name,
-                    rawUrlOrUri = urlOrUri,
-                    setAsDefault = setAsDefault,
-                )
-            },
-            onClearBedtimeSpotifyPlaylistSlot = viewModel::clearBedtimeSpotifyPlaylistSlot,
-            onSwapBedtimeSpotifyPlaylistSlots = viewModel::swapBedtimeSpotifyPlaylistSlots,
-            onMoveBedtimeSpotifyOrbOnHome = viewModel::requestMoveBedtimeSpotifyOrb,
-            onResetBedtimeSpotifyOrbPosition = viewModel::resetBedtimeSpotifyOrbPosition,
-            onAuthorizeSpotify = onAuthorizeSpotify,
-            onToggleWakeUpAlarm = { enabled ->
-                if (!enabled) {
-                    pendingEnableWakeUpAlarmAfterPermission = false
-                    viewModel.setWakeUpAlarmEnabled(false)
-                } else if (WakeUpAlarmScheduler.canScheduleExactAlarms(this@MainActivity)) {
-                    viewModel.setWakeUpAlarmEnabled(true)
-                } else {
-                    pendingEnableWakeUpAlarmAfterPermission = true
-                    showWakeUpAlarmPermissionDialog = true
-                }
-            },
-            onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
-            onSetAppBubbleNotificationBoxEnabled = viewModel::setAppBubbleNotificationBoxEnabled,
-            onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
-            onToggleQuickReplyBubbles = onToggleQuickReplyBubbles,
-            onRequestContactsPermission = onRequestContactsPermission,
-            onSetQuickReplyAllowedFilter = viewModel::setQuickReplyAllowedFilter,
-            onSetQuickReplySelectedContactKeys = viewModel::setQuickReplySelectedContactKeys,
-            onRefreshContacts = viewModel::refreshContacts,
-            onSetShowSystemBars = viewModel::setShowSystemBars,
-            onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
-            onSetGooglePlacesApiKey = viewModel::setGooglePlacesApiKey,
-            onSetPlacesUseLocationBias = viewModel::setPlacesUseLocationBias,
-            onRequestPlacesLocationPermission = onRequestPlacesLocationPermission,
-            onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
-            onSetDoubleTapButtonApp = viewModel::setDoubleTapButtonApp,
-            onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
-            onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
-            onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
-            onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
-            onCreateFanFolder = onCreateFanFolder,
-            onEditFanFolder = onEditFanFolder,
-            onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
-            onReorderFanFolders = viewModel::reorderFolders,
-            onMoveActionButtonOnHome = viewModel::requestMoveActionButton,
-            onResetActionButtonPosition = {
-                viewModel.setActionButtonPosition(1.0f, 1.0f)
-            },
-            onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
-            onSetMiniSearchOrbEnabled = { enabled ->
-                viewModel.setMiniSearchOrbEnabled(enabled)
-                requestOverlayPermissionIfNeeded(enabled)
-            },
-            onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
-            onSetEdgePanelEnabled = { enabled ->
-                viewModel.setEdgePanelEnabled(enabled)
-                requestOverlayPermissionIfNeeded(enabled)
-            },
-            onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
-            onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
-            onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
-            onSetEdgePanelApps = viewModel::setEdgePanelApps,
-            onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
-            onSetBackTapEnabled = viewModel::setBackTapEnabled,
-            onSetBackTapTolerance = viewModel::setBackTapTolerance,
-            onSetBackTapDoubleProfile = viewModel::setBackTapDoubleProfile,
-            onSetBackTapTripleProfile = viewModel::setBackTapTripleProfile,
-            onSetBackTapDoubleAction = viewModel::setBackTapDoubleAction,
-            onSetBackTapDoubleAppPackage = viewModel::setBackTapDoubleAppPackage,
-            onSetBackTapTripleAction = viewModel::setBackTapTripleAction,
-            onSetBackTapTripleAppPackage = viewModel::setBackTapTripleAppPackage,
-            onSetBackTapHapticEnabled = viewModel::setBackTapHapticEnabled,
-            onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
-            onSetMediaZenEnabled = viewModel::setMediaZenEnabled,
-            onSetMediaZenTriggerOnBluetooth = viewModel::setMediaZenTriggerOnBluetooth,
-            onToggleMediaZenPackage = viewModel::toggleMediaZenPackage,
-            onToggleMediaZenExcludedBluetoothDevice = viewModel::toggleMediaZenExcludedBluetoothDevice,
-            onEnsureMediaZenRuleRegistered = viewModel::ensureMediaZenRuleRegistered,
-            onSetGameModeEnabled = viewModel::setGameModeEnabled,
-            onSetGameModeExtraPackages = viewModel::setGameModeExtraPackages,
-            onEnsureGameModeRuleRegistered = viewModel::ensureGameModeRuleRegistered,
-            onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
-            onToggleHealthMetric = viewModel::toggleHealthMetric,
-            onSetHealthStepGoal = viewModel::setHealthStepGoal,
-            onSetHealthCalorieGoal = viewModel::setHealthCalorieGoal,
-            onAddHomePage = { viewModel.addPage() },
-            onRemoveHomePage = viewModel::removePage,
-            onSetDefaultHomePage = viewModel::setDefaultPage,
-            onExportBackup = onExportBackup,
-            onImportBackup = onImportBackup,
+            actions = SettingsSheetActions(
+                onDismiss = viewModel::goToHomeScreen,
+                onExitAnimationComplete = viewModel::clearSettingsTransientStateAfterClose,
+                appearance = SettingsAppearanceActions(
+                    onSetShowFolderLabels = viewModel::setShowFolderLabels,
+                    onSetHideDesktopFolders = viewModel::setHideDesktopFolders,
+                    onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
+                    onSetDrawerShowAppNames = viewModel::setDrawerShowAppNames,
+                    onSetMenuIconScale = viewModel::setMenuIconScale,
+                    onSetIconStyle = viewModel::setIconStyle,
+                    onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
+                    onSelectVeilGlassIconStyle = viewModel::setVeilGlassIconStyle,
+                    onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
+                    onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
+                ),
+                spotifyAlarm = SettingsSpotifyAlarmActions(
+                    onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
+                    onSetBedtimeSpotifyManualOverrideEnabled = viewModel::setBedtimeSpotifyManualOverrideEnabled,
+                    onSetBedtimeSpotifyPlaylistSlot = { slotIndex, name, urlOrUri, setAsDefault ->
+                        viewModel.setBedtimeSpotifyPlaylistSlot(
+                            slotIndex = slotIndex,
+                            name = name,
+                            rawUrlOrUri = urlOrUri,
+                            setAsDefault = setAsDefault,
+                        )
+                    },
+                    onClearBedtimeSpotifyPlaylistSlot = viewModel::clearBedtimeSpotifyPlaylistSlot,
+                    onSwapBedtimeSpotifyPlaylistSlots = viewModel::swapBedtimeSpotifyPlaylistSlots,
+                    onMoveBedtimeSpotifyOrbOnHome = viewModel::requestMoveBedtimeSpotifyOrb,
+                    onResetBedtimeSpotifyOrbPosition = viewModel::resetBedtimeSpotifyOrbPosition,
+                    onAuthorizeSpotify = onAuthorizeSpotify,
+                    onToggleWakeUpAlarm = { enabled ->
+                        if (!enabled) {
+                            pendingEnableWakeUpAlarmAfterPermission = false
+                            viewModel.setWakeUpAlarmEnabled(false)
+                        } else if (WakeUpAlarmScheduler.canScheduleExactAlarms(this@MainActivity)) {
+                            viewModel.setWakeUpAlarmEnabled(true)
+                        } else {
+                            pendingEnableWakeUpAlarmAfterPermission = true
+                            showWakeUpAlarmPermissionDialog = true
+                        }
+                    },
+                ),
+                notifications = SettingsNotificationActions(
+                    onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
+                    onSetAppBubbleNotificationBoxEnabled = viewModel::setAppBubbleNotificationBoxEnabled,
+                    onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
+                    onToggleQuickReplyBubbles = onToggleQuickReplyBubbles,
+                    onRequestContactsPermission = onRequestContactsPermission,
+                    onSetQuickReplyAllowedFilter = viewModel::setQuickReplyAllowedFilter,
+                    onSetQuickReplySelectedContactKeys = viewModel::setQuickReplySelectedContactKeys,
+                    onRefreshContacts = viewModel::refreshContacts,
+                    onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
+                ),
+                systemSearch = SettingsSystemSearchActions(
+                    onSetShowSystemBars = viewModel::setShowSystemBars,
+                    onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
+                    onSetGooglePlacesApiKey = viewModel::setGooglePlacesApiKey,
+                    onSetPlacesUseLocationBias = viewModel::setPlacesUseLocationBias,
+                    onRequestPlacesLocationPermission = onRequestPlacesLocationPermission,
+                ),
+                buttonFolder = SettingsButtonFolderActions(
+                    onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
+                    onSetDoubleTapButtonApp = viewModel::setDoubleTapButtonApp,
+                    onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
+                    onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
+                    onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
+                    onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
+                    onCreateFanFolder = onCreateFanFolder,
+                    onEditFanFolder = onEditFanFolder,
+                    onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
+                    onReorderFanFolders = viewModel::reorderFolders,
+                    onMoveActionButtonOnHome = viewModel::requestMoveActionButton,
+                    onResetActionButtonPosition = {
+                        viewModel.setActionButtonPosition(1.0f, 1.0f)
+                    },
+                    onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
+                    onSetMiniSearchOrbEnabled = { enabled ->
+                        viewModel.setMiniSearchOrbEnabled(enabled)
+                        requestOverlayPermissionIfNeeded(enabled)
+                    },
+                    onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
+                ),
+                edgeGesture = SettingsEdgeAndGestureActions(
+                    onSetEdgePanelEnabled = { enabled ->
+                        viewModel.setEdgePanelEnabled(enabled)
+                        requestOverlayPermissionIfNeeded(enabled)
+                    },
+                    onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
+                    onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
+                    onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
+                    onSetEdgePanelApps = viewModel::setEdgePanelApps,
+                    onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
+                    onSetBackTapEnabled = viewModel::setBackTapEnabled,
+                    onSetBackTapTolerance = viewModel::setBackTapTolerance,
+                    onSetBackTapDoubleProfile = viewModel::setBackTapDoubleProfile,
+                    onSetBackTapTripleProfile = viewModel::setBackTapTripleProfile,
+                    onSetBackTapDoubleAction = viewModel::setBackTapDoubleAction,
+                    onSetBackTapDoubleAppPackage = viewModel::setBackTapDoubleAppPackage,
+                    onSetBackTapTripleAction = viewModel::setBackTapTripleAction,
+                    onSetBackTapTripleAppPackage = viewModel::setBackTapTripleAppPackage,
+                    onSetBackTapHapticEnabled = viewModel::setBackTapHapticEnabled,
+                ),
+                modesHealth = SettingsModesAndHealthActions(
+                    onSetMediaZenEnabled = viewModel::setMediaZenEnabled,
+                    onSetMediaZenTriggerOnBluetooth = viewModel::setMediaZenTriggerOnBluetooth,
+                    onToggleMediaZenPackage = viewModel::toggleMediaZenPackage,
+                    onToggleMediaZenExcludedBluetoothDevice = viewModel::toggleMediaZenExcludedBluetoothDevice,
+                    onEnsureMediaZenRuleRegistered = viewModel::ensureMediaZenRuleRegistered,
+                    onSetGameModeEnabled = viewModel::setGameModeEnabled,
+                    onSetGameModeExtraPackages = viewModel::setGameModeExtraPackages,
+                    onEnsureGameModeRuleRegistered = viewModel::ensureGameModeRuleRegistered,
+                    onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
+                    onToggleHealthMetric = viewModel::toggleHealthMetric,
+                    onSetHealthStepGoal = viewModel::setHealthStepGoal,
+                    onSetHealthCalorieGoal = viewModel::setHealthCalorieGoal,
+                ),
+                pagesBackup = SettingsPagesAndBackupActions(
+                    onAddHomePage = { viewModel.addPage() },
+                    onRemoveHomePage = viewModel::removePage,
+                    onSetDefaultHomePage = viewModel::setDefaultPage,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                ),
+            ),
         )
     }
 

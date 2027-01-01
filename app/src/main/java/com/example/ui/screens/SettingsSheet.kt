@@ -279,89 +279,8 @@ private fun matchesFilter(query: String, vararg terms: String): Boolean {
 @Composable
 fun SettingsBottomSheet(
     state: LauncherUiState,
-    onDismiss: () -> Unit,
-    onExitAnimationComplete: () -> Unit = {},
-    onSetShowFolderLabels: (Boolean) -> Unit,
-    onSetHideDesktopFolders: (Boolean) -> Unit = {},
-    onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
-    onSetDrawerShowAppNames: (Boolean) -> Unit = {},
-    onSetMenuIconScale: (Float) -> Unit,
-    onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
-    onSelectFilledColorIconStyle: () -> Unit = {},
-    onSelectVeilGlassIconStyle: () -> Unit = {},
-    onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
-    onOpenWallpaperStylesAndThemes: () -> Unit = {},
-    onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
-    onSetBedtimeSpotifyManualOverrideEnabled: (Boolean) -> Unit = {},
+    actions: SettingsSheetActions,
     spotifyConnectionState: SpotifyConnectionState = SpotifyConnectionState.NOT_AUTHORIZED,
-    onSetBedtimeSpotifyPlaylistSlot: (slotIndex: Int, name: String, urlOrUri: String, setAsDefault: Boolean) -> Unit = { _, _, _, _ -> },
-    onClearBedtimeSpotifyPlaylistSlot: (Int) -> Unit = {},
-    onSwapBedtimeSpotifyPlaylistSlots: (Int, Int) -> Unit = { _, _ -> },
-    onMoveBedtimeSpotifyOrbOnHome: () -> Unit = {},
-    onResetBedtimeSpotifyOrbPosition: () -> Unit = {},
-    onAuthorizeSpotify: () -> Unit = {},
-    onToggleWakeUpAlarm: (Boolean) -> Unit = {},
-    onSetNotificationsEnabled: (Boolean) -> Unit,
-    onSetAppBubbleNotificationBoxEnabled: (Boolean) -> Unit = {},
-    onSetNotificationPreviewPrivacy: (String) -> Unit,
-    onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
-    onRequestContactsPermission: () -> Unit = {},
-    onSetQuickReplyAllowedFilter: (String) -> Unit = {},
-    onSetQuickReplySelectedContactKeys: (List<String>) -> Unit = {},
-    onRefreshContacts: () -> Unit = {},
-    onSetShowSystemBars: (Boolean) -> Unit,
-    onSetAutoOpenDrawerKeyboard: (Boolean) -> Unit,
-    onSetGooglePlacesApiKey: (String) -> Unit = {},
-    onSetPlacesUseLocationBias: (Boolean) -> Unit = {},
-    onRequestPlacesLocationPermission: () -> Unit = {},
-    onSetPrimaryButtonApp: (String?) -> Unit,
-    onSetDoubleTapButtonApp: (String?) -> Unit = {},
-    onSetSecondaryButtonApp: (String?) -> Unit,
-    onSetButtonSwipeLeftApp: (String?) -> Unit,
-    onSetButtonSwipeDownApp: (String?) -> Unit,
-    onSetButtonSwipeRightApp: (String?) -> Unit,
-    onCreateFanFolder: () -> Unit = {},
-    onEditFanFolder: (AppFolder) -> Unit = {},
-    onMoveFolderToDesktop: (String) -> Unit = {},
-    onReorderFanFolders: (List<String>) -> Unit = {},
-    onMoveActionButtonOnHome: () -> Unit = {},
-    onResetActionButtonPosition: () -> Unit = {},
-    onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
-    onSetMiniSearchOrbEnabled: (Boolean) -> Unit = {},
-    onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
-    onSetEdgePanelEnabled: (Boolean) -> Unit = {},
-    onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
-    onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
-    onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
-    onSetEdgePanelApps: (List<String>) -> Unit = {},
-    onSetHomeDoubleTapAction: (String) -> Unit = {},
-    onSetBackTapEnabled: (Boolean) -> Unit = {},
-    onSetBackTapTolerance: (String) -> Unit = {},
-    onSetBackTapDoubleProfile: (BackTapCalibrationProfile?) -> Unit = {},
-    onSetBackTapTripleProfile: (BackTapCalibrationProfile?) -> Unit = {},
-    onSetBackTapDoubleAction: (String) -> Unit = {},
-    onSetBackTapDoubleAppPackage: (String?) -> Unit = {},
-    onSetBackTapTripleAction: (String) -> Unit = {},
-    onSetBackTapTripleAppPackage: (String?) -> Unit = {},
-    onSetBackTapHapticEnabled: (Boolean) -> Unit = {},
-    onOpenNotificationAccessSettings: () -> Unit = {},
-    onSetMediaZenEnabled: (Boolean) -> Unit = {},
-    onSetMediaZenTriggerOnBluetooth: (Boolean) -> Unit = {},
-    onToggleMediaZenPackage: (String) -> Unit = {},
-    onToggleMediaZenExcludedBluetoothDevice: (String, String) -> Unit = { _, _ -> },
-    onEnsureMediaZenRuleRegistered: () -> Unit = {},
-    onSetGameModeEnabled: (Boolean) -> Unit = {},
-    onSetGameModeExtraPackages: (Set<String>) -> Unit = {},
-    onEnsureGameModeRuleRegistered: () -> Unit = {},
-    onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
-    onToggleHealthMetric: (String) -> Unit = {},
-    onSetHealthStepGoal: (Int) -> Unit = {},
-    onSetHealthCalorieGoal: (Int) -> Unit = {},
-    onAddHomePage: () -> Unit = {},
-    onRemoveHomePage: (String) -> Unit = {},
-    onSetDefaultHomePage: (String) -> Unit = {},
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -400,7 +319,7 @@ fun SettingsBottomSheet(
         }
     }
     val actionButtonBringIntoView = remember { BringIntoViewRequester() }
-    val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
+    val latestOnExitComplete by rememberUpdatedState(actions.onExitAnimationComplete)
 
     val requestDismiss: () -> Unit = {
         if (state.isSettingsOpen && !isDismissing) {
@@ -408,7 +327,7 @@ fun SettingsBottomSheet(
             swipeDismissInFlight = true
             dismissController.markDismissInFlight()
             subDialog = null
-            onDismiss()
+            actions.onDismiss()
         }
     }
     val requestGestureDismiss: () -> Unit = {
@@ -1350,7 +1269,7 @@ fun SettingsBottomSheet(
                                         },
                                     ),
                                     checked = isWakeAlarmOn,
-                                    onCheckedChange = onToggleWakeUpAlarm,
+                                    onCheckedChange = actions.spotifyAlarm.onToggleWakeUpAlarm,
                                     testTag = "setting_wake_up_alarm",
                                 )
                             }
@@ -1406,7 +1325,7 @@ fun SettingsBottomSheet(
                                 title = folderLabelsTitle,
                                 subtitle = stringResource(R.string.settings_show_folder_labels_desc),
                                 checked = state.preferences.showFolderLabels,
-                                onCheckedChange = onSetShowFolderLabels,
+                                onCheckedChange = actions.appearance.onSetShowFolderLabels,
                                 testTag = "setting_show_folder_labels",
                             )
                         }
@@ -1416,7 +1335,7 @@ fun SettingsBottomSheet(
                                 title = hideDesktopFoldersTitle,
                                 subtitle = stringResource(R.string.settings_hide_desktop_folders_desc),
                                 checked = state.preferences.hideDesktopFolders,
-                                onCheckedChange = onSetHideDesktopFolders,
+                                onCheckedChange = actions.appearance.onSetHideDesktopFolders,
                                 testTag = "setting_hide_desktop_folders",
                             )
                         }
@@ -1426,7 +1345,7 @@ fun SettingsBottomSheet(
                                 title = folderPopupShowLabelsTitle,
                                 subtitle = stringResource(R.string.settings_folder_popup_show_labels_desc),
                                 checked = state.preferences.folderPopupShowLabels,
-                                onCheckedChange = onSetFolderPopupShowLabels,
+                                onCheckedChange = actions.appearance.onSetFolderPopupShowLabels,
                                 testTag = "setting_folder_popup_show_labels",
                             )
                         }
@@ -1436,7 +1355,7 @@ fun SettingsBottomSheet(
                                 title = drawerShowAppNamesTitle,
                                 subtitle = stringResource(R.string.settings_drawer_show_app_names_desc),
                                 checked = state.preferences.drawerShowAppNames,
-                                onCheckedChange = onSetDrawerShowAppNames,
+                                onCheckedChange = actions.appearance.onSetDrawerShowAppNames,
                                 testTag = "setting_drawer_show_app_names",
                             )
                         }
@@ -1473,7 +1392,7 @@ fun SettingsBottomSheet(
                                         val selected = state.preferences.homeDoubleTapAction == actionId
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { onSetHomeDoubleTapAction(actionId) },
+                                            onClick = { actions.edgeGesture.onSetHomeDoubleTapAction(actionId) },
                                             label = { Text(label, maxLines = 1) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
@@ -1502,7 +1421,7 @@ fun SettingsBottomSheet(
                                 title = edgePanelTitle,
                                 subtitle = stringResource(R.string.settings_edge_panel_desc),
                                 checked = state.preferences.edgePanelEnabled,
-                                onCheckedChange = onSetEdgePanelEnabled,
+                                onCheckedChange = actions.edgeGesture.onSetEdgePanelEnabled,
                                 testTag = "setting_edge_panel_enabled",
                             )
 
@@ -1515,7 +1434,7 @@ fun SettingsBottomSheet(
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_WIDTH_DP..EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
                                     step = 1f,
                                     accentColor = accentColor,
-                                    onValueChange = onSetEdgePanelHandleWidthDp,
+                                    onValueChange = actions.edgeGesture.onSetEdgePanelHandleWidthDp,
                                     testTag = "setting_edge_panel_width_stepper",
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -1526,7 +1445,7 @@ fun SettingsBottomSheet(
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION..EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
                                     step = 0.05f,
                                     accentColor = accentColor,
-                                    onValueChange = onSetEdgePanelHandleHeightFraction,
+                                    onValueChange = actions.edgeGesture.onSetEdgePanelHandleHeightFraction,
                                     testTag = "setting_edge_panel_length_stepper",
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -1537,7 +1456,7 @@ fun SettingsBottomSheet(
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION..EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
                                     step = 0.05f,
                                     accentColor = accentColor,
-                                    onValueChange = onSetEdgePanelHandleOffsetYFraction,
+                                    onValueChange = actions.edgeGesture.onSetEdgePanelHandleOffsetYFraction,
                                     testTag = "setting_edge_panel_position_stepper",
                                 )
                                 SettingsActionRow(
@@ -1570,7 +1489,7 @@ fun SettingsBottomSheet(
                             SettingsActionRow(
                                 title = wallpaperStylesThemesTitle,
                                 subtitle = stringResource(R.string.settings_wallpaper_style_desc),
-                                onClick = onOpenWallpaperStylesAndThemes,
+                                onClick = actions.appearance.onOpenWallpaperStylesAndThemes,
                                 testTag = "setting_wallpaper_styles_themes",
                             )
                             HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 6.dp))
@@ -1604,11 +1523,11 @@ fun SettingsBottomSheet(
                                 valueLabel = "$iconScalePercent%",
                                 onDecrement = {
                                     val next = (((iconScalePercent - 5).coerceAtLeast(80)) / 100f)
-                                    onSetMenuIconScale(next)
+                                    actions.appearance.onSetMenuIconScale(next)
                                 },
                                 onIncrement = {
                                     val next = (((iconScalePercent + 5).coerceAtMost(220)) / 100f)
-                                    onSetMenuIconScale(next)
+                                    actions.appearance.onSetMenuIconScale(next)
                                 },
                                 canDecrement = iconScalePercent > 80,
                                 canIncrement = iconScalePercent < 220,
@@ -1630,7 +1549,7 @@ fun SettingsBottomSheet(
                                 subtitle = stringResource(R.string.settings_global_folder_color_desc),
                                 selectedArgb = state.preferences.globalFolderColorArgb,
                                 defaultLabel = stringResource(R.string.settings_color_default),
-                                onSelectArgb = onSetGlobalFolderColorArgb,
+                                onSelectArgb = actions.appearance.onSetGlobalFolderColorArgb,
                                 defaultTestTag = "setting_global_folder_color_default",
                                 scaleTestTag = "setting_global_folder_color_scale",
                                 hexInputTestTag = "setting_global_folder_color_hex_input",
@@ -1723,24 +1642,24 @@ fun SettingsBottomSheet(
                                 onPickSwipeLeftButton = { subDialog = SettingsSubDialog.PickSwipeLeftButton },
                                 onPickSwipeDownButton = { subDialog = SettingsSubDialog.PickSwipeDownButton },
                                 onPickSwipeRightButton = { subDialog = SettingsSubDialog.PickSwipeRightButton },
-                                onResetActionButtonPosition = onResetActionButtonPosition,
-                                onMoveActionButtonOnHome = onMoveActionButtonOnHome,
-                                onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
-                                onSetMiniSearchOrbEnabled = onSetMiniSearchOrbEnabled,
-                                onSetBedtimeSpotifyEnabled = onSetBedtimeSpotifyEnabled,
-                                onSetBedtimeSpotifyManualOverrideEnabled = onSetBedtimeSpotifyManualOverrideEnabled,
+                                onResetActionButtonPosition = actions.buttonFolder.onResetActionButtonPosition,
+                                onMoveActionButtonOnHome = actions.buttonFolder.onMoveActionButtonOnHome,
+                                onSetActionButtonHapticEnabled = actions.buttonFolder.onSetActionButtonHapticEnabled,
+                                onSetMiniSearchOrbEnabled = actions.buttonFolder.onSetMiniSearchOrbEnabled,
+                                onSetBedtimeSpotifyEnabled = actions.spotifyAlarm.onSetBedtimeSpotifyEnabled,
+                                onSetBedtimeSpotifyManualOverrideEnabled = actions.spotifyAlarm.onSetBedtimeSpotifyManualOverrideEnabled,
                                 onEditBedtimeSpotifySlot = { slotIdx ->
                                     subDialog = SettingsSubDialog.EditBedtimeSpotifySlot(slotIdx)
                                 },
-                                onSwapBedtimeSpotifySlots = onSwapBedtimeSpotifyPlaylistSlots,
-                                onMoveBedtimeSpotifyOrbOnHome = onMoveBedtimeSpotifyOrbOnHome,
-                                onResetBedtimeSpotifyOrbPosition = onResetBedtimeSpotifyOrbPosition,
-                                onAuthorizeSpotify = onAuthorizeSpotify,
-                                onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
-                                onCreateFanFolder = onCreateFanFolder,
-                                onEditFanFolder = onEditFanFolder,
-                                onMoveFolderToDesktop = onMoveFolderToDesktop,
-                                onReorderFanFolders = onReorderFanFolders,
+                                onSwapBedtimeSpotifySlots = actions.spotifyAlarm.onSwapBedtimeSpotifyPlaylistSlots,
+                                onMoveBedtimeSpotifyOrbOnHome = actions.spotifyAlarm.onMoveBedtimeSpotifyOrbOnHome,
+                                onResetBedtimeSpotifyOrbPosition = actions.spotifyAlarm.onResetBedtimeSpotifyOrbPosition,
+                                onAuthorizeSpotify = actions.spotifyAlarm.onAuthorizeSpotify,
+                                onSetRadialTierSlideDistanceDp = actions.buttonFolder.onSetRadialTierSlideDistanceDp,
+                                onCreateFanFolder = actions.buttonFolder.onCreateFanFolder,
+                                onEditFanFolder = actions.buttonFolder.onEditFanFolder,
+                                onMoveFolderToDesktop = actions.buttonFolder.onMoveFolderToDesktop,
+                                onReorderFanFolders = actions.buttonFolder.onReorderFanFolders,
                             )
                         }
                     }
@@ -1800,18 +1719,18 @@ fun SettingsBottomSheet(
                             allApps = allApps,
                             useMonochromeIcons = state.preferences.useMonochromeIcons,
                             appPackIcons = state.appPackIcons,
-                            onSetEnabled = onSetBackTapEnabled,
-                            onSetTolerance = { selected -> onSetBackTapTolerance(selected.key) },
+                            onSetEnabled = actions.edgeGesture.onSetBackTapEnabled,
+                            onSetTolerance = { selected -> actions.edgeGesture.onSetBackTapTolerance(selected.key) },
                             onRegisterDoubleTap = { subDialog = SettingsSubDialog.RegisterBackTapDouble },
-                            onResetDoubleTapProfile = { onSetBackTapDoubleProfile(null) },
+                            onResetDoubleTapProfile = { actions.edgeGesture.onSetBackTapDoubleProfile(null) },
                             onRegisterTripleTap = { subDialog = SettingsSubDialog.RegisterBackTapTriple },
-                            onResetTripleTapProfile = { onSetBackTapTripleProfile(null) },
-                            onSetDoubleAction = onSetBackTapDoubleAction,
+                            onResetTripleTapProfile = { actions.edgeGesture.onSetBackTapTripleProfile(null) },
+                            onSetDoubleAction = actions.edgeGesture.onSetBackTapDoubleAction,
                             onPickDoubleApp = { subDialog = SettingsSubDialog.PickBackTapDoubleApp },
-                            onSetTripleAction = onSetBackTapTripleAction,
+                            onSetTripleAction = actions.edgeGesture.onSetBackTapTripleAction,
                             onPickTripleApp = { subDialog = SettingsSubDialog.PickBackTapTripleApp },
-                            onSetHapticEnabled = onSetBackTapHapticEnabled,
-                            onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
+                            onSetHapticEnabled = actions.edgeGesture.onSetBackTapHapticEnabled,
+                            onOpenNotificationAccessSettings = actions.notifications.onOpenNotificationAccessSettings,
                             onOpenAccessibilitySettings = {
                                 runCatching {
                                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -1853,7 +1772,7 @@ fun SettingsBottomSheet(
                                 title = healthPillEnabledTitle,
                                 subtitle = stringResource(R.string.settings_health_pill_enabled_desc),
                                 checked = state.preferences.healthEdgePillEnabled,
-                                onCheckedChange = onSetHealthEdgePillEnabled,
+                                onCheckedChange = actions.modesHealth.onSetHealthEdgePillEnabled,
                                 testTag = "setting_health_pill_enabled",
                             )
                         }
@@ -1890,7 +1809,7 @@ fun SettingsBottomSheet(
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable(enabled = !isOnlySelected) {
-                                            onToggleHealthMetric(metricType.key)
+                                            actions.modesHealth.onToggleHealthMetric(metricType.key)
                                         }
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                         .testTag("setting_health_metric_${metricType.key}"),
@@ -1899,7 +1818,7 @@ fun SettingsBottomSheet(
                                         checked = isChecked,
                                         onCheckedChange = {
                                             if (!isOnlySelected) {
-                                                onToggleHealthMetric(metricType.key)
+                                                actions.modesHealth.onToggleHealthMetric(metricType.key)
                                             }
                                         },
                                         colors = CheckboxDefaults.colors(
@@ -1949,12 +1868,12 @@ fun SettingsBottomSheet(
                                     intFmt.format(currentStepGoal),
                                 ),
                                 onDecrement = {
-                                    onSetHealthStepGoal(
+                                    actions.modesHealth.onSetHealthStepGoal(
                                         (currentStepGoal - 500).coerceAtLeast(HealthEdgePillDefaults.MIN_STEP_GOAL),
                                     )
                                 },
                                 onIncrement = {
-                                    onSetHealthStepGoal(
+                                    actions.modesHealth.onSetHealthStepGoal(
                                         (currentStepGoal + 500).coerceAtMost(HealthEdgePillDefaults.MAX_STEP_GOAL),
                                     )
                                 },
@@ -1984,12 +1903,12 @@ fun SettingsBottomSheet(
                                     intFmt.format(currentCalorieGoal),
                                 ),
                                 onDecrement = {
-                                    onSetHealthCalorieGoal(
+                                    actions.modesHealth.onSetHealthCalorieGoal(
                                         (currentCalorieGoal - 50).coerceAtLeast(HealthEdgePillDefaults.MIN_CALORIE_GOAL),
                                     )
                                 },
                                 onIncrement = {
-                                    onSetHealthCalorieGoal(
+                                    actions.modesHealth.onSetHealthCalorieGoal(
                                         (currentCalorieGoal + 50).coerceAtMost(HealthEdgePillDefaults.MAX_CALORIE_GOAL),
                                     )
                                 },
@@ -2045,9 +1964,9 @@ fun SettingsBottomSheet(
                                 },
                                 checked = state.preferences.placesUseLocationBias,
                                 onCheckedChange = { enabled ->
-                                    onSetPlacesUseLocationBias(enabled)
+                                    actions.systemSearch.onSetPlacesUseLocationBias(enabled)
                                     if (enabled && !state.hasLocationPermission) {
-                                        onRequestPlacesLocationPermission()
+                                        actions.systemSearch.onRequestPlacesLocationPermission()
                                     }
                                 },
                                 testTag = "setting_places_use_location",
@@ -2056,7 +1975,7 @@ fun SettingsBottomSheet(
                             if (!state.hasLocationPermission) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 VeilPillButton(
-                                    onClick = onRequestPlacesLocationPermission,
+                                    onClick = actions.systemSearch.onRequestPlacesLocationPermission,
                                     selected = true,
                                     tier = VeilSurfaceTier.SUBTLE,
                                     wallpaperLuminance = wallpaperLuma,
@@ -2103,7 +2022,7 @@ fun SettingsBottomSheet(
                             fun commitPlacesKey() {
                                 if (placesKeyInput.trim() != lastCommittedPlacesKey.trim()) {
                                     lastCommittedPlacesKey = placesKeyInput
-                                    onSetGooglePlacesApiKey(placesKeyInput)
+                                    actions.systemSearch.onSetGooglePlacesApiKey(placesKeyInput)
                                 }
                             }
 
@@ -2141,7 +2060,7 @@ fun SettingsBottomSheet(
                                                 onClick = {
                                                     placesKeyInput = ""
                                                     lastCommittedPlacesKey = ""
-                                                    onSetGooglePlacesApiKey("")
+                                                    actions.systemSearch.onSetGooglePlacesApiKey("")
                                                 },
                                                 modifier = Modifier
                                                     .heightIn(min = 48.dp)
@@ -2261,11 +2180,11 @@ fun SettingsBottomSheet(
                             triggerOnBluetooth = state.preferences.mediaZenTriggerOnBluetooth,
                             selectedPackages = state.preferences.mediaZenPackages,
                             excludedBluetoothDevices = state.preferences.mediaZenExcludedBluetoothDevices,
-                            onSetEnabled = onSetMediaZenEnabled,
-                            onSetTriggerOnBluetooth = onSetMediaZenTriggerOnBluetooth,
-                            onTogglePackage = onToggleMediaZenPackage,
-                            onToggleExcludedBluetoothDevice = onToggleMediaZenExcludedBluetoothDevice,
-                            onEnsureRuleRegistered = onEnsureMediaZenRuleRegistered,
+                            onSetEnabled = actions.modesHealth.onSetMediaZenEnabled,
+                            onSetTriggerOnBluetooth = actions.modesHealth.onSetMediaZenTriggerOnBluetooth,
+                            onTogglePackage = actions.modesHealth.onToggleMediaZenPackage,
+                            onToggleExcludedBluetoothDevice = actions.modesHealth.onToggleMediaZenExcludedBluetoothDevice,
+                            onEnsureRuleRegistered = actions.modesHealth.onEnsureMediaZenRuleRegistered,
                             hasDndAccess = hasMediaZenDndAccess,
                             onDndAccessChanged = { hasMediaZenDndAccess = it },
                         )
@@ -2312,8 +2231,8 @@ fun SettingsBottomSheet(
                             allApps = allApps,
                             hasDndAccess = hasMediaZenDndAccess,
                             onDndAccessChanged = { hasMediaZenDndAccess = it },
-                            onSetEnabled = onSetGameModeEnabled,
-                            onEnsureRuleRegistered = onEnsureGameModeRuleRegistered,
+                            onSetEnabled = actions.modesHealth.onSetGameModeEnabled,
+                            onEnsureRuleRegistered = actions.modesHealth.onEnsureGameModeRuleRegistered,
                             onOpenExtraGamesPicker = { subDialog = SettingsSubDialog.PickGameModeExtraApps },
                         )
                     }
@@ -2341,7 +2260,7 @@ fun SettingsBottomSheet(
                                 title = notificationsMasterTitle,
                                 subtitle = stringResource(R.string.settings_notifications_master_desc),
                                 checked = state.preferences.notificationsEnabled,
-                                onCheckedChange = onSetNotificationsEnabled,
+                                onCheckedChange = actions.notifications.onSetNotificationsEnabled,
                                 testTag = "setting_notifications_enabled",
                             )
                         }
@@ -2351,7 +2270,7 @@ fun SettingsBottomSheet(
                                 title = appBubbleBoxTitle,
                                 subtitle = stringResource(R.string.settings_app_bubble_box_desc),
                                 checked = state.preferences.appBubbleNotificationBoxEnabled,
-                                onCheckedChange = onSetAppBubbleNotificationBoxEnabled,
+                                onCheckedChange = actions.notifications.onSetAppBubbleNotificationBoxEnabled,
                                 testTag = "setting_app_bubble_box_enabled",
                             )
                         }
@@ -2381,7 +2300,7 @@ fun SettingsBottomSheet(
                                         val selected = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.FULL) },
+                                            onClick = { actions.notifications.onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.FULL) },
                                             label = { Text(stringResource(R.string.settings_privacy_full)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
@@ -2402,7 +2321,7 @@ fun SettingsBottomSheet(
                                         val selected = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.APP_NAME_ONLY
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.APP_NAME_ONLY) },
+                                            onClick = { actions.notifications.onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.APP_NAME_ONLY) },
                                             label = { Text(stringResource(R.string.settings_privacy_app_only)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
@@ -2423,7 +2342,7 @@ fun SettingsBottomSheet(
                                         val selected = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.DOT_ONLY
                                         FilterChip(
                                             selected = selected,
-                                            onClick = { onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.DOT_ONLY) },
+                                            onClick = { actions.notifications.onSetNotificationPreviewPrivacy(NotificationPreviewPrivacy.DOT_ONLY) },
                                             label = { Text(stringResource(R.string.settings_privacy_dot_only)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
@@ -2449,7 +2368,7 @@ fun SettingsBottomSheet(
                                 title = quickReplyBubblesTitle,
                                 subtitle = stringResource(R.string.settings_quick_reply_bubbles_desc),
                                 checked = state.preferences.quickReplyBubblesEnabled,
-                                onCheckedChange = onToggleQuickReplyBubbles,
+                                onCheckedChange = actions.notifications.onToggleQuickReplyBubbles,
                                 testTag = "setting_quick_reply_bubbles",
                             )
 
@@ -2488,7 +2407,7 @@ fun SettingsBottomSheet(
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 TextButton(
-                                                    onClick = onRequestContactsPermission,
+                                                    onClick = actions.notifications.onRequestContactsPermission,
                                                     modifier = Modifier.testTag("setting_grant_contacts_permission"),
                                                 ) {
                                                     Text(
@@ -2530,7 +2449,7 @@ fun SettingsBottomSheet(
                                                 subtitle = stringResource(R.string.settings_allowed_contacts_favorites_desc),
                                                 accentColor = accentColor,
                                                 onClick = {
-                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.FAVORITES)
+                                                    actions.notifications.onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.FAVORITES)
                                                 },
                                                 testTag = "setting_allowed_contacts_favorites",
                                             )
@@ -2540,7 +2459,7 @@ fun SettingsBottomSheet(
                                                 subtitle = stringResource(R.string.settings_allowed_contacts_all_desc),
                                                 accentColor = accentColor,
                                                 onClick = {
-                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.ALL)
+                                                    actions.notifications.onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.ALL)
                                                 },
                                                 testTag = "setting_allowed_contacts_all",
                                             )
@@ -2558,12 +2477,12 @@ fun SettingsBottomSheet(
                                                 accentColor = accentColor,
                                                 trailingActionLabel = stringResource(R.string.settings_allowed_contacts_edit),
                                                 onClick = {
-                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
+                                                    actions.notifications.onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
                                                     if (state.hasContactsPermission) {
-                                                        onRefreshContacts()
+                                                        actions.notifications.onRefreshContacts()
                                                         subDialog = SettingsSubDialog.PickSelectedContacts
                                                     } else {
-                                                        onRequestContactsPermission()
+                                                        actions.notifications.onRequestContactsPermission()
                                                     }
                                                 },
                                                 testTag = "setting_allowed_contacts_selected",
@@ -2608,7 +2527,7 @@ fun SettingsBottomSheet(
                                 title = statusBarTitle,
                                 subtitle = stringResource(R.string.settings_show_system_bars_desc),
                                 checked = state.preferences.showSystemBars,
-                                onCheckedChange = onSetShowSystemBars,
+                                onCheckedChange = actions.systemSearch.onSetShowSystemBars,
                                 testTag = "setting_show_system_bars",
                             )
                         }
@@ -2618,7 +2537,7 @@ fun SettingsBottomSheet(
                                 title = autoKeyboardTitle,
                                 subtitle = stringResource(R.string.settings_auto_open_drawer_keyboard_desc),
                                 checked = state.preferences.autoOpenDrawerKeyboard,
-                                onCheckedChange = onSetAutoOpenDrawerKeyboard,
+                                onCheckedChange = actions.systemSearch.onSetAutoOpenDrawerKeyboard,
                                 testTag = "setting_auto_open_drawer_keyboard",
                             )
                         }
@@ -2674,7 +2593,7 @@ fun SettingsBottomSheet(
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onExportBackup)
+                                    .clickable(onClick = actions.pagesBackup.onExportBackup)
                                     .padding(horizontal = 4.dp, vertical = 8.dp)
                                     .testTag("setting_export_backup"),
                             ) {
@@ -2710,7 +2629,7 @@ fun SettingsBottomSheet(
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onImportBackup)
+                                    .clickable(onClick = actions.pagesBackup.onImportBackup)
                                     .padding(horizontal = 4.dp, vertical = 8.dp)
                                     .testTag("setting_import_backup"),
                             ) {
@@ -2818,7 +2737,7 @@ fun SettingsBottomSheet(
                 maxSelectionCount = EdgePanelDefaults.MAX_APPS,
                 onDismiss = { subDialog = null },
                 onSave = { selected ->
-                    onSetEdgePanelApps(selected)
+                    actions.edgeGesture.onSetEdgePanelApps(selected)
                     subDialog = null
                 },
             )
@@ -2833,7 +2752,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetPrimaryButtonApp(key)
+                    actions.buttonFolder.onSetPrimaryButtonApp(key)
                     subDialog = null
                 },
             )
@@ -2848,7 +2767,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetDoubleTapButtonApp(key)
+                    actions.buttonFolder.onSetDoubleTapButtonApp(key)
                     subDialog = null
                 },
             )
@@ -2863,7 +2782,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetSecondaryButtonApp(key)
+                    actions.buttonFolder.onSetSecondaryButtonApp(key)
                     subDialog = null
                 },
             )
@@ -2878,7 +2797,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetButtonSwipeLeftApp(key)
+                    actions.buttonFolder.onSetButtonSwipeLeftApp(key)
                     subDialog = null
                 },
             )
@@ -2893,7 +2812,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetButtonSwipeDownApp(key)
+                    actions.buttonFolder.onSetButtonSwipeDownApp(key)
                     subDialog = null
                 },
             )
@@ -2908,7 +2827,7 @@ fun SettingsBottomSheet(
                 includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
-                    onSetButtonSwipeRightApp(key)
+                    actions.buttonFolder.onSetButtonSwipeRightApp(key)
                     subDialog = null
                 },
             )
@@ -2925,10 +2844,10 @@ fun SettingsBottomSheet(
                 allSlots = state.bedtimeSpotifySlots,
                 isDefault = existingPlaylist != null && existingPlaylist.id == effectiveDefaultId,
                 onSave = { name, urlOrUri, setAsDefault, targetSlotIndex ->
-                    onSetBedtimeSpotifyPlaylistSlot(targetSlotIndex, name, urlOrUri, setAsDefault)
+                    actions.spotifyAlarm.onSetBedtimeSpotifyPlaylistSlot(targetSlotIndex, name, urlOrUri, setAsDefault)
                 },
-                onClear = onClearBedtimeSpotifyPlaylistSlot,
-                onSwapSlot = onSwapBedtimeSpotifyPlaylistSlots,
+                onClear = actions.spotifyAlarm.onClearBedtimeSpotifyPlaylistSlot,
+                onSwapSlot = actions.spotifyAlarm.onSwapBedtimeSpotifyPlaylistSlots,
                 onDismiss = { subDialog = null },
             )
         }
@@ -2940,15 +2859,15 @@ fun SettingsBottomSheet(
                 selectedPackPackage = state.preferences.iconPackPackage,
                 installedPacks = state.installedIconPacks,
                 onSelect = { monochrome, packPkg ->
-                    onSetIconStyle(monochrome, packPkg)
+                    actions.appearance.onSetIconStyle(monochrome, packPkg)
                     subDialog = null
                 },
                 onSelectFilledColor = {
-                    onSelectFilledColorIconStyle()
+                    actions.appearance.onSelectFilledColorIconStyle()
                     subDialog = null
                 },
                 onSelectVeilGlass = {
-                    onSelectVeilGlassIconStyle()
+                    actions.appearance.onSelectVeilGlassIconStyle()
                     subDialog = null
                 },
                 onDismiss = { subDialog = null },
@@ -2960,8 +2879,8 @@ fun SettingsBottomSheet(
                 initialSelectedKeys = state.preferences.quickReplySelectedContactKeys,
                 onDismiss = { subDialog = null },
                 onSave = { keys ->
-                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
-                    onSetQuickReplySelectedContactKeys(keys)
+                    actions.notifications.onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
+                    actions.notifications.onSetQuickReplySelectedContactKeys(keys)
                     subDialog = null
                 },
             )
@@ -2975,9 +2894,9 @@ fun SettingsBottomSheet(
                 appPackIcons = state.appPackIcons,
                 onDismiss = { subDialog = null },
                 onSelect = { pkg ->
-                    onSetBackTapDoubleAppPackage(pkg)
+                    actions.edgeGesture.onSetBackTapDoubleAppPackage(pkg)
                     if (!pkg.isNullOrBlank()) {
-                        onSetBackTapDoubleAction(BackTapAction.OPEN_APP)
+                        actions.edgeGesture.onSetBackTapDoubleAction(BackTapAction.OPEN_APP)
                     }
                     subDialog = null
                 },
@@ -2992,9 +2911,9 @@ fun SettingsBottomSheet(
                 appPackIcons = state.appPackIcons,
                 onDismiss = { subDialog = null },
                 onSelect = { pkg ->
-                    onSetBackTapTripleAppPackage(pkg)
+                    actions.edgeGesture.onSetBackTapTripleAppPackage(pkg)
                     if (!pkg.isNullOrBlank()) {
-                        onSetBackTapTripleAction(BackTapAction.OPEN_APP)
+                        actions.edgeGesture.onSetBackTapTripleAction(BackTapAction.OPEN_APP)
                     }
                     subDialog = null
                 },
@@ -3008,7 +2927,7 @@ fun SettingsBottomSheet(
                 appPackIcons = state.appPackIcons,
                 onDismiss = { subDialog = null },
                 onSave = { selectedPackages ->
-                    onSetGameModeExtraPackages(selectedPackages)
+                    actions.modesHealth.onSetGameModeExtraPackages(selectedPackages)
                     subDialog = null
                 },
             )
@@ -3017,7 +2936,7 @@ fun SettingsBottomSheet(
             BackTapCalibrationDialog(
                 targetTapCount = 2,
                 tolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance),
-                onSaveProfile = onSetBackTapDoubleProfile,
+                onSaveProfile = actions.edgeGesture.onSetBackTapDoubleProfile,
                 onDismiss = { subDialog = null },
             )
         }
@@ -3025,16 +2944,16 @@ fun SettingsBottomSheet(
             BackTapCalibrationDialog(
                 targetTapCount = 3,
                 tolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance),
-                onSaveProfile = onSetBackTapTripleProfile,
+                onSaveProfile = actions.edgeGesture.onSetBackTapTripleProfile,
                 onDismiss = { subDialog = null },
             )
         }
         SettingsSubDialog.ManagePages -> {
             ManagePagesDialog(
                 preferences = state.preferences,
-                onAddPage = onAddHomePage,
-                onRemovePage = onRemoveHomePage,
-                onSetDefaultPage = onSetDefaultHomePage,
+                onAddPage = actions.pagesBackup.onAddHomePage,
+                onRemovePage = actions.pagesBackup.onRemoveHomePage,
+                onSetDefaultPage = actions.pagesBackup.onSetDefaultHomePage,
                 onDismiss = { subDialog = null },
             )
         }

@@ -345,160 +345,9 @@ internal fun computeShortestCircularPageTarget(
 fun HomeScreen(
     state: LauncherUiState,
     widgetHost: LauncherWidgetHost,
-    onLaunchApp: (AppItem) -> Unit,
-    onToggleFolder: (String) -> Unit,
-    onCollapseAllFolders: () -> Unit,
-    onOpenDrawer: () -> Unit,
-    onOpenQuickSearch: () -> Unit = {},
-    onSwipeDown: () -> Unit,
-    onDoubleTapEmptySpace: () -> Unit = {},
-    onOpenSettings: () -> Unit,
-    onOpenButtonSettings: () -> Unit = onOpenSettings,
-    onOpenClockSettings: (String?) -> Unit,
-    onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings(null) },
-    onOpenAddWidgetAtPosition: (Float, Float, String) -> Unit,
-    onOpenAddAppAtPosition: (Float, Float) -> Unit,
-    onOpenAddFolderAtPosition: (Float, Float) -> Unit,
-    onOpenWallpaperAndStyle: () -> Unit,
-    onTapDualButton: () -> Unit,
-    onDoubleTapDualButton: () -> Unit = {},
-    onSwipeUpButton: () -> Unit,
-    onSwipeLeftButton: () -> Unit,
-    onSwipeDownButton: () -> Unit,
-    onSwipeRightButton: () -> Unit,
-    onSetActionButtonPosition: (Float, Float) -> Unit = { _, _ -> },
-    onSetMiniSearchOrbPosition: (Float, Float) -> Unit = { _, _ -> },
-    onSetBedtimeSpotifyOrbPosition: (Float, Float) -> Unit = { _, _ -> },
-    onRequestWeatherPermission: () -> Unit,
-    onOpenWeatherApp: () -> Unit,
-    onOpenMusicApp: () -> Unit,
-    onMediaRewind15: () -> Unit,
-    onMediaPlayPause: () -> Unit,
-    onMediaFastForward15: () -> Unit,
-    onMediaSeekTo: (Long) -> Unit,
-    onDismissMusicPlayer: () -> Unit = {},
-    onStopAndCloseMusicPlayer: () -> Unit = {},
-    onSetMusicPlayerPosition: (Float, Float) -> Unit,
-    onOpenNotificationAccessSettings: () -> Unit = {},
-    onDismissNotificationAccessPrompt: () -> Unit = {},
-    onEnterWidgetEditMode: (String) -> Unit,
-    onExitWidgetEditMode: () -> Unit,
-    onCommitBuiltInHeaderTransform: (
-        topOffsetDp: Float,
-        offsetXDp: Float,
-        fontScale: Float,
-        widthFraction: Float,
-    ) -> Unit,
-    onSetBuiltInStackable: (Boolean) -> Unit,
-    onRequestAddBuiltInStackPage: () -> Unit,
-    onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
-    onUpdateHeaderWidgetLayout: (
-        widgetId: String,
-        widthFraction: Float,
-        customHeightDp: Int?,
-        offsetXdp: Float,
-        offsetYdp: Float,
-    ) -> Unit,
-    onMoveWidgetToPage: (
-        widgetId: String,
-        targetPageId: String,
-        newX: Float,
-        newY: Float,
-        widthFraction: Float?,
-        customHeightDp: Int?,
-    ) -> Unit = { widgetId, _, newX, newY, widthFraction, customHeightDp ->
-        val fallbackSlot = state.preferences.headerWidgets.firstOrNull { it.id == widgetId }
-        onUpdateHeaderWidgetLayout(
-            widgetId,
-            widthFraction ?: fallbackSlot?.widthFraction ?: 1f,
-            customHeightDp ?: fallbackSlot?.customHeightDp,
-            newX,
-            newY,
-        )
-    },
-    onSetHeaderWidgetStackable: (widgetId: String, stackable: Boolean) -> Unit,
-    onRequestAddHeaderStackPage: (widgetId: String) -> Unit,
-    onRemoveHeaderStackPage: (widgetId: String, page: StackedWidgetPage) -> Unit,
-    onMergeHeaderWidgets: (targetWidgetId: String, sourceWidgetId: String) -> Unit,
-    onRemoveDisplayedHeaderWidget: (WidgetSlotConfig, StackedWidgetPage?) -> Unit,
-    onUpdateFolderWidgetLayout: (
-        folderId: String,
-        widthFraction: Float,
-        customHeightDp: Int?,
-        offsetXdp: Float,
-        offsetYdp: Float,
-    ) -> Unit,
-    onSetFolderWidgetStackable: (folderId: String, stackable: Boolean) -> Unit,
-    onRequestAddFolderStackPage: (folderId: String) -> Unit,
-    onRemoveFolderStackPage: (folderId: String, page: StackedWidgetPage) -> Unit,
-    onClearFolderWidget: (folderId: String) -> Unit,
-    onUpdateHeaderObsidianModules: ((widgetId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
-    onUpdateBuiltInHeaderStackObsidianModules: ((pageId: String, List<ObsidianModuleType>) -> Unit)? = null,
-    onUpdateFolderObsidianModules: ((folderId: String, pageId: String?, List<ObsidianModuleType>) -> Unit)? = null,
-    onDismissAlert: (String) -> Unit,
-    onClearFolderAlerts: (folderId: String) -> Unit,
-    onClearRadialFanNotifications: () -> Unit = {},
-    onClearRadialFanAlertItems: (List<RadialFanNotificationItem>) -> Unit = {},
-    onOpenRadialFanNotification: (RadialFanNotificationItem) -> Unit = {},
-    onCloseOrbNotificationBox: () -> Unit = {},
-    onOpenOrbNotification: (RadialFanNotificationItem, List<RadialFanNotificationItem>) -> Unit = { item, _ ->
-        onOpenRadialFanNotification(item)
-    },
-    onDismissOrbNotificationItems: (List<RadialFanNotificationItem>) -> Unit = onClearRadialFanAlertItems,
-    onDismissAllOrbNotifications: () -> Unit = onClearRadialFanNotifications,
-    onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit = {},
-    onSetFavoriteAppPosition: (String, Float, Float) -> Unit,
-    onRemoveFavoriteApp: (AppItem) -> Unit,
-    onRenameApp: (AppItem) -> Unit,
-    onChangeAppIcon: (AppItem) -> Unit,
-    onSetFolderPosition: (String, Float, Float) -> Unit,
-    onStartReorderFolderApps: (folderId: String) -> Unit,
-    onStopReorderFolderApps: () -> Unit,
-    onCommitFolderOrder: (folderId: String, orderedAppKeys: List<String>) -> Unit,
-    onOpenAppInfo: (AppItem) -> Unit,
-    onUninstallApp: (AppItem) -> Unit,
-    onRequestEditFolder: (AppFolder) -> Unit,
-    onRequestEditFolderApps: (AppFolder) -> Unit,
-    onRequestAddFolderWidget: (AppFolder) -> Unit,
-    onRequestReplaceFolderWidget: (AppFolder) -> Unit,
-    onRemoveAppFromFolder: (folderId: String, AppItem) -> Unit,
-    onDeleteFolder: (folderId: String) -> Unit,
-    onAbsorbFolderToRadialFan: (folderId: String) -> Unit = {},
-    onMoveFolderToDesktop: (folderId: String) -> Unit = {},
-    homeResumeSignal: Int = 0,
-    homePageResetSignal: Int = 0,
-    onActivePageChanged: (pageId: String, isDefault: Boolean) -> Unit = { _, _ -> },
-    onAddPage: () -> Unit = {},
-    onRemovePage: (String) -> Unit = {},
-    onSetDefaultPage: (String) -> Unit = {},
-    isSystemEdgeOverlayActive: Boolean = false,
-    onOpenEdgePanel: () -> Unit = {},
-    onCloseEdgePanel: () -> Unit = {},
-    onRequestManageEdgePanelApps: () -> Unit = {},
-    onRemoveEdgePanelApp: (String) -> Unit = {},
-    onReorderEdgePanelApps: (List<String>) -> Unit = {},
-    onClearEdgePanelApps: () -> Unit = {},
-    onTapContactBubble: (ContactBubbleThread) -> Unit = {},
-    onCollapseContactBubble: () -> Unit = {},
-    onSwipeLeftContactBubble: (ContactBubbleThread) -> Unit = {},
-    onSwipeRightContactBubble: (ContactBubbleThread) -> Unit = {},
-    onPersistContactBubbleAnchor: (Float, Float) -> Unit = { _, _ -> },
-    onLaunchContactBubbleAttachment: (ContactBubbleThread) -> Unit = {},
-    onClearContactBubbleAttachment: (String) -> Unit = {},
-    onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit = {},
-    pendingContactBubbleSpeechInsertion: QuickReplySpeechInsertion? = null,
-    onConsumeContactBubbleSpeechInsertion: (Long) -> Unit = {},
-    onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
-    onOpenContactBubbleConversation: (ContactBubbleThread) -> Unit = {},
-    onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
-    onRefreshHealthMetrics: (Boolean) -> Unit = {},
-    onRefreshHealthMetricsIfStale: () -> Unit = {},
-    onConnectHealthConnect: () -> Unit = {},
-    onQuickTapBedtimeSpotify: () -> Unit = {},
-    onPlayBedtimeSpotifyPlaylist: (SpotifySleepPlaylist) -> Unit = {},
-    onOpenBedtimeSpotifySettings: () -> Unit = {},
-    onDismissBedtimeSpotifyForSession: () -> Unit = {},
+    actions: HomeScreenActions,
     modifier: Modifier = Modifier,
+    signals: HomeScreenSignals = HomeScreenSignals(),
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -536,7 +385,7 @@ fun HomeScreen(
     val wallpaperSampler = LocalWallpaperLuminanceSampler.current
     val homeSpecForSampler = state.preferences.homeWallpaperSpec
     LaunchedEffect(
-        homeResumeSignal,
+        signals.homeResumeSignal,
         wallpaperSampler,
         homeSpecForSampler.kind,
         homeSpecForSampler.mediaPath,
@@ -591,7 +440,7 @@ fun HomeScreen(
     }
     val currentHomePage = homePages.getOrElse(currentRealHomePageIndex) { HomePageDefaults.defaultPage() }
     val latestCurrentHomePageId by rememberUpdatedState(currentHomePage.id)
-    val latestOnActivePageChanged by rememberUpdatedState(onActivePageChanged)
+    val latestOnActivePageChanged by rememberUpdatedState(actions.pagesAndEdge.onActivePageChanged)
     val radialHapticController = remember(homeContext) { ActionButtonHapticController(homeContext) }
     DisposableEffect(radialHapticController) {
         onDispose { radialHapticController.release() }
@@ -717,9 +566,9 @@ fun HomeScreen(
     val latestRootBoxCoords by rememberUpdatedState(rootBoxCoords)
     val latestHomePages by rememberUpdatedState(homePages)
     val latestHomePageCount by rememberUpdatedState(homePageCount)
-    val latestOnMoveWidgetToPage by rememberUpdatedState(onMoveWidgetToPage)
-    val latestOnUpdateHeaderWidgetLayout by rememberUpdatedState(onUpdateHeaderWidgetLayout)
-    val latestOnMergeHeaderWidgets by rememberUpdatedState(onMergeHeaderWidgets)
+    val latestOnMoveWidgetToPage by rememberUpdatedState(actions.headerWidgets.onMoveWidgetToPage)
+    val latestOnUpdateHeaderWidgetLayout by rememberUpdatedState(actions.headerWidgets.onUpdateHeaderWidgetLayout)
+    val latestOnMergeHeaderWidgets by rememberUpdatedState(actions.headerWidgets.onMergeHeaderWidgets)
     val latestHeaderWidgets by rememberUpdatedState(state.preferences.headerWidgets)
     val isDraggingWidget = activeDragTarget is ActiveDragTarget.Widget || activeCrossPageDrag != null
     val latestIsDraggingWidget by rememberUpdatedState(isDraggingWidget)
@@ -785,8 +634,8 @@ fun HomeScreen(
     val latestHealthPillBounds by rememberUpdatedState(healthEdgePillBoundsInRoot)
     val latestHomeCoords by rememberUpdatedState(homeRootCoords)
     val latestCanvasBounds by rememberUpdatedState(canvasBoundsInRoot)
-    val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
-    val latestOnSwipeDown by rememberUpdatedState(onSwipeDown)
+    val latestOnOpenDrawer by rememberUpdatedState(actions.navigation.onOpenDrawer)
+    val latestOnSwipeDown by rememberUpdatedState(actions.navigation.onSwipeDown)
 
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
@@ -825,7 +674,7 @@ fun HomeScreen(
         if (hasExpandedFolder && !isClosingFolder) {
             isClosingFolder = true
             dismissController.markDismissInFlight()
-            onCollapseAllFolders()
+            actions.navigation.onCollapseAllFolders()
         }
     }
 
@@ -956,8 +805,8 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(homePageResetSignal) {
-        if (homePageResetSignal > 0 && isLoopingHomePager) {
+    LaunchedEffect(signals.homePageResetSignal) {
+        if (signals.homePageResetSignal > 0 && isLoopingHomePager) {
             val targetVirtual = computeShortestCircularPageTarget(
                 currentVirtualPage = homePagerState.currentPage,
                 targetRealPageIndex = defaultHomePageIndex,
@@ -1171,7 +1020,7 @@ fun HomeScreen(
         isButtonSettingsMenuExpanded = false
     }
     BackHandler(enabled = isButtonMoveMode) {
-        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+        actions.orb.onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
         isButtonMoveMode = false
     }
     BackHandler(enabled = isSpotifySettingsMenuExpanded) {
@@ -1181,12 +1030,12 @@ fun HomeScreen(
         val finalX = liveSpotifyOrbHorizontalBias
         val finalY = liveSpotifyOrbVerticalBias
         if (finalX != null && finalY != null) {
-            onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+            actions.orb.onSetBedtimeSpotifyOrbPosition(finalX, finalY)
         }
         isSpotifyOrbMoveMode = false
     }
 
-    val latestOnDoubleTapEmptySpace by rememberUpdatedState(onDoubleTapEmptySpace)
+    val latestOnDoubleTapEmptySpace by rememberUpdatedState(actions.navigation.onDoubleTapEmptySpace)
     val isDoubleTapEnabled = state.preferences.homeDoubleTapAction != HomeDoubleTapAction.NONE
 
     CompositionLocalProvider(LocalScreenBoundsSize provides homeScreenSizePx) {
@@ -1269,18 +1118,18 @@ fun HomeScreen(
                             val finalX = liveSpotifyOrbHorizontalBias
                             val finalY = liveSpotifyOrbVerticalBias
                             if (finalX != null && finalY != null) {
-                                onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                actions.orb.onSetBedtimeSpotifyOrbPosition(finalX, finalY)
                             }
                             isSpotifyOrbMoveMode = false
                         } else if (isButtonSettingsMenuExpanded) {
                             isButtonSettingsMenuExpanded = false
                         } else if (isButtonMoveMode) {
-                            onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                            actions.orb.onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                             isButtonMoveMode = false
                         } else if (emptySpaceMenuExpanded) {
                             emptySpaceMenuExpanded = false
                         } else if (state.editingWidgetKey != null) {
-                            onExitWidgetEditMode()
+                            actions.headerWidgets.onExitWidgetEditMode()
                         }
                     },
                     onDoubleTap = if (isDoubleTapEnabled) {
@@ -1311,7 +1160,7 @@ fun HomeScreen(
                             val inEdgeZone = offset.x < sideExclusionPx ||
                                 offset.x > (size.width - sideExclusionPx) ||
                                 offset.y > (size.height - bottomExclusionPx)
-                            if (!inEdgeZone) onExitWidgetEditMode()
+                            if (!inEdgeZone) actions.headerWidgets.onExitWidgetEditMode()
                             return@detectTapGestures
                         }
                         val (isEmpty, rootPos) = isEmptyWorkspaceTouch(offset)
@@ -2636,25 +2485,25 @@ fun HomeScreen(
                             true
                         },
                         onReportRestingBounds = onReportRestingBounds,
-                        onEnterEditMode = { onEnterWidgetEditMode(slotKey) },
-                        onExitEditMode = onExitWidgetEditMode,
+                        onEnterEditMode = { actions.headerWidgets.onEnterWidgetEditMode(slotKey) },
+                        onExitEditMode = actions.headerWidgets.onExitWidgetEditMode,
                         onCommitLayout = { wf, ch, ox, oy ->
-                            onUpdateHeaderWidgetLayout(slot.id, wf, ch, ox, oy)
+                            actions.headerWidgets.onUpdateHeaderWidgetLayout(slot.id, wf, ch, ox, oy)
                         },
                         onToggleStackable = { stackable ->
-                            onSetHeaderWidgetStackable(slot.id, stackable)
+                            actions.headerWidgets.onSetHeaderWidgetStackable(slot.id, stackable)
                         },
                         onRequestAddStackPage = {
-                            onRequestAddHeaderStackPage(slot.id)
+                            actions.headerWidgets.onRequestAddHeaderStackPage(slot.id)
                         },
                         onRemoveStackPage = { page ->
-                            onRemoveHeaderStackPage(slot.id, page)
+                            actions.headerWidgets.onRemoveHeaderStackPage(slot.id, page)
                         },
                         onDeleteWidget = {
-                            onRemoveDisplayedHeaderWidget(slot, null)
+                            actions.headerWidgets.onRemoveDisplayedHeaderWidget(slot, null)
                         },
                         onRemoveDisplayedPage = { displayed ->
-                            onRemoveDisplayedHeaderWidget(slot, displayed)
+                            actions.headerWidgets.onRemoveDisplayedHeaderWidget(slot, displayed)
                         },
                         onBoundsChanged = { rect ->
                             widgetBoundsInRoot[slot.id] = rect
@@ -2679,19 +2528,19 @@ fun HomeScreen(
                                 }
                                 ?.id
                             if (targetId != null) {
-                                onMergeHeaderWidgets(targetId, slot.id)
+                                actions.headerWidgets.onMergeHeaderWidgets(targetId, slot.id)
                                 true
                             } else {
                                 false
                             }
                         },
-                        onOpenClockSettings = { onOpenClockSettings(slot.id) },
+                        onOpenClockSettings = { actions.navigation.onOpenClockSettings(slot.id) },
                         onOpenPageSettings = { pageId ->
-                            onOpenWidgetSettings(WidgetSettingsTarget.HeaderWidget(slot.id, pageId))
+                            actions.navigation.onOpenWidgetSettings(WidgetSettingsTarget.HeaderWidget(slot.id, pageId))
                         },
-                        onRequestWeatherPermission = onRequestWeatherPermission,
-                        onOpenWeatherApp = onOpenWeatherApp,
-                        onObsidianModulesChange = onUpdateHeaderObsidianModules?.let { cb ->
+                        onRequestWeatherPermission = actions.mediaWeather.onRequestWeatherPermission,
+                        onOpenWeatherApp = actions.mediaWeather.onOpenWeatherApp,
+                        onObsidianModulesChange = actions.headerWidgets.onUpdateHeaderObsidianModules?.let { cb ->
                             { pageId, modules -> cb(slot.id, pageId, modules) }
                         },
                     )
@@ -2772,17 +2621,17 @@ fun HomeScreen(
                     onWidgetDragStart = onWidgetDragStart,
                     onWidgetDragEnd = onWidgetDragEnd,
                     onReportRestingBounds = onReportRestingBounds,
-                    onEnterWidgetEditMode = onEnterWidgetEditMode,
-                    onExitWidgetEditMode = onExitWidgetEditMode,
-                    onCommitBuiltInHeaderTransform = onCommitBuiltInHeaderTransform,
-                    onSetBuiltInStackable = onSetBuiltInStackable,
-                    onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
-                    onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
-                    onOpenClockSettings = { onOpenClockSettings(null) },
-                    onOpenWidgetSettings = onOpenWidgetSettings,
-                    onRequestWeatherPermission = onRequestWeatherPermission,
-                    onOpenWeatherApp = onOpenWeatherApp,
-                    onObsidianModulesChange = onUpdateBuiltInHeaderStackObsidianModules,
+                    onEnterWidgetEditMode = actions.headerWidgets.onEnterWidgetEditMode,
+                    onExitWidgetEditMode = actions.headerWidgets.onExitWidgetEditMode,
+                    onCommitBuiltInHeaderTransform = actions.headerWidgets.onCommitBuiltInHeaderTransform,
+                    onSetBuiltInStackable = actions.headerWidgets.onSetBuiltInStackable,
+                    onRequestAddBuiltInStackPage = actions.headerWidgets.onRequestAddBuiltInStackPage,
+                    onRemoveDisplayedBuiltInHeaderPage = actions.headerWidgets.onRemoveDisplayedBuiltInHeaderPage,
+                    onOpenClockSettings = { actions.navigation.onOpenClockSettings(null) },
+                    onOpenWidgetSettings = actions.navigation.onOpenWidgetSettings,
+                    onRequestWeatherPermission = actions.mediaWeather.onRequestWeatherPermission,
+                    onOpenWeatherApp = actions.mediaWeather.onOpenWeatherApp,
+                    onObsidianModulesChange = actions.headerWidgets.onUpdateBuiltInHeaderStackObsidianModules,
                 )
                 }
 
@@ -2808,14 +2657,14 @@ fun HomeScreen(
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
                         onReportLayoutCandidate = onReportLayoutCandidate,
-                        onCommitPosition = onSetMusicPlayerPosition,
-                        onOpenMusicApp = onOpenMusicApp,
-                        onRewind15 = onMediaRewind15,
-                        onPlayPause = onMediaPlayPause,
-                        onFastForward15 = onMediaFastForward15,
-                        onSeekTo = onMediaSeekTo,
-                        onDismissOnly = onDismissMusicPlayer,
-                        onStopAndClose = onStopAndCloseMusicPlayer,
+                        onCommitPosition = actions.mediaWeather.onSetMusicPlayerPosition,
+                        onOpenMusicApp = actions.mediaWeather.onOpenMusicApp,
+                        onRewind15 = actions.mediaWeather.onMediaRewind15,
+                        onPlayPause = actions.mediaWeather.onMediaPlayPause,
+                        onFastForward15 = actions.mediaWeather.onMediaFastForward15,
+                        onSeekTo = actions.mediaWeather.onMediaSeekTo,
+                        onDismissOnly = actions.mediaWeather.onDismissMusicPlayer,
+                        onStopAndClose = actions.mediaWeather.onStopAndCloseMusicPlayer,
                     )
                 }
 
@@ -2856,15 +2705,15 @@ fun HomeScreen(
                         onReportRestingBounds = onReportRestingBounds,
                         onReportLayoutCandidate = onReportLayoutCandidate,
                         onCommitPosition = { xDp, yDp ->
-                            onSetFavoriteAppPosition(app.componentKey, xDp, yDp)
+                            actions.items.onSetFavoriteAppPosition(app.componentKey, xDp, yDp)
                         },
-                        onClick = { onLaunchApp(app) },
-                        onRenameApp = { onRenameApp(app) },
-                        onChangeAppIcon = { onChangeAppIcon(app) },
-                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                        onOpenAppInfo = { onOpenAppInfo(app) },
-                        onRemoveFromHome = { onRemoveFavoriteApp(app) },
-                        onUninstallApp = { onUninstallApp(app) },
+                        onClick = { actions.navigation.onLaunchApp(app) },
+                        onRenameApp = { actions.items.onRenameApp(app) },
+                        onChangeAppIcon = { actions.items.onChangeAppIcon(app) },
+                        onDismissUnread = { actions.alerts.onDismissAlert(app.badgeKey()) },
+                        onOpenAppInfo = { actions.items.onOpenAppInfo(app) },
+                        onRemoveFromHome = { actions.items.onRemoveFavoriteApp(app) },
+                        onUninstallApp = { actions.items.onUninstallApp(app) },
                     )
                 }
 
@@ -2910,7 +2759,7 @@ fun HomeScreen(
                                 isFolderDropHoveringButton = false
                                 if (shouldAbsorb) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onAbsorbFolderToRadialFan(folderUi.folder.id)
+                                    actions.items.onAbsorbFolderToRadialFan(folderUi.folder.id)
                                     true
                                 } else {
                                     false
@@ -2922,20 +2771,20 @@ fun HomeScreen(
                                 folderIconCentersInRoot[folderUi.folder.id] = center
                             },
                             onCommitPosition = { xDp, yDp ->
-                                onSetFolderPosition(folderUi.folder.id, xDp, yDp)
+                                actions.items.onSetFolderPosition(folderUi.folder.id, xDp, yDp)
                             },
-                            onToggle = { onToggleFolder(folderUi.folder.id) },
-                            onLaunchNotificationApp = onLaunchApp,
-                            onDismissNotification = { item -> onDismissAlert(item.app.badgeKey()) },
-                            onClearFolderAlerts = { onClearFolderAlerts(folderUi.folder.id) },
-                            onRequestEditFolder = { onRequestEditFolder(folderUi.folder) },
-                            onRequestEditFolderApps = { onRequestEditFolderApps(folderUi.folder) },
-                            onRequestReorderFolderApps = { onStartReorderFolderApps(folderUi.folder.id) },
-                            onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
-                            onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
-                            onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
-                            onMoveToRadialFan = { onAbsorbFolderToRadialFan(folderUi.folder.id) },
-                            onDeleteFolder = { onDeleteFolder(folderUi.folder.id) },
+                            onToggle = { actions.navigation.onToggleFolder(folderUi.folder.id) },
+                            onLaunchNotificationApp = actions.navigation.onLaunchApp,
+                            onDismissNotification = { item -> actions.alerts.onDismissAlert(item.app.badgeKey()) },
+                            onClearFolderAlerts = { actions.alerts.onClearFolderAlerts(folderUi.folder.id) },
+                            onRequestEditFolder = { actions.items.onRequestEditFolder(folderUi.folder) },
+                            onRequestEditFolderApps = { actions.items.onRequestEditFolderApps(folderUi.folder) },
+                            onRequestReorderFolderApps = { actions.items.onStartReorderFolderApps(folderUi.folder.id) },
+                            onRequestAddFolderWidget = { actions.items.onRequestAddFolderWidget(folderUi.folder) },
+                            onRequestReplaceFolderWidget = { actions.items.onRequestReplaceFolderWidget(folderUi.folder) },
+                            onClearFolderWidget = { actions.folderWidgets.onClearFolderWidget(folderUi.folder.id) },
+                            onMoveToRadialFan = { actions.items.onAbsorbFolderToRadialFan(folderUi.folder.id) },
+                            onDeleteFolder = { actions.items.onDeleteFolder(folderUi.folder.id) },
                         )
                     }
                 }
@@ -3109,7 +2958,7 @@ fun HomeScreen(
                                     dismissBedtimeRadialMenu()
                                 } else {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenQuickSearch()
+                                    actions.navigation.onOpenQuickSearch()
                                 }
                             },
                             onDragStart = {
@@ -3170,7 +3019,7 @@ fun HomeScreen(
                                 val finalX = liveMiniOrbHorizontalBias
                                 val finalY = liveMiniOrbVerticalBias
                                 if (finalX != null && finalY != null) {
-                                    onSetMiniSearchOrbPosition(finalX, finalY)
+                                    actions.orb.onSetMiniSearchOrbPosition(finalX, finalY)
                                 }
                                 miniOrbSnappedX = false
                                 miniOrbSnappedY = false
@@ -3219,34 +3068,34 @@ fun HomeScreen(
                             sharedHapticController = radialHapticController,
                             onTap = {
                                 if (tapSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(tapSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(tapSpotifyPlaylist)
                                 } else {
-                                    onQuickTapBedtimeSpotify()
+                                    actions.healthAndSpotify.onQuickTapBedtimeSpotify()
                                 }
                             },
                             onDoubleTap = {
                                 if (doubleTapSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(doubleTapSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(doubleTapSpotifyPlaylist)
                                 }
                             },
                             onSwipeUp = {
                                 if (swipeUpSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(swipeUpSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(swipeUpSpotifyPlaylist)
                                 }
                             },
                             onSwipeLeft = {
                                 if (swipeLeftSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(swipeLeftSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(swipeLeftSpotifyPlaylist)
                                 }
                             },
                             onSwipeDown = {
                                 if (swipeDownSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(swipeDownSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(swipeDownSpotifyPlaylist)
                                 }
                             },
                             onSwipeRight = {
                                 if (swipeRightSpotifyPlaylist != null) {
-                                    onPlayBedtimeSpotifyPlaylist(swipeRightSpotifyPlaylist)
+                                    actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(swipeRightSpotifyPlaylist)
                                 }
                             },
                             onRadialStart = { originPx ->
@@ -3317,9 +3166,9 @@ fun HomeScreen(
                                         is OrbRadialSlotItem.PlaylistSlot -> {
                                             val playlist = selectedItem.playlist
                                             if (playlist != null) {
-                                                onPlayBedtimeSpotifyPlaylist(playlist)
+                                                actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(playlist)
                                             } else {
-                                                onOpenBedtimeSpotifySettings()
+                                                actions.healthAndSpotify.onOpenBedtimeSpotifySettings()
                                             }
                                         }
                                         is OrbRadialSlotItem.AppSlot -> Unit
@@ -3388,14 +3237,14 @@ fun HomeScreen(
                                 val finalX = liveSpotifyOrbHorizontalBias
                                 val finalY = liveSpotifyOrbVerticalBias
                                 if (finalX != null && finalY != null) {
-                                    onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                    actions.orb.onSetBedtimeSpotifyOrbPosition(finalX, finalY)
                                 }
                             },
                             onConfirmMoveMode = {
                                 val finalX = liveSpotifyOrbHorizontalBias
                                 val finalY = liveSpotifyOrbVerticalBias
                                 if (finalX != null && finalY != null) {
-                                    onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                    actions.orb.onSetBedtimeSpotifyOrbPosition(finalX, finalY)
                                 }
                                 isSpotifyOrbDragging = false
                                 spotifyOrbSnappedX = false
@@ -3423,18 +3272,18 @@ fun HomeScreen(
                     attachmentsByThreadId = state.bubbleReplyAttachments,
                     anchorXFraction = state.preferences.quickReplyAnchorXFraction,
                     anchorYFraction = state.preferences.quickReplyAnchorYFraction,
-                    onTapBubble = onTapContactBubble,
-                    onCollapseBubble = onCollapseContactBubble,
-                    onSwipeLeftBubble = onSwipeLeftContactBubble,
-                    onSwipeRightBubble = onSwipeRightContactBubble,
-                    onPersistAnchorPosition = onPersistContactBubbleAnchor,
-                    onLaunchAttachmentPicker = onLaunchContactBubbleAttachment,
-                    onClearAttachment = onClearContactBubbleAttachment,
-                    onLaunchVoiceInput = onLaunchContactBubbleVoice,
-                    pendingSpeechInsertion = pendingContactBubbleSpeechInsertion,
-                    onConsumeSpeechInsertion = onConsumeContactBubbleSpeechInsertion,
-                    onSendReply = onSendContactBubbleReply,
-                    onOpenConversation = onOpenContactBubbleConversation,
+                    onTapBubble = actions.bubbles.onTapContactBubble,
+                    onCollapseBubble = actions.bubbles.onCollapseContactBubble,
+                    onSwipeLeftBubble = actions.bubbles.onSwipeLeftContactBubble,
+                    onSwipeRightBubble = actions.bubbles.onSwipeRightContactBubble,
+                    onPersistAnchorPosition = actions.bubbles.onPersistContactBubbleAnchor,
+                    onLaunchAttachmentPicker = actions.bubbles.onLaunchContactBubbleAttachment,
+                    onClearAttachment = actions.bubbles.onClearContactBubbleAttachment,
+                    onLaunchVoiceInput = actions.bubbles.onLaunchContactBubbleVoice,
+                    pendingSpeechInsertion = signals.pendingContactBubbleSpeechInsertion,
+                    onConsumeSpeechInsertion = actions.bubbles.onConsumeContactBubbleSpeechInsertion,
+                    onSendReply = actions.bubbles.onSendContactBubbleReply,
+                    onOpenConversation = actions.bubbles.onOpenContactBubbleConversation,
                     onOverlayBoundsChanged = { bounds ->
                         if (isCurrentPage) {
                             quickReplyBoundsInRoot = bounds
@@ -3587,7 +3436,7 @@ fun HomeScreen(
                     radialHapticController.triggerLevel1ScrollSnap(
                         enabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onClearRadialFanNotifications()
+                    actions.alerts.onClearRadialFanNotifications()
                 },
                 onOpenNotification = { item ->
                     isRadialMenuOpen = false
@@ -3597,7 +3446,7 @@ fun HomeScreen(
                     radialHapticController.triggerLevel1ScrollSnap(
                         enabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onOpenRadialFanNotification(item)
+                    actions.alerts.onOpenRadialFanNotification(item)
                 },
                 onLaunchPinnedApp = { app ->
                     isRadialMenuOpen = false
@@ -3607,7 +3456,7 @@ fun HomeScreen(
                     radialHapticController.triggerLevel1ScrollSnap(
                         enabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onLaunchApp(app)
+                    actions.navigation.onLaunchApp(app)
                 },
                 onOpenPinnedContactQuickReply = { quickSlot ->
                     isRadialMenuOpen = false
@@ -3617,7 +3466,7 @@ fun HomeScreen(
                     radialHapticController.triggerLevel1ScrollSnap(
                         enabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onOpenPinnedContactQuickReply(quickSlot)
+                    actions.alerts.onOpenPinnedContactQuickReply(quickSlot)
                 },
                 onClearRadialAlertItems = { items ->
                     isRadialMenuOpen = false
@@ -3627,13 +3476,13 @@ fun HomeScreen(
                     radialHapticController.triggerLevel1ScrollSnap(
                         enabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onClearRadialFanAlertItems(items)
+                    actions.alerts.onClearRadialFanAlertItems(items)
                 },
                 onDismissNotificationItems = { items ->
                     radialHapticController.triggerLevel2ScrollTick(
                         hapticEnabled = state.preferences.actionButtonHapticEnabled,
                     )
-                    onClearRadialFanAlertItems(items)
+                    actions.alerts.onClearRadialFanAlertItems(items)
                 },
                 onOpenAdaptiveNotificationBubble = { _ ->
                     val activeFolderId = radialGestureState.activeSlotId
@@ -3687,9 +3536,9 @@ fun HomeScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             val playlist = item.playlist
                             if (playlist != null) {
-                                onPlayBedtimeSpotifyPlaylist(playlist)
+                                actions.healthAndSpotify.onPlayBedtimeSpotifyPlaylist(playlist)
                             } else {
-                                onOpenBedtimeSpotifySettings()
+                                actions.healthAndSpotify.onOpenBedtimeSpotifySettings()
                             }
                         }
                         is OrbRadialSlotItem.AppSlot -> dismissBedtimeRadialMenu()
@@ -3782,32 +3631,32 @@ fun HomeScreen(
                         if (isBedtimeRadialMenuOpen) {
                             dismissBedtimeRadialMenu()
                         } else {
-                            onTapDualButton()
+                            actions.orb.onTapDualButton()
                         }
                     },
                     onDoubleTapLaunch = {
                         dismissBedtimeRadialMenu()
-                        onDoubleTapDualButton()
+                        actions.orb.onDoubleTapDualButton()
                     },
                     onSwipeUpLaunch = {
                         dismissBedtimeRadialMenu()
-                        onSwipeUpButton()
+                        actions.orb.onSwipeUpButton()
                     },
                     onSwipeLeftLaunch = {
                         dismissBedtimeRadialMenu()
-                        onSwipeLeftButton()
+                        actions.orb.onSwipeLeftButton()
                     },
                     onSwipeDownLaunch = {
                         dismissBedtimeRadialMenu()
-                        onSwipeDownButton()
+                        actions.orb.onSwipeDownButton()
                     },
                     onSwipeRightLaunch = {
                         dismissBedtimeRadialMenu()
-                        onSwipeRightButton()
+                        actions.orb.onSwipeRightButton()
                     },
                     onRadialStart = { originPx ->
                         VeilNotificationListener.ensureBoundAndSynced(homeContext)
-                        onCloseOrbNotificationBox()
+                        actions.alerts.onCloseOrbNotificationBox()
                         isButtonSettingsMenuExpanded = false
                         isSpotifySettingsMenuExpanded = false
                         emptySpaceMenuExpanded = false
@@ -3978,12 +3827,12 @@ fun HomeScreen(
                                             is NotificationBoxSelection.NotificationRow -> {
                                                 val item = boxModel.displayedNotifications.getOrNull(selection.index)
                                                 if (item != null) {
-                                                    onOpenRadialFanNotification(item)
+                                                    actions.alerts.onOpenRadialFanNotification(item)
                                                 }
                                             }
                                             NotificationBoxSelection.ClearAllButton -> {
                                                 if (canCommitClearNotifications(finalGesture, commitNowMs)) {
-                                                    onClearRadialFanAlertItems(boxModel.allAlertsToClear)
+                                                    actions.alerts.onClearRadialFanAlertItems(boxModel.allAlertsToClear)
                                                 }
                                             }
                                         }
@@ -3993,31 +3842,31 @@ fun HomeScreen(
                                     when (val subSlot = activeSubModel.findSlot(finalGesture.activeSubSlotId)) {
                                         is SubArcSlot.PinnedApp -> {
                                             subSlot.app?.let { pinnedApp ->
-                                                onLaunchApp(pinnedApp)
+                                                actions.navigation.onLaunchApp(pinnedApp)
                                             }
                                         }
                                         is SubArcSlot.PinnedContact -> {
-                                            onOpenPinnedContactQuickReply(subSlot.quickSlot)
+                                            actions.alerts.onOpenPinnedContactQuickReply(subSlot.quickSlot)
                                         }
                                         is SubArcSlot.AdaptiveNotificationBubble -> {
                                             subSlot.notifications.firstOrNull()?.let { latest ->
-                                                onOpenRadialFanNotification(latest)
+                                                actions.alerts.onOpenRadialFanNotification(latest)
                                             }
                                         }
                                         null -> Unit
                                     }
                                 }
                                 finalGesture.isClearAllArmed && finalGesture.activeSlotId == RADIAL_BUTTON_SETTINGS_ID -> {
-                                    onClearRadialFanNotifications()
+                                    actions.alerts.onClearRadialFanNotifications()
                                 }
                                 finalGesture.isStackScrollLocked && finalGesture.highlightedNotificationIndex != null -> {
                                     val folderId = finalGesture.activeSlotId?.removePrefix("folder_")
                                     val notifications = folderId?.let { state.radialFanNotificationsByFolderId[it] }.orEmpty()
                                     val selectedItem = notifications.getOrNull(finalGesture.highlightedNotificationIndex)
                                     if (selectedItem != null) {
-                                        onOpenRadialFanNotification(selectedItem)
+                                        actions.alerts.onOpenRadialFanNotification(selectedItem)
                                     } else if (folderId != null) {
-                                        onToggleFolder(folderId)
+                                        actions.navigation.onToggleFolder(folderId)
                                     }
                                 }
                                 else -> {
@@ -4036,7 +3885,7 @@ fun HomeScreen(
                                             isButtonSettingsMenuExpanded = true
                                         }
                                         is RadialArcTarget.Folder -> {
-                                            onToggleFolder(selectedTarget.folderId)
+                                            actions.navigation.onToggleFolder(selectedTarget.folderId)
                                         }
                                         null -> Unit
                                     }
@@ -4094,13 +3943,13 @@ fun HomeScreen(
                         }
                     },
                     onRepositionDragEnd = {
-                        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                        actions.orb.onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                     },
                     onConfirmMoveMode = {
                         isMainOrbDragging = false
                         mainOrbSnappedX = false
                         mainOrbSnappedY = false
-                        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                        actions.orb.onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                         isButtonMoveMode = false
                     },
                     modifier = Modifier
@@ -4521,7 +4370,7 @@ fun HomeScreen(
                                     val finalX = liveSpotifyOrbHorizontalBias
                                     val finalY = liveSpotifyOrbVerticalBias
                                     if (finalX != null && finalY != null) {
-                                        onSetBedtimeSpotifyOrbPosition(finalX, finalY)
+                                        actions.orb.onSetBedtimeSpotifyOrbPosition(finalX, finalY)
                                     }
                                     isSpotifyOrbDragging = false
                                     spotifyOrbSnappedX = false
@@ -4531,7 +4380,7 @@ fun HomeScreen(
                                     isMainOrbDragging = false
                                     mainOrbSnappedX = false
                                     mainOrbSnappedY = false
-                                    onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                                    actions.orb.onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                                     isButtonMoveMode = false
                                 }
                             },
@@ -4569,8 +4418,8 @@ fun HomeScreen(
                     .padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
             ) {
                 NotificationAccessPromptBanner(
-                    onEnableClick = onOpenNotificationAccessSettings,
-                    onDismissClick = onDismissNotificationAccessPrompt,
+                    onEnableClick = actions.mediaWeather.onOpenNotificationAccessSettings,
+                    onDismissClick = actions.mediaWeather.onDismissNotificationAccessPrompt,
                 )
             }
             }
@@ -4594,7 +4443,7 @@ fun HomeScreen(
                     testTag = "home_empty_menu_add_widget",
                     onClick = {
                         val (cx, cy) = menuTouchCanvasDp()
-                        onOpenAddWidgetAtPosition(cx, cy, latestCurrentHomePageId)
+                        actions.navigation.onOpenAddWidgetAtPosition(cx, cy, latestCurrentHomePageId)
                     },
                 ),
                 FloatingMenuAction(
@@ -4604,7 +4453,7 @@ fun HomeScreen(
                     testTag = "home_empty_menu_add_app",
                     onClick = {
                         val (cx, cy) = menuTouchCanvasDp()
-                        onOpenAddAppAtPosition(cx, cy)
+                        actions.navigation.onOpenAddAppAtPosition(cx, cy)
                     },
                 ),
                 FloatingMenuAction(
@@ -4614,7 +4463,7 @@ fun HomeScreen(
                     testTag = "home_empty_menu_add_folder",
                     onClick = {
                         val (cx, cy) = menuTouchCanvasDp()
-                        onOpenAddFolderAtPosition(cx, cy)
+                        actions.navigation.onOpenAddFolderAtPosition(cx, cy)
                     },
                 ),
                 FloatingMenuAction(
@@ -4622,7 +4471,7 @@ fun HomeScreen(
                     label = stringResource(R.string.home_menu_wallpaper_style),
                     icon = Icons.Outlined.Wallpaper,
                     testTag = "home_empty_menu_wallpaper_style",
-                    onClick = onOpenWallpaperAndStyle,
+                    onClick = actions.navigation.onOpenWallpaperAndStyle,
                 ),
                 FloatingMenuAction(
                     id = "manage_pages",
@@ -4636,7 +4485,7 @@ fun HomeScreen(
                     label = stringResource(R.string.home_menu_veil_settings),
                     icon = Icons.Outlined.Tune,
                     testTag = "home_empty_menu_veil_settings",
-                    onClick = onOpenSettings,
+                    onClick = actions.navigation.onOpenSettings,
                 ),
             )
             val rootWidthPx = (homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }).coerceAtLeast(1)
@@ -4673,9 +4522,9 @@ fun HomeScreen(
         if (isManagePagesOpen) {
             ManagePagesDialog(
                 preferences = state.preferences,
-                onAddPage = onAddPage,
-                onRemovePage = onRemovePage,
-                onSetDefaultPage = onSetDefaultPage,
+                onAddPage = actions.pagesAndEdge.onAddPage,
+                onRemovePage = actions.pagesAndEdge.onRemovePage,
+                onSetDefaultPage = actions.pagesAndEdge.onSetDefaultPage,
                 onDismiss = { isManagePagesOpen = false },
             )
         }
@@ -4694,7 +4543,7 @@ fun HomeScreen(
                     label = stringResource(R.string.radial_button_menu_settings),
                     icon = Icons.Outlined.Tune,
                     testTag = "radial_button_menu_settings",
-                    onClick = onOpenButtonSettings,
+                    onClick = actions.navigation.onOpenButtonSettings,
                 ),
             )
             val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
@@ -4747,7 +4596,7 @@ fun HomeScreen(
                     label = stringResource(R.string.bedtime_spotify_menu_options),
                     icon = Icons.Outlined.Tune,
                     testTag = "radial_spotify_menu_settings",
-                    onClick = onOpenBedtimeSpotifySettings,
+                    onClick = actions.healthAndSpotify.onOpenBedtimeSpotifySettings,
                 ),
             )
             val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
@@ -4795,54 +4644,54 @@ fun HomeScreen(
                 scrimAlpha = folderOverlayAlpha.value,
                 isClosing = isClosingFolder,
                 onCollapseToHome = requestCollapseFolder,
-                onStartReorder = { onStartReorderFolderApps(activePopupFolder.folder.id) },
-                onStopReorder = onStopReorderFolderApps,
+                onStartReorder = { actions.items.onStartReorderFolderApps(activePopupFolder.folder.id) },
+                onStopReorder = actions.items.onStopReorderFolderApps,
                 onCommitFolderOrder = { orderedKeys ->
-                    onCommitFolderOrder(activePopupFolder.folder.id, orderedKeys)
+                    actions.items.onCommitFolderOrder(activePopupFolder.folder.id, orderedKeys)
                 },
-                onLaunchApp = onLaunchApp,
-                onRenameApp = onRenameApp,
-                onChangeAppIcon = onChangeAppIcon,
-                onDismissUnread = { app -> onDismissAlert(app.badgeKey()) },
-                onOpenAppInfo = onOpenAppInfo,
-                onUninstallApp = onUninstallApp,
+                onLaunchApp = actions.navigation.onLaunchApp,
+                onRenameApp = actions.items.onRenameApp,
+                onChangeAppIcon = actions.items.onChangeAppIcon,
+                onDismissUnread = { app -> actions.alerts.onDismissAlert(app.badgeKey()) },
+                onOpenAppInfo = actions.items.onOpenAppInfo,
+                onUninstallApp = actions.items.onUninstallApp,
                 onRemoveAppFromFolder = { app ->
-                    onRemoveAppFromFolder(activePopupFolder.folder.id, app)
+                    actions.items.onRemoveAppFromFolder(activePopupFolder.folder.id, app)
                 },
-                onClearFolderAlerts = { onClearFolderAlerts(activePopupFolder.folder.id) },
-                onRequestEditFolder = { onRequestEditFolder(activePopupFolder.folder) },
-                onRequestEditFolderApps = { onRequestEditFolderApps(activePopupFolder.folder) },
-                onRequestAddFolderWidget = { onRequestAddFolderWidget(activePopupFolder.folder) },
-                onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(activePopupFolder.folder) },
-                onMoveToDesktop = { onMoveFolderToDesktop(activePopupFolder.folder.id) },
-                onMoveToRadialFan = { onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
-                onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
-                onOpenClockSettings = { onOpenClockSettings(null) },
+                onClearFolderAlerts = { actions.alerts.onClearFolderAlerts(activePopupFolder.folder.id) },
+                onRequestEditFolder = { actions.items.onRequestEditFolder(activePopupFolder.folder) },
+                onRequestEditFolderApps = { actions.items.onRequestEditFolderApps(activePopupFolder.folder) },
+                onRequestAddFolderWidget = { actions.items.onRequestAddFolderWidget(activePopupFolder.folder) },
+                onRequestReplaceFolderWidget = { actions.items.onRequestReplaceFolderWidget(activePopupFolder.folder) },
+                onMoveToDesktop = { actions.items.onMoveFolderToDesktop(activePopupFolder.folder.id) },
+                onMoveToRadialFan = { actions.items.onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
+                onDeleteFolder = { actions.items.onDeleteFolder(activePopupFolder.folder.id) },
+                onOpenClockSettings = { actions.navigation.onOpenClockSettings(null) },
                 onOpenFolderWidgetSettings = { pageId ->
-                    onOpenWidgetSettings(
+                    actions.navigation.onOpenWidgetSettings(
                         WidgetSettingsTarget.FolderWidget(activePopupFolder.folder.id, pageId),
                     )
                 },
-                onEnterWidgetEditMode = onEnterWidgetEditMode,
-                onExitWidgetEditMode = onExitWidgetEditMode,
+                onEnterWidgetEditMode = actions.headerWidgets.onEnterWidgetEditMode,
+                onExitWidgetEditMode = actions.headerWidgets.onExitWidgetEditMode,
                 onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->
-                    onUpdateFolderWidgetLayout(activePopupFolder.folder.id, wf, ch, ox, oy)
+                    actions.folderWidgets.onUpdateFolderWidgetLayout(activePopupFolder.folder.id, wf, ch, ox, oy)
                 },
                 onSetFolderWidgetStackable = { stackable ->
-                    onSetFolderWidgetStackable(activePopupFolder.folder.id, stackable)
+                    actions.folderWidgets.onSetFolderWidgetStackable(activePopupFolder.folder.id, stackable)
                 },
                 onRequestAddFolderStackPage = {
-                    onRequestAddFolderStackPage(activePopupFolder.folder.id)
+                    actions.folderWidgets.onRequestAddFolderStackPage(activePopupFolder.folder.id)
                 },
                 onRemoveFolderStackPage = { page ->
-                    onRemoveFolderStackPage(activePopupFolder.folder.id, page)
+                    actions.folderWidgets.onRemoveFolderStackPage(activePopupFolder.folder.id, page)
                 },
                 onClearFolderWidget = {
-                    onClearFolderWidget(activePopupFolder.folder.id)
+                    actions.folderWidgets.onClearFolderWidget(activePopupFolder.folder.id)
                 },
-                onRequestWeatherPermission = onRequestWeatherPermission,
-                onOpenWeatherApp = onOpenWeatherApp,
-                onUpdateFolderObsidianModules = onUpdateFolderObsidianModules?.let { cb ->
+                onRequestWeatherPermission = actions.mediaWeather.onRequestWeatherPermission,
+                onOpenWeatherApp = actions.mediaWeather.onOpenWeatherApp,
+                onUpdateFolderObsidianModules = actions.folderWidgets.onUpdateFolderObsidianModules?.let { cb ->
                     { pageId, modules -> cb(activePopupFolder.folder.id, pageId, modules) }
                 },
             )
@@ -4864,21 +4713,21 @@ fun HomeScreen(
                 radialHapticController.triggerLevel1ScrollSnap(
                     enabled = state.preferences.actionButtonHapticEnabled,
                 )
-                onOpenOrbNotification(item, groupedItems)
+                actions.alerts.onOpenOrbNotification(item, groupedItems)
             },
             onDismissNotificationItems = { items ->
                 radialHapticController.triggerLevel2ScrollTick(
                     hapticEnabled = state.preferences.actionButtonHapticEnabled,
                 )
-                onDismissOrbNotificationItems(items)
+                actions.alerts.onDismissOrbNotificationItems(items)
             },
             onDismissAll = {
                 radialHapticController.triggerLevel1ScrollSnap(
                     enabled = state.preferences.actionButtonHapticEnabled,
                 )
-                onDismissAllOrbNotifications()
+                actions.alerts.onDismissAllOrbNotifications()
             },
-            onDismissBox = onCloseOrbNotificationBox,
+            onDismissBox = actions.alerts.onCloseOrbNotificationBox,
         )
 
         val quickSearchPlumeProgress = quickSearchPlumeProgressAnim.value
@@ -4939,15 +4788,15 @@ fun HomeScreen(
                 isHealthPillExpanded = nextExpanded
             },
             onCollapse = { isHealthPillExpanded = false },
-            onPersistPosition = onPersistHealthEdgePillPosition,
-            onConnectHealthConnect = onConnectHealthConnect,
+            onPersistPosition = actions.healthAndSpotify.onPersistHealthEdgePillPosition,
+            onConnectHealthConnect = actions.healthAndSpotify.onConnectHealthConnect,
             onOverlayBoundsChanged = { bounds -> healthEdgePillBoundsInRoot = bounds },
-            onRefreshHealthMetrics = onRefreshHealthMetrics,
-            onRefreshHealthMetricsIfStale = onRefreshHealthMetricsIfStale,
+            onRefreshHealthMetrics = actions.healthAndSpotify.onRefreshHealthMetrics,
+            onRefreshHealthMetricsIfStale = actions.healthAndSpotify.onRefreshHealthMetricsIfStale,
         )
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
-            !isSystemEdgeOverlayActive &&
+            !signals.isSystemEdgeOverlayActive &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
@@ -4960,8 +4809,8 @@ fun HomeScreen(
             handleHeightFraction = state.preferences.edgePanelHandleHeightFraction,
             handleOffsetYFraction = state.preferences.edgePanelHandleOffsetYFraction,
             autoHideIdle = state.preferences.edgePanelAutoHideIdle,
-            activitySignal = homeResumeSignal + edgeHandleActivityTick,
-            onOpenEdgePanel = onOpenEdgePanel,
+            activitySignal = signals.homeResumeSignal + edgeHandleActivityTick,
+            onOpenEdgePanel = actions.pagesAndEdge.onOpenEdgePanel,
             onBoundsChanged = { bounds -> edgeHandleBoundsInRoot = bounds },
         )
 
@@ -4973,12 +4822,12 @@ fun HomeScreen(
             appPackIcons = state.appPackIcons,
             showNotificationDots = state.preferences.notificationsEnabled,
             unreadBadgeKeys = state.unreadBadgeKeys,
-            onDismiss = onCloseEdgePanel,
-            onLaunchApp = onLaunchApp,
-            onRequestAddApps = onRequestManageEdgePanelApps,
-            onRemoveApp = onRemoveEdgePanelApp,
-            onReorderApps = onReorderEdgePanelApps,
-            onClearAllApps = onClearEdgePanelApps,
+            onDismiss = actions.pagesAndEdge.onCloseEdgePanel,
+            onLaunchApp = actions.navigation.onLaunchApp,
+            onRequestAddApps = actions.pagesAndEdge.onRequestManageEdgePanelApps,
+            onRemoveApp = actions.pagesAndEdge.onRemoveEdgePanelApp,
+            onReorderApps = actions.pagesAndEdge.onReorderEdgePanelApps,
+            onClearAllApps = actions.pagesAndEdge.onClearEdgePanelApps,
         )
         }
     }

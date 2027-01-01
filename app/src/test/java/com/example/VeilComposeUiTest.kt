@@ -67,9 +67,14 @@ import com.example.ui.components.WallpaperThemeHubTab
 import com.example.ui.components.resolveGlassDomeOpticalPalette
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
+import com.example.ui.screens.HomeItemAndFolderActions
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HomeScreenActions
 import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.SettingsButtonFolderActions
 import com.example.ui.screens.SettingsGroupId
+import com.example.ui.screens.SettingsSheetActions
+import com.example.ui.screens.SettingsSpotifyAlarmActions
 import com.example.ui.screens.buildSystemSettingIntentCandidates
 import com.example.ui.screens.computeDragReorderTargetIndex
 import com.example.ui.screens.matchDrawerSystemSettings
@@ -147,27 +152,16 @@ class VeilComposeUiTest {
       ) {
         SettingsBottomSheet(
           state = uiState,
-          onDismiss = {},
-          onSetShowFolderLabels = {},
-          onSetMenuIconScale = {},
-          onSetIconStyle = { _, _ -> },
-          onSetBedtimeSpotifyEnabled = { enabled ->
-            recordedValues += enabled
-            uiState = uiState.copy(
-              preferences = uiState.preferences.copy(bedtimeSpotifyEnabled = enabled),
-            )
-          },
-          onSetShowNotificationDots = {},
-          onSetNotificationPreviewPrivacy = {},
-          onSetShowSystemBars = {},
-          onSetAutoOpenDrawerKeyboard = {},
-          onSetPrimaryButtonApp = {},
-          onSetSecondaryButtonApp = {},
-          onSetButtonSwipeLeftApp = {},
-          onSetButtonSwipeDownApp = {},
-          onSetButtonSwipeRightApp = {},
-          onExportBackup = {},
-          onImportBackup = {},
+          actions = SettingsSheetActions(
+            spotifyAlarm = SettingsSpotifyAlarmActions(
+              onSetBedtimeSpotifyEnabled = { enabled ->
+                recordedValues += enabled
+                uiState = uiState.copy(
+                  preferences = uiState.preferences.copy(bedtimeSpotifyEnabled = enabled),
+                )
+              },
+            ),
+          ),
         )
       }
     }
@@ -218,65 +212,7 @@ class VeilComposeUiTest {
         HomeScreen(
           state = uiState,
           widgetHost = widgetHost,
-          onLaunchApp = {},
-          onToggleFolder = {},
-          onCollapseAllFolders = {},
-          onOpenDrawer = {},
-          onSwipeDown = {},
-          onOpenSettings = {},
-          onOpenClockSettings = {},
-          onOpenAddWidgetAtPosition = { _, _ -> },
-          onOpenAddAppAtPosition = { _, _ -> },
-          onOpenAddFolderAtPosition = { _, _ -> },
-          onOpenWallpaperAndStyle = {},
-          onTapDualButton = {},
-          onSwipeUpButton = {},
-          onSwipeLeftButton = {},
-          onSwipeDownButton = {},
-          onSwipeRightButton = {},
-          onRequestWeatherPermission = {},
-          onOpenWeatherApp = {},
-          onOpenMusicApp = {},
-          onMediaRewind15 = {},
-          onMediaPlayPause = {},
-          onMediaFastForward15 = {},
-          onMediaSeekTo = {},
-          onSetMusicPlayerPosition = { _, _ -> },
-          onEnterWidgetEditMode = {},
-          onExitWidgetEditMode = {},
-          onCommitBuiltInHeaderTransform = { _, _, _, _ -> },
-          onSetBuiltInStackable = {},
-          onRequestAddBuiltInStackPage = {},
-          onRemoveDisplayedBuiltInHeaderPage = {},
-          onUpdateHeaderWidgetLayout = { _, _, _, _, _ -> },
-          onSetHeaderWidgetStackable = { _, _ -> },
-          onRequestAddHeaderStackPage = {},
-          onRemoveHeaderStackPage = { _, _ -> },
-          onMergeHeaderWidgets = { _, _ -> },
-          onRemoveDisplayedHeaderWidget = { _, _ -> },
-          onUpdateFolderWidgetLayout = { _, _, _, _, _ -> },
-          onSetFolderWidgetStackable = { _, _ -> },
-          onRequestAddFolderStackPage = {},
-          onRemoveFolderStackPage = { _, _ -> },
-          onClearFolderWidget = {},
-          onDismissAlert = {},
-          onClearFolderAlerts = {},
-          onSetFavoriteAppPosition = { _, _, _ -> },
-          onRemoveFavoriteApp = {},
-          onRenameApp = {},
-          onChangeAppIcon = {},
-          onSetFolderPosition = { _, _, _ -> },
-          onStartReorderFolderApps = {},
-          onStopReorderFolderApps = {},
-          onCommitFolderOrder = { _, _ -> },
-          onOpenAppInfo = {},
-          onUninstallApp = {},
-          onRequestEditFolder = {},
-          onRequestEditFolderApps = {},
-          onRequestAddFolderWidget = {},
-          onRequestReplaceFolderWidget = {},
-          onRemoveAppFromFolder = { _, _ -> },
-          onDeleteFolder = {},
+          actions = HomeScreenActions(),
         )
       }
     }
@@ -725,21 +661,7 @@ class VeilComposeUiTest {
           when (mode) {
             0 -> SettingsBottomSheet(
               state = uiState,
-              onDismiss = {},
-              onSetShowFolderLabels = {},
-              onSetMenuIconScale = {},
-              onSetIconStyle = { _, _ -> },
-              onSetShowNotificationDots = {},
-              onSetNotificationPreviewPrivacy = {},
-              onSetShowSystemBars = {},
-              onSetAutoOpenDrawerKeyboard = {},
-              onSetPrimaryButtonApp = {},
-              onSetSecondaryButtonApp = {},
-              onSetButtonSwipeLeftApp = {},
-              onSetButtonSwipeDownApp = {},
-              onSetButtonSwipeRightApp = {},
-              onExportBackup = {},
-              onImportBackup = {},
+              actions = SettingsSheetActions(),
             )
             1 -> FolderEditorDialog(
               existing = AppFolder(
@@ -803,21 +725,7 @@ class VeilComposeUiTest {
       MyApplicationTheme {
         SettingsBottomSheet(
           state = uiState,
-          onDismiss = {},
-          onSetShowFolderLabels = {},
-          onSetMenuIconScale = {},
-          onSetIconStyle = { _, _ -> },
-          onSetShowNotificationDots = {},
-          onSetNotificationPreviewPrivacy = {},
-          onSetShowSystemBars = {},
-          onSetAutoOpenDrawerKeyboard = {},
-          onSetPrimaryButtonApp = {},
-          onSetSecondaryButtonApp = {},
-          onSetButtonSwipeLeftApp = {},
-          onSetButtonSwipeDownApp = {},
-          onSetButtonSwipeRightApp = {},
-          onExportBackup = {},
-          onImportBackup = {},
+          actions = SettingsSheetActions(),
         )
       }
     }
@@ -872,22 +780,11 @@ class VeilComposeUiTest {
       MyApplicationTheme {
         SettingsBottomSheet(
           state = uiState,
-          onDismiss = {},
-          onSetShowFolderLabels = {},
-          onSetMenuIconScale = {},
-          onSetIconStyle = { _, _ -> },
-          onSetShowNotificationDots = {},
-          onSetNotificationPreviewPrivacy = {},
-          onSetShowSystemBars = {},
-          onSetAutoOpenDrawerKeyboard = {},
-          onSetPrimaryButtonApp = {},
-          onSetSecondaryButtonApp = {},
-          onSetButtonSwipeLeftApp = {},
-          onSetButtonSwipeDownApp = {},
-          onSetButtonSwipeRightApp = {},
-          onReorderFanFolders = { committedOrder = it },
-          onExportBackup = {},
-          onImportBackup = {},
+          actions = SettingsSheetActions(
+            buttonFolder = SettingsButtonFolderActions(
+              onReorderFanFolders = { committedOrder = it },
+            ),
+          ),
         )
       }
     }
@@ -990,68 +887,14 @@ class VeilComposeUiTest {
         HomeScreen(
           state = uiState,
           widgetHost = widgetHost,
-          onLaunchApp = {},
-          onToggleFolder = {},
-          onCollapseAllFolders = {},
-          onOpenDrawer = {},
-          onSwipeDown = {},
-          onOpenSettings = {},
-          onOpenClockSettings = {},
-          onOpenAddWidgetAtPosition = { _, _ -> },
-          onOpenAddAppAtPosition = { _, _ -> },
-          onOpenAddFolderAtPosition = { _, _ -> },
-          onOpenWallpaperAndStyle = {},
-          onTapDualButton = {},
-          onSwipeUpButton = {},
-          onSwipeLeftButton = {},
-          onSwipeDownButton = {},
-          onSwipeRightButton = {},
-          onRequestWeatherPermission = {},
-          onOpenWeatherApp = {},
-          onOpenMusicApp = {},
-          onMediaRewind15 = {},
-          onMediaPlayPause = {},
-          onMediaFastForward15 = {},
-          onMediaSeekTo = {},
-          onSetMusicPlayerPosition = { _, _ -> },
-          onEnterWidgetEditMode = {},
-          onExitWidgetEditMode = {},
-          onCommitBuiltInHeaderTransform = { _, _, _, _ -> },
-          onSetBuiltInStackable = {},
-          onRequestAddBuiltInStackPage = {},
-          onRemoveDisplayedBuiltInHeaderPage = {},
-          onUpdateHeaderWidgetLayout = { _, _, _, _, _ -> },
-          onSetHeaderWidgetStackable = { _, _ -> },
-          onRequestAddHeaderStackPage = {},
-          onRemoveHeaderStackPage = { _, _ -> },
-          onMergeHeaderWidgets = { _, _ -> },
-          onRemoveDisplayedHeaderWidget = { _, _ -> },
-          onUpdateFolderWidgetLayout = { _, _, _, _, _ -> },
-          onSetFolderWidgetStackable = { _, _ -> },
-          onRequestAddFolderStackPage = {},
-          onRemoveFolderStackPage = { _, _ -> },
-          onClearFolderWidget = {},
-          onDismissAlert = {},
-          onClearFolderAlerts = {},
-          onSetFavoriteAppPosition = { _, _, _ -> },
-          onRemoveFavoriteApp = {},
-          onRenameApp = {},
-          onChangeAppIcon = {},
-          onSetFolderPosition = { _, _, _ -> },
-          onStartReorderFolderApps = {},
-          onStopReorderFolderApps = {},
-          onCommitFolderOrder = { folderId, orderedKeys ->
-            committedFolderId = folderId
-            committedKeys = orderedKeys
-          },
-          onOpenAppInfo = {},
-          onUninstallApp = {},
-          onRequestEditFolder = {},
-          onRequestEditFolderApps = {},
-          onRequestAddFolderWidget = {},
-          onRequestReplaceFolderWidget = {},
-          onRemoveAppFromFolder = { _, _ -> },
-          onDeleteFolder = {},
+          actions = HomeScreenActions(
+            items = HomeItemAndFolderActions(
+              onCommitFolderOrder = { folderId, orderedKeys ->
+                committedFolderId = folderId
+                committedKeys = orderedKeys
+              },
+            ),
+          ),
         )
       }
     }
@@ -1451,21 +1294,7 @@ class VeilComposeUiTest {
       MyApplicationTheme {
         SettingsBottomSheet(
           state = uiState,
-          onDismiss = {},
-          onSetShowFolderLabels = {},
-          onSetMenuIconScale = {},
-          onSetIconStyle = { _, _ -> },
-          onSetShowNotificationDots = {},
-          onSetNotificationPreviewPrivacy = {},
-          onSetShowSystemBars = {},
-          onSetAutoOpenDrawerKeyboard = {},
-          onSetPrimaryButtonApp = {},
-          onSetSecondaryButtonApp = {},
-          onSetButtonSwipeLeftApp = {},
-          onSetButtonSwipeDownApp = {},
-          onSetButtonSwipeRightApp = {},
-          onExportBackup = {},
-          onImportBackup = {},
+          actions = SettingsSheetActions(),
         )
       }
     }
@@ -1590,21 +1419,7 @@ class VeilComposeUiTest {
       MyApplicationTheme {
         SettingsBottomSheet(
           state = uiState,
-          onDismiss = {},
-          onSetShowFolderLabels = {},
-          onSetMenuIconScale = {},
-          onSetIconStyle = { _, _ -> },
-          onSetShowNotificationDots = {},
-          onSetNotificationPreviewPrivacy = {},
-          onSetShowSystemBars = {},
-          onSetAutoOpenDrawerKeyboard = {},
-          onSetPrimaryButtonApp = {},
-          onSetSecondaryButtonApp = {},
-          onSetButtonSwipeLeftApp = {},
-          onSetButtonSwipeDownApp = {},
-          onSetButtonSwipeRightApp = {},
-          onExportBackup = {},
-          onImportBackup = {},
+          actions = SettingsSheetActions(),
         )
       }
     }
