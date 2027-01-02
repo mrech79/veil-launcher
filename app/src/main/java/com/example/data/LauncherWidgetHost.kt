@@ -52,7 +52,6 @@ class LauncherWidgetHost(
     private val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
     private val packageManager: PackageManager = context.packageManager
     private val hostViewCache = mutableMapOf<Int, AppWidgetHostView>()
-    private val activeTouchWidgetIds = mutableSetOf<Int>()
 
     private data class ActiveHostViewEntry(
         val appWidgetId: Int,
@@ -60,10 +59,6 @@ class LauncherWidgetHost(
     )
 
     private val activeHostViewBounds = mutableMapOf<Any, ActiveHostViewEntry>()
-
-    @Volatile
-    var isWidgetTouchActive: Boolean = false
-        private set
 
     fun registerActiveHostViewBounds(token: Any, appWidgetId: Int, coordinates: LayoutCoordinates) {
         activeHostViewBounds[token] = ActiveHostViewEntry(appWidgetId, coordinates)
@@ -73,6 +68,10 @@ class LauncherWidgetHost(
         activeHostViewBounds.remove(token)
     }
 
+    /**
+     * Checks whether [rootPos] (in Compose root coordinates) falls within any currently attached
+     * hosted widget's live scaled and clipped root bounds (`boundsInRoot()`).
+     */
     fun isPointInsideActiveHostView(rootPos: Offset): Boolean {
         if (activeHostViewBounds.isEmpty()) return false
         val iterator = activeHostViewBounds.entries.iterator()
@@ -83,25 +82,18 @@ class LauncherWidgetHost(
                 iterator.remove()
                 continue
             }
-            val rect = coords.boundsInRoot()
-            if (!rect.isEmpty && rect.contains(rootPos)) {
+            val rect = runCatching { coords.boundsInRoot() }.getOrNull() ?: continue
+            val isFiniteAndNonEmpty = rect.left.isFinite() &&
+                rect.top.isFinite() &&
+                rect.right.isFinite() &&
+                rect.bottom.isFinite() &&
+                rect.width > 0f &&
+                rect.height > 0f
+            if (isFiniteAndNonEmpty && rect.contains(rootPos)) {
                 return true
             }
         }
         return false
-    }
-
-    private fun attachTouchTracking(appWidgetId: Int, hostView: AppWidgetHostView) {
-        if (hostView is VeilAppWidgetHostView) {
-            hostView.onDisallowParentInterceptChanged = { disallow ->
-                if (disallow) {
-                    activeTouchWidgetIds.add(appWidgetId)
-                } else {
-                    activeTouchWidgetIds.remove(appWidgetId)
-                }
-                isWidgetTouchActive = activeTouchWidgetIds.isNotEmpty()
-            }
-        }
     }
 
     fun startListening() {
@@ -116,8 +108,6 @@ class LauncherWidgetHost(
 
     fun deleteAppWidgetId(appWidgetId: Int) {
         if (appWidgetId > 0) {
-            activeTouchWidgetIds.remove(appWidgetId)
-            isWidgetTouchActive = activeTouchWidgetIds.isNotEmpty()
             activeHostViewBounds.entries.removeAll { it.value.appWidgetId == appWidgetId }
             hostViewCache.remove(appWidgetId)?.let { cached ->
                 (cached as? VeilAppWidgetHostView)?.clearParentDisallowIntercept()
@@ -174,7 +164,6 @@ class LauncherWidgetHost(
             cached.setAppWidget(appWidgetId, info)
             cached.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             cached.setPadding(0, 0, 0, 0)
-            attachTouchTracking(appWidgetId, cached)
             updateHostViewSize(cached, widthDp, heightDp)
             return cached
         }
@@ -192,7 +181,6 @@ class LauncherWidgetHost(
         hostView.setAppWidget(appWidgetId, info)
         hostView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         hostView.setPadding(0, 0, 0, 0)
-        attachTouchTracking(appWidgetId, hostView)
         updateHostViewSize(hostView, widthDp, heightDp)
         return hostView
     }

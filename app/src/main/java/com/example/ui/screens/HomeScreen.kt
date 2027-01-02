@@ -1087,7 +1087,7 @@ fun HomeScreen(
                     val inEdgeZone = offset.x < sideExclusionPx ||
                         offset.x > (size.width - sideExclusionPx) ||
                         offset.y > (size.height - bottomExclusionPx)
-                    val rootPos = latestHomeCoords?.localToRoot(offset) ?: offset
+                    val rootPos = latestHomeCoords?.takeIf { it.isAttached }?.localToRoot(offset) ?: offset
                     if (inEdgeZone) return false to rootPos
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
                         return false to rootPos
@@ -1102,6 +1102,9 @@ fun HomeScreen(
                         return false to rootPos
                     }
                     if (latestQuickReplyBounds.any { it.contains(rootPos) }) {
+                        return false to rootPos
+                    }
+                    if (widgetHost.isPointInsideActiveHostView(rootPos)) {
                         return false to rootPos
                     }
                     val cBounds = latestCanvasBounds
@@ -1240,7 +1243,7 @@ fun HomeScreen(
                     if (dismissController.hasActiveOverlays() || dismissController.isDismissInFlight()) {
                         return@awaitEachGesture
                     }
-                    val rootPos = latestHomeCoords?.localToRoot(down.position) ?: down.position
+                    val rootPos = latestHomeCoords?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
                     if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
@@ -1294,7 +1297,6 @@ fun HomeScreen(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (latestIsDraggingWidget ||
-                            widgetHost.isWidgetTouchActive ||
                             dismissController.hasActiveOverlays() ||
                             dismissController.isDismissInFlight()
                         ) {

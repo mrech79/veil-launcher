@@ -593,6 +593,7 @@ fun BuiltInHeaderCard(
     } else {
         null
     }
+    val latestCurrentExtraPage by rememberUpdatedState(currentExtraPage)
     val hasCustomBuiltInLayout = topOffsetDp > 1f || abs(builtInOffsetXDp) > 1f ||
         builtInWidthFraction < 0.99f || abs(fontScale - 1.0f) > 0.02f
 
@@ -674,7 +675,12 @@ fun BuiltInHeaderCard(
                             val isPagerSwipe = latestHasMultiPageStack &&
                                 abs(delta.x) > touchSlop &&
                                 abs(delta.x) > abs(delta.y)
-                            if (isPagerSwipe || delta.getDistance() > holdJitterSlop) {
+                            val isHostedAppWidget = latestCurrentExtraPage?.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                                (latestCurrentExtraPage?.appWidgetId ?: 0) > 0
+                            val isHostedAppWidgetVerticalScroll = isHostedAppWidget &&
+                                abs(delta.y) > touchSlop &&
+                                abs(delta.y) >= abs(delta.x)
+                            if (isPagerSwipe || isHostedAppWidgetVerticalScroll || delta.getDistance() > holdJitterSlop) {
                                 movedBeforeTimeout = true
                                 break
                             }

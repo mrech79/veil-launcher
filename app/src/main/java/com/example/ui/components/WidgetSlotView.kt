@@ -1918,7 +1918,7 @@ private fun SystemAppWidgetContainer(
                     ),
                 )
             } else {
-                val boundsToken = remember { Any() }
+                val boundsToken = remember(appWidgetId) { Any() }
                 DisposableEffect(boundsToken, widgetHost) {
                     onDispose {
                         widgetHost.unregisterActiveHostViewBounds(boundsToken)
@@ -1998,6 +1998,7 @@ private fun SystemAppWidgetContainer(
                         }
                     },
                     onRelease = { frame ->
+                        widgetHost.unregisterActiveHostViewBounds(boundsToken)
                         frame.releaseParentDisallowIntercept()
                         frame.hostView?.let { hv ->
                             if (hv.parent === frame) {
