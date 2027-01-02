@@ -1275,6 +1275,9 @@ fun HomeScreen(
                             return@awaitEachGesture
                         }
                     }
+                    if (widgetHost.isPointInsideActiveHostView(rootPos)) {
+                        return@awaitEachGesture
+                    }
                     // Yield the full 100%-width bottom navigation bar area so Android system
                     // Home / Recents / Circle-to-Search gestures always take priority.
                     if (down.position.y > (size.height - bottomNavGuardPx)) {
@@ -1291,6 +1294,7 @@ fun HomeScreen(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (latestIsDraggingWidget ||
+                            widgetHost.isWidgetTouchActive ||
                             dismissController.hasActiveOverlays() ||
                             dismissController.isDismissInFlight()
                         ) {

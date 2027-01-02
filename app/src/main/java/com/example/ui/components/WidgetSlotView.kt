@@ -117,6 +117,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.CalendarEventsRepository
 import com.example.data.LauncherWidgetHost
+import com.example.data.VeilAppWidgetHostView
 import com.example.data.model.ObsidianCalendarViewMode
 import com.example.data.model.ObsidianGlobalStyle
 import com.example.data.model.ObsidianModuleType
@@ -175,6 +176,35 @@ private class InterceptableWidgetFrame(context: Context) : FrameLayout(context) 
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         clipChildren = false
         clipToPadding = false
+    }
+
+    fun releaseParentDisallowIntercept() {
+        (hostView as? VeilAppWidgetHostView)?.clearParentDisallowIntercept()
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev == null) return super.dispatchTouchEvent(null)
+        if (interceptTouches) {
+            releaseParentDisallowIntercept()
+            return super.dispatchTouchEvent(ev)
+        }
+        return try {
+            super.dispatchTouchEvent(ev)
+        } finally {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL,
+                -> parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (interceptTouches && disallowIntercept) {
+            return
+        }
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
@@ -587,7 +617,12 @@ fun WidgetSlotView(
                                 val isPagerSwipe = latestHasMultiPageStack &&
                                     kotlin.math.abs(delta.x) > touchSlop &&
                                     kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
-                                if (isPagerSwipe || delta.getDistance() > holdJitterSlop) {
+                                val isHostedAppWidget = latestCurrentVisiblePage?.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                                    (latestCurrentVisiblePage?.appWidgetId ?: 0) > 0
+                                val isHostedAppWidgetVerticalScroll = isHostedAppWidget &&
+                                    kotlin.math.abs(delta.y) > touchSlop &&
+                                    kotlin.math.abs(delta.y) >= kotlin.math.abs(delta.x)
+                                if (isPagerSwipe || isHostedAppWidgetVerticalScroll || delta.getDistance() > holdJitterSlop) {
                                     movedTooFar = true
                                     break
                                 }
@@ -599,7 +634,10 @@ fun WidgetSlotView(
                             return@awaitEachGesture
                         }
 
-                        if (movedTooFar && !consumedByOther && !latestHasMultiPageStack) {
+                        val isHostedAppWidgetPage = latestCurrentVisiblePage?.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                            (latestCurrentVisiblePage?.appWidgetId ?: 0) > 0
+
+                        if (movedTooFar && !consumedByOther && !latestHasMultiPageStack && !isHostedAppWidgetPage) {
                             suppressChildClicks = true
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -1880,6 +1918,12 @@ private fun SystemAppWidgetContainer(
                     ),
                 )
             } else {
+                val boundsToken = remember { Any() }
+                DisposableEffect(boundsToken, widgetHost) {
+                    onDispose {
+                        widgetHost.unregisterActiveHostViewBounds(boundsToken)
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
                         InterceptableWidgetFrame(ctx).apply {
@@ -1912,6 +1956,7 @@ private fun SystemAppWidgetContainer(
                     update = { frame ->
                         val shouldIntercept = isEditing || suppressChildTouches
                         if (shouldIntercept && !frame.interceptTouches) {
+                            frame.releaseParentDisallowIntercept()
                             frame.hostView?.cancelLongPress()
                             frame.cancelPendingInputEvents()
                         }
@@ -1920,6 +1965,7 @@ private fun SystemAppWidgetContainer(
                             frame.hostView == null ||
                             frame.hostView?.parent !== frame
                         if (needsRebind) {
+                            frame.releaseParentDisallowIntercept()
                             frame.removeAllViews()
                             val host = widgetHost.getOrCreateHostView(
                                 appWidgetId = appWidgetId,
@@ -1952,6 +1998,7 @@ private fun SystemAppWidgetContainer(
                         }
                     },
                     onRelease = { frame ->
+                        frame.releaseParentDisallowIntercept()
                         frame.hostView?.let { hv ->
                             if (hv.parent === frame) {
                                 frame.removeView(hv)
@@ -1960,7 +2007,11 @@ private fun SystemAppWidgetContainer(
                         frame.hostView = null
                         frame.attachedAppWidgetId = -1
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords ->
+                            widgetHost.registerActiveHostViewBounds(boundsToken, appWidgetId, coords)
+                        },
                 )
             }
         }
